@@ -96,10 +96,10 @@
   - 1 张静态粗齿青玉圆盘底图（随手势角度旋转）+ 1 个固定 12 点哑金聚灵框 + 1 套通用圆形白玉印组件（底框 + `ctx.arc()` 代码画青/金/红 3 段充能环 + 法宝小图标 + 手动红「封」贴图）；
   - 5 个玉印绕圆心公转时自身反向旋转保持水平直立；
   - 怪物与道长采用静态剪影 + 位移/弹跳/2 帧切换，零骨骼动画。
-- **当前视觉定妆参考图（本地 `output/imagegen/`，不入 Git）**：
-  - 主定妆参考（方案 ② 手拨聚灵金框）：`output/imagegen/v4-touch-spin/touch-02-neon-gold-frame.png`
-  - 极简减法参考（Codex 无底托版）：`output/imagegen/v4-touch-spin/touch-01-codex-gear-wheel.png`
-  - 波间无缝上移调阵参考：`output/imagegen/v4-reservoir-final/final-02-wave-break.png`
+- **当前视觉定妆参考图（已入仓 `docs/shanhai/v4/assets/`）**：
+  - 主定妆参考（方案 ② 手拨聚灵金框）：`docs/shanhai/v4/assets/01-battle-gold-frame.png`
+  - 极简无底托参考（Codex 对照版）：`docs/shanhai/v4/assets/02-battle-codex-minimal.png`
+  - 波间无缝上移调阵参考：`docs/shanhai/v4/assets/03-wave-break-tray.png`
 
 ---
 
