@@ -1,0 +1,157 @@
+{
+ "schemaVersion": 1,
+ "style": "ink-comic (墨焰国漫)",
+ "provenance": {
+  "imageModel": "gpt-image-2.6",
+  "endpoint": "inlite router",
+  "generator": "imagegen skill CLI (generate --quality high --no-augment)",
+  "prompts": "tools/v4b-art/prompts.py",
+  "processing": "alpha crop to bbox, downscale, WebP"
+ },
+ "assets": [
+  {
+   "id": "bg-dusk",
+   "file": "assets/v4b/bg-dusk.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "6e301002134c88d2ba14f9da5e2784dc2e14213bfb2f5851130c119d014af328",
+   "bytes": 59244
+  },
+  {
+   "id": "en-banner",
+   "file": "assets/v4b/en-banner.webp",
+   "w": 227,
+   "h": 260,
+   "sourceSha256": "0a84da531f9cef177e50917ac240ed53eb2c9b0c991b06e9a60df4ecf3ded639",
+   "bytes": 24040
+  },
+  {
+   "id": "en-bat",
+   "file": "assets/v4b/en-bat.webp",
+   "w": 260,
+   "h": 174,
+   "sourceSha256": "e6b6ab9804fd60fd209cc875b0e27491b85d0355880f0f8208474737b2900d94",
+   "bytes": 14268
+  },
+  {
+   "id": "en-boss",
+   "file": "assets/v4b/en-boss.webp",
+   "w": 400,
+   "h": 366,
+   "sourceSha256": "9da9f2ff0e01d498737e00787f06b16ed7bcb391a73f18a2a8ef2735688df2bb",
+   "bytes": 55228
+  },
+  {
+   "id": "en-crow",
+   "file": "assets/v4b/en-crow.webp",
+   "w": 260,
+   "h": 173,
+   "sourceSha256": "f8a26b6310a2fa47ccaec4f5e7068994d1081fb9b851ad2c92b18b918af462b3",
+   "bytes": 15918
+  },
+  {
+   "id": "en-fox",
+   "file": "assets/v4b/en-fox.webp",
+   "w": 260,
+   "h": 238,
+   "sourceSha256": "670988c20e7f7ead72047e1b4a65bc630553b4c0f979d34006c7bc5cae95ef8b",
+   "bytes": 21660
+  },
+  {
+   "id": "en-golem",
+   "file": "assets/v4b/en-golem.webp",
+   "w": 260,
+   "h": 238,
+   "sourceSha256": "fb5417d7e7b04521094db00159319df25a01b4b133430ea4d5a18f71e45388ac",
+   "bytes": 21796
+  },
+  {
+   "id": "hero-cut",
+   "file": "assets/v4b/hero-cut.webp",
+   "w": 560,
+   "h": 282,
+   "sourceSha256": "a8f78f568b56ae2aec69cf55011a6133f183828e2720e9371612788c93a55c35",
+   "bytes": 51210
+  },
+  {
+   "id": "hero",
+   "file": "assets/v4b/hero.webp",
+   "w": 300,
+   "h": 284,
+   "sourceSha256": "a3fc84b25f08c6b580a84044f53158eef2b7e1ee144d46c5b4872013cb93324d",
+   "bytes": 31134
+  },
+  {
+   "id": "ic-bell",
+   "file": "assets/v4b/ic-bell.webp",
+   "w": 144,
+   "h": 139,
+   "sourceSha256": "715d9c467c599e394601104ecb69d171dd09e7b33836aae8e8306df367821694",
+   "bytes": 10642
+  },
+  {
+   "id": "ic-dantian",
+   "file": "assets/v4b/ic-dantian.webp",
+   "w": 144,
+   "h": 118,
+   "sourceSha256": "91642fee78ba23e4196af8dc62a6804b8271f871153d37196b86f0e55c7e1a57",
+   "bytes": 7696
+  },
+  {
+   "id": "ic-fire",
+   "file": "assets/v4b/ic-fire.webp",
+   "w": 125,
+   "h": 144,
+   "sourceSha256": "72fb9eac564aa533273481953b3970718b8f90c29fcdea756155781b3f0675da",
+   "bytes": 10812
+  },
+  {
+   "id": "ic-greatsword",
+   "file": "assets/v4b/ic-greatsword.webp",
+   "w": 144,
+   "h": 132,
+   "sourceSha256": "ae94ba1693f9189b5f07105882a21c8619b5f737c8088ee16aa2263bd5ef1ee5",
+   "bytes": 10194
+  },
+  {
+   "id": "ic-ladle",
+   "file": "assets/v4b/ic-ladle.webp",
+   "w": 144,
+   "h": 110,
+   "sourceSha256": "e4f71b69c13d9c5ba70cf14e1aea649f93c8c4f79ac506522f2156e89079b9c9",
+   "bytes": 7890
+  },
+  {
+   "id": "ic-pearl",
+   "file": "assets/v4b/ic-pearl.webp",
+   "w": 144,
+   "h": 130,
+   "sourceSha256": "fcd920166927e3614c28e1f6d77ae479b3b33d4be0624dff7382429945ac2bad",
+   "bytes": 8072
+  },
+  {
+   "id": "ic-pipe",
+   "file": "assets/v4b/ic-pipe.webp",
+   "w": 144,
+   "h": 122,
+   "sourceSha256": "c2c6560081f077450134a7cb6e991eb5eaf8a91439595921a98cab90cd8debad",
+   "bytes": 10494
+  },
+  {
+   "id": "ic-sword",
+   "file": "assets/v4b/ic-sword.webp",
+   "w": 144,
+   "h": 107,
+   "sourceSha256": "571b8c3f11cc2ddaa3b875c021a27bd6661885a36b23701b1f2b28cdc2d47666",
+   "bytes": 10794
+  },
+  {
+   "id": "ic-thunder",
+   "file": "assets/v4b/ic-thunder.webp",
+   "w": 111,
+   "h": 144,
+   "sourceSha256": "8a24c382cd5fc3780ba5d17a9b029e046d287b076d19107fd5c6b4b1590705a5",
+   "bytes": 6374
+  }
+ ]
+}
