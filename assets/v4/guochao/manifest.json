@@ -1,0 +1,141 @@
+{
+ "schemaVersion": 1,
+ "style": "guochao",
+ "provenance": {
+  "imageModel": "gpt-image-2.6",
+  "endpoint": "inlite router (codex channel)",
+  "generator": "imagegen skill CLI (generate --quality high --no-augment --background transparent)",
+  "prompts": "tools/v4-art/styles.py guochao",
+  "processing": "alpha crop to bbox, downscale, WebP"
+ },
+ "assets": [
+  {
+   "id": "bg-path",
+   "file": "assets/v4/guochao/bg-path.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "dedc8e95a913e4b459e1b966f16682caf75a003086274a160140a18a96748436",
+   "bytes": 45552
+  },
+  {
+   "id": "en-banner",
+   "file": "assets/v4/guochao/en-banner.webp",
+   "w": 213,
+   "h": 256,
+   "sourceSha256": "23ad63e690cab6f31436d9b2158449c50ad3da5c5b838dc8665bdd274bccd9b4",
+   "bytes": 22772
+  },
+  {
+   "id": "en-bat",
+   "file": "assets/v4/guochao/en-bat.webp",
+   "w": 256,
+   "h": 154,
+   "sourceSha256": "b072a78b65d3972aeeb9cdc71f576c3f30798b015f8a45db97f6d8bac71ecb77",
+   "bytes": 10880
+  },
+  {
+   "id": "en-boss",
+   "file": "assets/v4/guochao/en-boss.webp",
+   "w": 360,
+   "h": 332,
+   "sourceSha256": "34ed38d38242f00853f60007091642df7be229c8ddc06ddb7551b1da5053cd67",
+   "bytes": 40708
+  },
+  {
+   "id": "en-crow",
+   "file": "assets/v4/guochao/en-crow.webp",
+   "w": 256,
+   "h": 168,
+   "sourceSha256": "b6adb3df6620a9c5587f341bb411fbc6848e95a30e20d33b2c7f62c952f4250b",
+   "bytes": 9928
+  },
+  {
+   "id": "en-golem",
+   "file": "assets/v4/guochao/en-golem.webp",
+   "w": 251,
+   "h": 256,
+   "sourceSha256": "5c4b320a53ee8efab56449da4b8e8c91538313a10bd84e3236622ad95b5b25a3",
+   "bytes": 22174
+  },
+  {
+   "id": "hero",
+   "file": "assets/v4/guochao/hero.webp",
+   "w": 272,
+   "h": 360,
+   "sourceSha256": "33ec7936224b801a9a7669eb6a7a460f8d6a8902442ef5acc59c4b63297393bc",
+   "bytes": 27910
+  },
+  {
+   "id": "ic-bell",
+   "file": "assets/v4/guochao/ic-bell.webp",
+   "w": 104,
+   "h": 160,
+   "sourceSha256": "4243914507a83e607f508649514b8af521765f9a0ec3cb0679efd9954889f682",
+   "bytes": 8018
+  },
+  {
+   "id": "ic-dantian",
+   "file": "assets/v4/guochao/ic-dantian.webp",
+   "w": 160,
+   "h": 133,
+   "sourceSha256": "2694464856f9508947a95bdd5f7909d16a53c20df26f9e47b69cad027fb9183f",
+   "bytes": 7454
+  },
+  {
+   "id": "ic-fire",
+   "file": "assets/v4/guochao/ic-fire.webp",
+   "w": 160,
+   "h": 159,
+   "sourceSha256": "49f900f7494a5254d617dfa5ca7d778cd27bc8c71c2837fb259d5e9e06f678e0",
+   "bytes": 12020
+  },
+  {
+   "id": "ic-greatsword",
+   "file": "assets/v4/guochao/ic-greatsword.webp",
+   "w": 141,
+   "h": 160,
+   "sourceSha256": "13c7db9b0067402740d560749baecf60d50acb26f1f41748becc1561318a4c0b",
+   "bytes": 8974
+  },
+  {
+   "id": "ic-ladle",
+   "file": "assets/v4/guochao/ic-ladle.webp",
+   "w": 160,
+   "h": 121,
+   "sourceSha256": "d5764202635e9f216ed6f12a0c836f7eb41e3a89ce63f2df9cd50594f56e0bef",
+   "bytes": 7620
+  },
+  {
+   "id": "ic-pearl",
+   "file": "assets/v4/guochao/ic-pearl.webp",
+   "w": 152,
+   "h": 160,
+   "sourceSha256": "c8f66f068f569b86c7f0e5a43747bacca3bb6cffbb84226a8ace081bd0d8057e",
+   "bytes": 8602
+  },
+  {
+   "id": "ic-pipe",
+   "file": "assets/v4/guochao/ic-pipe.webp",
+   "w": 160,
+   "h": 155,
+   "sourceSha256": "47a0b2a6b4928bb8d6257ccd965e0cb708348c9f5c9784ebcf18f40338cc428f",
+   "bytes": 9612
+  },
+  {
+   "id": "ic-sword",
+   "file": "assets/v4/guochao/ic-sword.webp",
+   "w": 159,
+   "h": 160,
+   "sourceSha256": "043d969241ad87ffd840b5c81bee7fe59cca4c60ec5cdcb861167c577ea5b416",
+   "bytes": 7712
+  },
+  {
+   "id": "ic-thunder",
+   "file": "assets/v4/guochao/ic-thunder.webp",
+   "w": 144,
+   "h": 160,
+   "sourceSha256": "494d1e2d3c4c8808ac60faf00ccb761c9abe8399cfddbd8776457be188370fe2",
+   "bytes": 8900
+  }
+ ]
+}

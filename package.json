@@ -28,7 +28,12 @@
     "balance": "node tests/shanhai-difficulty.mjs",
     "build:v2": "node scripts/build.mjs",
     "test:v2:all": "npm run build:v2 && node --test tests/shanhai-*.test.mjs",
-    "sim": "npm run build && node tests/v3/sim.mjs"
+    "sim": "npm run build && node tests/v3/sim.mjs",
+    "build:v4": "node scripts/build-v4.mjs",
+    "dev:v4": "SERVE_DIR=dist-v4 PORT=4174 node scripts/serve.mjs",
+    "test:v4": "npm run build:v4 && node --test tests/v4/*.test.mjs",
+    "test:v4:browser": "node tests/v4/browser.mjs",
+    "sim:v4": "npm run build:v4 && node tests/v4/bot.mjs"
   },
   "devDependencies": {
     "typescript": "5.9.2"

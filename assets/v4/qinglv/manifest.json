@@ -1,0 +1,141 @@
+{
+ "schemaVersion": 1,
+ "style": "qinglv",
+ "provenance": {
+  "imageModel": "gpt-image-2.6",
+  "endpoint": "inlite router (codex channel)",
+  "generator": "imagegen skill CLI (generate --quality high --no-augment --background transparent)",
+  "prompts": "tools/v4-art/styles.py qinglv",
+  "processing": "alpha crop to bbox, downscale, WebP"
+ },
+ "assets": [
+  {
+   "id": "bg-path",
+   "file": "assets/v4/qinglv/bg-path.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "07de95be983f749c7fb20616f0770f0558835d0d64aa34dc860563c64d4fd64a",
+   "bytes": 62462
+  },
+  {
+   "id": "en-banner",
+   "file": "assets/v4/qinglv/en-banner.webp",
+   "w": 201,
+   "h": 256,
+   "sourceSha256": "198a82d2f021c98051738f535bcfdf6e0de7f2a075c504cb45cebb9eefe4ff92",
+   "bytes": 22648
+  },
+  {
+   "id": "en-bat",
+   "file": "assets/v4/qinglv/en-bat.webp",
+   "w": 256,
+   "h": 142,
+   "sourceSha256": "ad7a5b564bed4807b52b32ba6df940dc4379e733aa49b972f226d99948056c04",
+   "bytes": 10660
+  },
+  {
+   "id": "en-boss",
+   "file": "assets/v4/qinglv/en-boss.webp",
+   "w": 360,
+   "h": 340,
+   "sourceSha256": "cecb41737c26179d301273a60f58f4191089215522c8d7253ca505838b6944d7",
+   "bytes": 45884
+  },
+  {
+   "id": "en-crow",
+   "file": "assets/v4/qinglv/en-crow.webp",
+   "w": 256,
+   "h": 158,
+   "sourceSha256": "81d582473952b80b7fdb865a6cc591e0a6eec655812e198625effcc1bc7685ae",
+   "bytes": 14330
+  },
+  {
+   "id": "en-golem",
+   "file": "assets/v4/qinglv/en-golem.webp",
+   "w": 244,
+   "h": 256,
+   "sourceSha256": "8d4a418817f4aa54c24ef99f2d997fddb0160d09186fc3a0ece1596597cfd7a9",
+   "bytes": 23500
+  },
+  {
+   "id": "hero",
+   "file": "assets/v4/qinglv/hero.webp",
+   "w": 267,
+   "h": 360,
+   "sourceSha256": "6c652c16683e86d5525bc9f4c740848ed42476f32f1e01eb40ea45abe7e34c2b",
+   "bytes": 31794
+  },
+  {
+   "id": "ic-bell",
+   "file": "assets/v4/qinglv/ic-bell.webp",
+   "w": 105,
+   "h": 160,
+   "sourceSha256": "eb5d417d46baefe27d2f7f500aefd5ead24b1bc09a2226992c94c7428e9617a9",
+   "bytes": 8694
+  },
+  {
+   "id": "ic-dantian",
+   "file": "assets/v4/qinglv/ic-dantian.webp",
+   "w": 160,
+   "h": 133,
+   "sourceSha256": "679c12dc597bebe7de72398452a2da6987629c88639fa8e6a4fefc9091e2cf9e",
+   "bytes": 8522
+  },
+  {
+   "id": "ic-fire",
+   "file": "assets/v4/qinglv/ic-fire.webp",
+   "w": 135,
+   "h": 160,
+   "sourceSha256": "068d95035327fc2e3d4df5cc18ce148e9b0f4d8a15178b0105c42197396f759d",
+   "bytes": 8982
+  },
+  {
+   "id": "ic-greatsword",
+   "file": "assets/v4/qinglv/ic-greatsword.webp",
+   "w": 141,
+   "h": 160,
+   "sourceSha256": "524df89e64a0edd90107632aae1633b9859959f85763ed3c105e118e8f52fe8e",
+   "bytes": 11720
+  },
+  {
+   "id": "ic-ladle",
+   "file": "assets/v4/qinglv/ic-ladle.webp",
+   "w": 160,
+   "h": 111,
+   "sourceSha256": "3116f95df3df5ab734dcdb1268fb10654d73d1ab958f6df1063f8134fe39a557",
+   "bytes": 6952
+  },
+  {
+   "id": "ic-pearl",
+   "file": "assets/v4/qinglv/ic-pearl.webp",
+   "w": 147,
+   "h": 160,
+   "sourceSha256": "015637e333b780b00ab4e0948e8958f59d90288d2ea9fe1bbdc62fcab7cc49e1",
+   "bytes": 9028
+  },
+  {
+   "id": "ic-pipe",
+   "file": "assets/v4/qinglv/ic-pipe.webp",
+   "w": 160,
+   "h": 141,
+   "sourceSha256": "a0fa26e55b437cd18901433f38301be9059c2008595d11c0d133e417e95f9671",
+   "bytes": 9382
+  },
+  {
+   "id": "ic-sword",
+   "file": "assets/v4/qinglv/ic-sword.webp",
+   "w": 160,
+   "h": 160,
+   "sourceSha256": "6873d45c4d3b45d2b87f84d167beb53696c320479231cc9c73cbfd4b09bc2aae",
+   "bytes": 8316
+  },
+  {
+   "id": "ic-thunder",
+   "file": "assets/v4/qinglv/ic-thunder.webp",
+   "w": 140,
+   "h": 160,
+   "sourceSha256": "a2f87d8b1edab609c0ed472b6b317a2158c6b4a1a94afd19958879a2f8ac70ae",
+   "bytes": 8262
+  }
+ ]
+}
