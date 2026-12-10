@@ -118,6 +118,14 @@ function toLogical(ev: PointerEvent) {
 const vibrate = (ms: number) => { try { navigator.vibrate?.(ms); } catch { /* unsupported */ } };
 
 // ---------------- input ----------------
+// 禁止页面左右滑动返回、双指缩放、橡皮筋滚动与长按菜单
+document.addEventListener('touchstart', ev => ev.preventDefault(), { passive: false });
+document.addEventListener('touchmove', ev => ev.preventDefault(), { passive: false });
+window.addEventListener('wheel', ev => ev.preventDefault(), { passive: false });
+window.addEventListener('gesturestart', ev => ev.preventDefault(), { passive: false });
+window.addEventListener('gesturechange', ev => ev.preventDefault(), { passive: false });
+canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+
 canvas.addEventListener('pointerdown', ev => {
   ev.preventDefault();
   audio.unlock();

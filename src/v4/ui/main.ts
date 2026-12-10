@@ -97,7 +97,36 @@ function buttonAt(x: number, y: number): string {
   return '';
 }
 
+// 禁止页面左右滑动返回、双指缩放、橡皮筋滚动与长按菜单（保留弹窗 .panel 纵向滚动与按钮点击）
+let panelTouch: { x: number; y: number } | null = null;
+const inPanel = (target: EventTarget | null): boolean => target instanceof Element && target.closest('.panel') !== null;
+document.addEventListener('touchstart', e => {
+  if (inPanel(e.target) && e.touches.length === 1) {
+    panelTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    return;
+  }
+  panelTouch = null;
+  e.preventDefault();
+}, { passive: false });
+document.addEventListener('touchmove', e => {
+  if (inPanel(e.target) && e.touches.length === 1 && panelTouch) {
+    const dx = Math.abs(e.touches[0].clientX - panelTouch.x);
+    const dy = Math.abs(e.touches[0].clientY - panelTouch.y);
+    if (dx <= dy) return;
+  }
+  e.preventDefault();
+}, { passive: false });
+document.addEventListener('touchend', () => { panelTouch = null; }, { passive: true });
+document.addEventListener('touchcancel', () => { panelTouch = null; }, { passive: true });
+window.addEventListener('wheel', e => {
+  if (Math.abs(e.deltaX) > 0 || !inPanel(e.target)) e.preventDefault();
+}, { passive: false });
+window.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+window.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
 canvas.addEventListener('pointerdown', e => {
+  e.preventDefault();
   unlockAudio();
   if (!started || paused || gesture) return;
   const p = logical(e);

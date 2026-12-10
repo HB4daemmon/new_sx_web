@@ -3,16 +3,18 @@
 html[data-style="ink"] { --ink: #2B2A28; --paper: #F3EEE2; --jade: #A8CDBD; --gold: #C9A24A; --cinnabar: #B83A2E; }
 html[data-style="qinglv"] { --ink: #1E3846; --paper: #F2E9D3; --jade: #4FA88B; --gold: #D2A54E; --cinnabar: #C8452F; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #2a241e; font-family: var(--font); color: var(--ink);
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior: none; }
+html, body { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; overflow: hidden; background: #2a241e; font-family: var(--font); color: var(--ink);
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  touch-action: none; overscroll-behavior: none; overscroll-behavior-x: none; overscroll-behavior-y: none; }
 #stage { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); overflow: hidden; border-radius: 4px; touch-action: none; }
-#game { display: block; touch-action: none; }
+#game { display: block; touch-action: none; -webkit-tap-highlight-color: transparent; }
 #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: calc(14px * var(--s));
-  background: rgba(30, 24, 18, 0.45); font-size: calc(13px * var(--s)); }
+  background: rgba(30, 24, 18, 0.45); font-size: calc(13px * var(--s)); touch-action: none; }
 #overlay[hidden] { display: none; }
-.panel { width: 100%; max-height: 100%; overflow-y: auto; background: var(--paper); border: calc(3px * var(--s)) solid var(--ink);
+.panel { width: 100%; max-height: 100%; overflow-y: auto; overflow-x: hidden; background: var(--paper); border: calc(3px * var(--s)) solid var(--ink);
   border-radius: calc(16px * var(--s)); padding: calc(14px * var(--s)) calc(14px * var(--s)) calc(16px * var(--s));
-  box-shadow: 0 calc(4px * var(--s)) 0 var(--ink); scrollbar-width: none; }
+  box-shadow: 0 calc(4px * var(--s)) 0 var(--ink); scrollbar-width: none;
+  touch-action: pan-y; overscroll-behavior: contain; overscroll-behavior-x: none; }
 .panel::-webkit-scrollbar { display: none; }
 .panel h1 { margin: calc(4px * var(--s)) 0 0; text-align: center; font-size: calc(34px * var(--s)); letter-spacing: 0.12em; }
 .panel h2 { margin: 0 0 calc(4px * var(--s)); text-align: center; font-size: calc(22px * var(--s)); }
