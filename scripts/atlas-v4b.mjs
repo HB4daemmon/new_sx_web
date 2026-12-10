@@ -1,0 +1,133 @@
+// Packs source WebP with sharp (libvips): decode, extrude transparent edges for
+// linear sampling, then encode one local image per sheet. No runtime image processing.
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import sharp from 'sharp';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const source = path.join(root, 'assets/v4b');
+const maxSize = 2048;
+const padding = 2;
+
+export async function buildAtlas(destination, format = 'webp') {
+  const names = (await readdir(source)).filter(name => name.endsWith('.webp')).sort();
+  if (!names.length) throw new Error('No V4-B sprites found');
+  const sprites = await Promise.all(names.map(async name => {
+    const file = path.join(source, name);
+    const { width, height, pages } = await sharp(file).metadata();
+    if (!width || !height || pages > 1 || Math.max(width, height) + 2 * padding > maxSize) {
+      throw new Error(`Still image with room for padding required: ${name} (${width}×${height})`);
+    }
+    return { file, id: path.basename(name, '.webp'), width, height };
+  }));
+  sprites.sort((a, b) => b.height - a.height || b.width - a.width);
+
+  // First-fit shelves, largest heights first. Reuse space on an existing page
+  // when smaller sprites still fit, and crop each page to its occupied bounds.
+  const pages = [];
+  function addShelf(page, height) {
+    const shelf = { x: 0, y: page.height, height };
+    page.shelves.push(shelf);
+    page.height += height;
+    return shelf;
+  }
+  for (const sprite of sprites) {
+    const width = sprite.width + 2 * padding;
+    const height = sprite.height + 2 * padding;
+    let page;
+    let shelf;
+    for (const candidate of pages) {
+      shelf = candidate.shelves.find(row => row.height >= height && row.x + width <= maxSize);
+      if (shelf || candidate.height + height <= maxSize) {
+        page = candidate;
+        break;
+      }
+    }
+    if (!page) {
+      page = { shelves: [], placements: [], width: 0, height: 0 };
+      pages.push(page);
+    }
+    shelf ??= addShelf(page, height);
+    page.placements.push({ ...sprite, x: shelf.x, y: shelf.y });
+    shelf.x += width;
+    page.width = Math.max(page.width, shelf.x);
+  }
+
+  await mkdir(destination, { recursive: true });
+  const sheets = [];
+  for (const [index, page] of pages.entries()) {
+    const image = `page-${index}.${format}`;
+    const frames = Object.fromEntries(page.placements.map(sprite => [sprite.id, {
+      frame: { x: sprite.x + padding, y: sprite.y + padding, w: sprite.width, h: sprite.height },
+      rotated: false,
+      trimmed: false,
+    }]));
+    const images = await Promise.all(page.placements.map(async sprite => {
+      const input = await sharp(sprite.file).ensureAlpha()
+        .extend({ top: padding, bottom: padding, left: padding, right: padding, extendWith: 'copy' })
+        .png().toBuffer();
+      return { input, left: sprite.x, top: sprite.y };
+    }));
+    const atlas = sharp({ create: {
+      width: page.width, height: page.height, channels: 4, background: '#00000000',
+    } }).composite(images);
+    // CI's offline asset allowlist includes PNG. Indexed color keeps the
+    // WeChat pages within the main package budget and retains transparency.
+    const output = format === 'png'
+      ? atlas.png({ palette: true, colours: 256, dither: 0, compressionLevel: 9 })
+      : atlas.webp({ quality: 88, alphaQuality: 100 });
+    await output.toFile(path.join(destination, image));
+    const sheet = `page-${index}.json`;
+    await writeFile(path.join(destination, sheet), JSON.stringify({
+      frames, meta: { image, scale: '1', size: { w: page.width, h: page.height } },
+    }));
+    sheets.push(sheet);
+  }
+  await writeFile(path.join(destination, 'index.json'), JSON.stringify({ pages: sheets }));
+}
+
+// Six synthesized mono cues in fixed half-second regions of the packaged WAV.
+const tones = [
+  { seconds: .095, pitch: 740, sweep: -2200, bright: 0 },
+  { seconds: .038, pitch: 1120, sweep: -8100, bright: .15 },
+  { seconds: .135, pitch: 220, sweep: -680, bright: .20 },
+  { seconds: .245, pitch: 130, sweep: -185, bright: .27 },
+  { seconds: .39, pitch: 302, sweep: 420, bright: .31 },
+  { seconds: .33, pitch: 405, sweep: 370, bright: .42 },
+];
+
+export async function writeTapSound(outputDir) {
+  const rate = 16000;
+  const stride = rate / 2;
+  const samples = stride * (tones.length - 1) + Math.ceil(rate * tones.at(-1).seconds);
+  const bytes = Buffer.alloc(44 + samples * 2);
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(bytes.length - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  bytes.writeUInt32LE(16, 16);
+  bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(rate, 24);
+  bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32);
+  bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36);
+  bytes.writeUInt32LE(samples * 2, 40);
+  for (const [index, tone] of tones.entries()) {
+    const length = Math.ceil(rate * tone.seconds);
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const position = t * tone.pitch + t * t * tone.sweep;
+      const envelope = Math.min(1, t / .004) * (1 - i / length) ** 2.4;
+      const signal = Math.sin(position * Math.PI * 2) + tone.bright * Math.sin(position * Math.PI * 4.8);
+      bytes.writeInt16LE(Math.round(signal * envelope * 7800), 44 + (index * stride + i) * 2);
+    }
+  }
+  await mkdir(outputDir, { recursive: true });
+  await writeFile(path.join(outputDir, 'tap.wav'), bytes);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await buildAtlas(path.join(root, 'build/v4b-atlas'));
+}

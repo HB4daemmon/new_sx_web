@@ -23,3 +23,8 @@ __pycache__/
 # Private model handoff files and access token, never published or committed.
 /var/model-inbox/
 dist-v4/
+
+# V4 方案 B: build outputs and WeChat CI credentials (never commit)
+/dist-v4b/
+/dist-wxgame/
+/var/wx-ci/

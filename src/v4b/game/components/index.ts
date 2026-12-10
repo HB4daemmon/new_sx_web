@@ -1,0 +1,208 @@
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { C, FONT_KAI, FONT_SANS, M, TIER, TIER_DARK, type Form } from '../../ui/theme.js';
+
+export interface Box { x: number; y: number; w: number; h: number }
+export interface Point { x: number; y: number }
+export type Art = ReadonlyMap<string, Texture>;
+export const contains = (r: Box, p: Point) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+
+export function label(parent: Container, value: string, x: number, y: number, {
+  size = 16, color = C.paperHi as string, kai = false, align = 'center' as 'left' | 'center',
+  wrap = 0, outline = false,
+} = {}) {
+  const text = new Text({ text: value, style: {
+    fontFamily: kai ? FONT_KAI : FONT_SANS, fontSize: size, fill: color, align,
+    fontWeight: kai ? 'bold' : 'normal', breakWords: true, wordWrap: wrap > 0,
+    wordWrapWidth: wrap || 100, lineHeight: Math.ceil(size * 1.36),
+    stroke: outline ? { color: C.ink, width: 4, join: 'round' } : undefined,
+  } });
+  text.anchor.set(align === 'left' ? 0 : 0.5, 0);
+  text.position.set(x, y);
+  parent.addChild(text);
+  return text;
+}
+
+export function image(parent: Container, atlas: Art, id: string, x: number, y: number, w: number, h: number, cover = false) {
+  const texture = atlas.get(id);
+  if (!texture) throw new Error(`Missing game art: ${id}`);
+  const sprite = new Sprite(texture);
+  sprite.anchor.set(0.5);
+  sprite.position.set(x, y);
+  sprite.scale.set((cover ? Math.max : Math.min)(w / texture.orig.width, h / texture.orig.height));
+  parent.addChild(sprite);
+  return sprite;
+}
+
+export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
+  const { x, y, w, h } = r;
+  const art = new Graphics()
+    .roundRect(x, y + M.hardShadow, w, h, M.panelRadius).fill(C.ink)
+    .roundRect(x, y, w, h, M.panelRadius).fill(C.ink)
+    .roundRect(x + M.panelInset, y + M.panelInset, w - 4, h - 4, M.panelRadius - 2).fill(inside);
+  parent.addChild(art);
+  return art;
+}
+
+export function button(parent: Container, r: Box, value: string, primary: boolean) {
+  const { x, y, w, h } = r;
+  parent.addChild(new Graphics()
+    .roundRect(x, y + M.hardShadow, w, h, M.btnRadius).fill(C.ink)
+    .roundRect(x, y, w, h, M.btnRadius).fill(primary ? C.cinnabarDeep : C.mist)
+    .roundRect(x, y, w, h, M.btnRadius).stroke({ color: C.ink, width: 2 }));
+  const twoLines = value.includes('\n');
+  label(parent, value, x + w / 2, y + (h - (twoLines ? 36 : 23)) / 2,
+    { size: twoLines ? 13 : 17, color: primary ? C.paperHi : C.ink, kai: true });
+}
+
+export function bubble(parent: Container, r: Box, value: string) {
+  panel(parent, r, C.paper);
+  label(parent, value, r.x + r.w / 2, r.y + 7, { size: 12, color: C.ink, wrap: r.w - 16 });
+}
+
+export function form(g: Graphics, x: number, y: number, r: number, style: Form, fill: string, line: string) {
+  if (style === 'bamboo') {
+    g.roundRect(x - r * .62, y - r, r * 1.24, r * 2, 4).fill(fill).stroke({ color: line, width: 2 });
+    for (const offset of [-.72, .72]) g.moveTo(x - r * .61, y + r * offset).lineTo(x + r * .61, y + r * offset);
+    g.stroke({ color: line, width: 1.5 });
+  } else if (style === 'octagon') {
+    g.regularPoly(x, y, r, 8, Math.PI / 8).fill(fill).stroke({ color: line, width: 2 });
+    g.regularPoly(x, y, r * .8, 8, Math.PI / 8).stroke({ color: line, width: 1 });
+  } else {
+    g.circle(x, y, r).fill(fill).stroke({ color: line, width: 2 });
+    if (style === 'engraved') {
+      g.circle(x, y, r * .77).stroke({ color: line, width: 1 });
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4;
+        g.circle(x + Math.cos(a) * r * .88, y + Math.sin(a) * r * .88, 1).fill(line);
+      }
+    }
+  }
+  return g;
+}
+
+export function nodeMarker(parent: Container, p: Point, caption: string, status: 'walked' | 'open' | 'future',
+  formName: Form, glyph = '') {
+  const g = new Graphics();
+  const r = M.nodeR;
+  // soft ink halo so markers read on the busy scroll painting
+  g.circle(p.x, p.y + 2, r + 7).fill({ color: C.ink, alpha: status === 'future' ? .35 : .55 });
+  const fill = status === 'open' ? C.cinnabarDeep : status === 'walked' ? C.ink : C.paper;
+  const line = status === 'future' ? C.nightLine : C.ink;
+  form(g, p.x, p.y, r, formName, fill, line);
+  if (status === 'open') {
+    g.circle(p.x, p.y, r + 5).stroke({ color: C.gold, width: 2 });
+    g.circle(p.x, p.y, r + 9).stroke({ color: C.cinnabar, width: 1.5, alpha: .7 });
+  }
+  if (status === 'walked') g.circle(p.x, p.y, r - 3).stroke({ color: C.goldBtn, width: 1.5, alpha: .8 });
+  parent.addChild(g);
+  if (glyph) {
+    const color = status === 'open' ? C.paperHi : status === 'walked' ? C.goldBtn : C.ink;
+    const t = label(parent, glyph, p.x, p.y, { size: formName === 'bamboo' ? 15 : 17, kai: true, color });
+    t.anchor.y = .5;
+  }
+  label(parent, caption, p.x, p.y + r + 5, { size: 14, kai: true, color: status === 'future' ? C.mist : C.paperHi, outline: true });
+}
+
+/** Map glyph per node, stamped inside its marker (UI-only single characters). */
+export const NODE_GLYPH: Record<string, string> = {
+  n1_firstFight: '斩', n2a_crowTide: '鸦', n2b_bannerHunt: '幡', n3_teahouse: '茶', n4_mountainLord: '君',
+  n5_omen: '兆', n6a_fawn: '鹿', n6b_escort: '护', n7_eliteBreak: '破', n8_caveKing: '王',
+  n9_harvest: '潮', n10_heartDemon: '心', n11_rest: '憩', n12_tribulation: '劫',
+};
+
+/** A tall bamboo divination slip with the lot name written vertically. */
+export function bambooSlip(parent: Container, cx: number, top: number, w: number, h: number,
+  name: string | null, double = false) {
+  const g = new Graphics();
+  g.roundRect(cx - w / 2 + 3, top + 4, w, h, 6).fill(C.ink);
+  g.roundRect(cx - w / 2, top, w, h, 6).fill(C.paper).stroke({ color: C.ink, width: 2.5 });
+  for (const k of [.06, .94]) g.rect(cx - w / 2 + 3, top + h * k - 2, w - 6, 4).fill({ color: C.nightLine, alpha: .55 });
+  for (const k of [.3, .62]) g.moveTo(cx - w / 2 + 2, top + h * k).lineTo(cx + w / 2 - 2, top + h * k)
+    .stroke({ color: C.nightLine, width: 1, alpha: .6 });
+  g.moveTo(cx - w * .22, top + h * .1).lineTo(cx - w * .22, top + h * .9).stroke({ color: C.nightLine, width: 1, alpha: .25 });
+  if (double) for (const rr of [w * .34, w * .27]) g.circle(cx, top + h * .17, rr).stroke({ color: C.ink, width: 1.5 });
+  parent.addChild(g);
+  if (name) {
+    const size = Math.floor(Math.min(w * .5, (h * .68) / (name.length * 1.08)));
+    const t = label(parent, name.split('').join('\n'), cx, top + h * .5, { size, kai: true, color: C.ink });
+    t.style.lineHeight = Math.ceil(size * 1.08);
+    t.anchor.y = .5;
+  } else {
+    const t = label(parent, '?', cx, top + h * .5, { size: w * .5, kai: true, color: C.nightLine });
+    t.anchor.y = .5;
+  }
+  return g;
+}
+
+export function cloudRow(parent: Container, atlas: Art, count: number, area: Box) {
+  return Array.from({ length: count }, (_, i) => {
+    const spacing = area.w / Math.max(count, 1);
+    return image(parent, atlas, 'fx-cloud', area.x + spacing * (i + .5),
+      area.y + area.h * .5 + (i % 2 ? 5 : -5), Math.min(80, spacing + 6), area.h);
+  });
+}
+
+export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTiers: number) {
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 - Math.PI / 2 + .1;
+    const span = Math.PI * 2 / 3 - .2;
+    g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r).arc(x, y, r, a, a + span)
+      .stroke({ color: TIER_DARK[i + 1], width: 3 });
+    const progress = Math.min(1, chargeTiers - i);
+    if (progress > 0) {
+      g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r).arc(x, y, r, a, a + span * progress)
+        .stroke({ color: TIER[i + 1], width: 3, alpha: progress === 1 ? 1 : .65 });
+    }
+  }
+}
+
+export function sealStamp(value: string, size: number) {
+  const seal = new Container();
+  const w = size * (value.length > 1 ? 1.58 : 1);
+  seal.addChild(new Graphics().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabarDeep)
+    .roundRect(-w / 2 + 4, -size / 2 + 4, w - 8, size - 8, 3).stroke({ color: C.paper, width: 2 }));
+  const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 14) / value.length);
+  const words = label(seal, value, 0, 0, { size: font, kai: true });
+  words.anchor.y = .5;
+  return seal;
+}
+
+export function card(parent: Container, atlas: Art, r: Box, copy: { name: string; desc: string; tag?: string },
+  shape: Form, icon?: string, selected = false) {
+  panel(parent, r, C.paper);
+  const cx = r.x + r.w / 2;
+  const g = form(new Graphics(), cx, r.y + 21, 15, shape, C.paperHi, C.nightLine);
+  if (selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, M.panelRadius).stroke({ color: C.cinnabarDeep, width: 3 });
+  parent.addChild(g);
+  if (icon) image(parent, atlas, icon, cx, r.y + 21, 31, 31);
+  label(parent, copy.name, cx, r.y + 39, { size: 14, kai: true, color: C.ink });
+  const tagY = r.y + r.h - 17;
+  const available = (copy.tag ? tagY - 2 : r.y + r.h - 5) - (r.y + 58);
+  const body = label(parent, copy.desc, cx, r.y + 58, { size: 12, color: C.ink, wrap: r.w - 10 });
+  while (body.height > available && body.style.fontSize > 10) {
+    body.style.fontSize -= 1;
+    body.style.lineHeight = Math.ceil(body.style.fontSize * 1.32);
+  }
+  if (body.height > available) {
+    // The full rules remain visible in the local bubble when the player selects the card.
+    let short = copy.desc;
+    while (body.height > available && short.length > 1) {
+      short = short.slice(0, -1);
+      body.text = `${short}…`;
+    }
+  }
+  if (copy.tag) {
+    parent.addChild(new Graphics().roundRect(r.x + 6, tagY - 2, r.w - 12, 16, 4).fill(C.cinnabarDeep));
+    label(parent, copy.tag, cx, tagY - 1, { size: 11, color: C.paperHi, kai: true });
+  }
+
+}
+
+export function corners(g: Graphics, x: number, y: number, w: number, h: number, color: string, length = 9) {
+  for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+    const a = x + dx * w / 2;
+    const b = y + dy * h / 2;
+    g.moveTo(a - dx * length, b).lineTo(a, b).lineTo(a, b - dy * length);
+  }
+  g.stroke({ color, width: 2 });
+}

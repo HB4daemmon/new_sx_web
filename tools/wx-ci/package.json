@@ -1,0 +1,11 @@
+{
+  "name": "suishi-wx-ci",
+  "version": "0.1.0",
+  "private": true,
+  "dependencies": {
+    "miniprogram-ci": "2.1.14"
+  },
+  "overrides": {
+    "less": "4.2.0"
+  }
+}

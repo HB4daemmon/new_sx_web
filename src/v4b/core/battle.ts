@@ -1,0 +1,842 @@
+import { ART } from './content.js';
+import { ENEMIES as BASE_ENEMIES } from './data.js';
+import type { ArtId, EnemyId } from './ids.js';
+import {
+  assertLedger, Wheel, type BusEvent, type CastKind, type EffectId, type ProjectileKind, type TickLedger,
+  type WheelCommand, type WheelSetup,
+} from './bus.js';
+import { FRAME_MS, FrameClock } from './clock.js';
+import { random, type RngStreams } from './rng.js';
+import { WHEEL_PHYSICS, type SlotIndex } from './slots.js';
+
+const P = WHEEL_PHYSICS;
+export { FRAME_MS } from './clock.js';
+type Cause = Pick<BusEvent, 'originCausalId' | 'chainDepth'>;
+type CombatSource = ArtId | EffectId | 'splitSword' | 'puzzleTap';
+type Exit = 'won' | 'lost' | 'timeout' | 'retreat' | 'stop';
+export type Puzzle = 'treasure' | 'stone' | 'heartDemon';
+const PUZZLE_CONDITION = { treasure: 'firstLatch', stone: 'firstCrack', heartDemon: 'firstBreak' } as const;
+const PUZZLE_BREAK_HITS = 3;
+const PUZZLE_TAP_POWER = 55;
+const LEFT_WALL_LANE = -0.35;
+const RIGHT_WALL_LANE = 2.35;
+export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
+  { op: 'tap_cloud'; cloud: number | null } | { op: 'retreat' } | { op: 'puzzle_stop' };
+
+export interface SpawnGroup {
+  atMs: number;
+  kind: EnemyId;
+  count: number;
+  gapMs: number;
+  lane?: number;
+  hp?: number;
+}
+
+export interface BattleSpec {
+  groups: readonly SpawnGroup[];
+  minMs?: number;
+  maxMs?: number;
+  puzzle?: Puzzle;
+  puzzleTargetKind?: EnemyId;
+  clouds?: number;
+}
+
+export interface BattleSetup extends WheelSetup {
+  gateHp?: number;
+  gateMaxHp?: number;
+  shield?: number;
+  preStakedStones?: 0 | 25;
+  lastBattleUsedArtifacts?: readonly ArtId[];
+  suppressStones?: boolean;
+  guestSword?: boolean;
+}
+
+interface EnemyDef {
+  hp: number;
+  speed: number;
+  armor: number;
+  dmg: number;
+  stays: boolean;
+  elite?: boolean;
+}
+
+const ENEMIES: Record<EnemyId, EnemyDef> = {
+  ...BASE_ENEMIES,
+  golem: { ...BASE_ENEMIES.golem, hp: 235 },
+  banner: { ...BASE_ENEMIES.banner, hp: 190 },
+  boss: { ...BASE_ENEMIES.boss, hp: 1220 },
+  caveKing: { hp: 2150, speed: 0.025, armor: 2, dmg: 19, stays: true, elite: true },
+  heartDemon: { hp: 2500, speed: 0.021, armor: 2, dmg: 18, stays: true, elite: true },
+};
+
+export interface Enemy {
+  uid: number;
+  kind: EnemyId;
+  lane: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  carry: { stones: number };
+  controlledUntil: number;
+  immuneUntil: number;
+  slowUntil: number;
+  nextActionMs: number;
+  nextGateAttackMs: number;
+  breakUntil: number;
+  silhouetteIndex: number;
+  telegraphedArt: ArtId | null;
+  summons: number;
+}
+
+interface Attack extends Cause {
+  src: CombatSource;
+  power: number;
+  armorBreak?: number;
+  knock?: number;
+  ccMs?: number;
+  slowMs?: number;
+  thunder?: boolean;
+  castKind?: CastKind;
+  slotIdx?: SlotIndex;
+  rowImpact?: boolean;
+  narrowLane?: number;
+}
+
+export interface Projectile extends Attack {
+  uid: number;
+  projectileKind: ProjectileKind;
+  targetUid: number | null;
+  cloudIndex: number | null;
+  lane: number;
+  z: number;
+  fromLane: number;
+  toLane: number;
+  fromZ: number;
+  viaLane?: number;
+  viaZ?: number;
+  bornMs: number;
+  arriveMs: number;
+  bounces: number;
+  wallContactPending?: boolean;
+  pierce: number;
+  returning: boolean;
+}
+
+interface Zone extends Attack {
+  lane: number;
+  targetUid?: number;
+  untilMs: number;
+  nextMs: number;
+}
+
+export interface InkCloud {
+  index: number;
+  hp: number;
+  strikeMs: number;
+  status: 'gathering' | 'struck' | 'severed';
+}
+
+export type BattleEvent =
+  | BusEvent
+  | { type: 'spawn'; uid: number; kind: EnemyId; lane: number }
+  | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
+      projectileKind: ProjectileKind }
+  | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean }
+  | { type: 'kill'; uid: number; kind: EnemyId; src: CombatSource; lane: number; z: number }
+  | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
+  | { type: 'break'; uid: number; slotIdx?: SlotIndex }
+  | { type: 'cloud'; index: number; status: InkCloud['status'] }
+  | { type: 'wall'; damage: number; lane: number }
+  | { type: 'shield'; remaining: number }
+  | { type: 'puzzleUnlocked'; puzzle: Puzzle }
+  | { type: 'finished'; outcome: Exit };
+
+interface Spawn { atMs: number; kind: EnemyId; lane: number; hp?: number }
+
+interface PuzzleProgress {
+  condition: typeof PUZZLE_CONDITION[Puzzle];
+  targetUid: number | null;
+  hits: number;
+  windowUntil: number;
+}
+
+export class Battle {
+  readonly wheel: Wheel;
+  readonly clouds: InkCloud[];
+  readonly silhouettes: ArtId[];
+  readonly gateMaxHp: number;
+  readonly spec: BattleSpec;
+  elapsedMs = 0;
+  gateHp: number;
+  shield: number;
+  lockId: number | null = null;
+  cloudLock: number | null = null;
+  outcome: Exit | null = null;
+  enemies: Enemy[] = [];
+  projectiles: Projectile[] = [];
+  events: BattleEvent[] = [];
+  lastLedger: TickLedger | null = null;
+  private ledgers: TickLedger[] = [];
+  usedArtifacts: ArtId[] = [];
+  refundedStones = 0;
+  stonesEarned = 0;
+  private readonly spawns: Spawn[] = [];
+  private zones: Zone[] = [];
+  private nextId = 1;
+  private readonly clock = new FrameClock();
+  private preStakedStones: 0 | 25;
+  private readonly puzzleProgress: PuzzleProgress | null;
+  private readonly lastRedMs = [0, 0, 0, 0, 0];
+  private readonly suppressStones: boolean;
+  private guestSword: boolean;
+  private readonly projectileCounts = new Map<number, number>();
+  private readonly arcHits = new Map<number, Set<number>>();
+  readonly stats = {
+    voidedMilli: 0, timeFullDantianMs: 0, redCount: 0, redTotalMs: 0,
+    wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0,
+  };
+
+  constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
+    this.spec = spec;
+    this.wheel = new Wheel(setup);
+    this.stats.redSealSlots = this.wheel.slots.filter(slot => this.wheel.kindOf(slot.index) === 'manual').length;
+    this.gateMaxHp = setup.gateMaxHp ?? 100;
+    this.gateHp = setup.gateHp ?? this.gateMaxHp;
+    this.shield = (setup.shield ?? 0) + this.wheel.stacks('stoneLion');
+    this.preStakedStones = setup.preStakedStones ?? 0;
+    this.suppressStones = setup.suppressStones ?? false;
+    this.guestSword = setup.guestSword ?? false;
+    const currentArts = new Set(this.wheel.slots.flatMap(slot => slot.art ? [slot.art] : []));
+    this.silhouettes = [...new Set(setup.lastBattleUsedArtifacts ?? [])].filter(art => currentArts.has(art)).slice(0, 3);
+    if (!this.silhouettes.length) this.silhouettes.push(...[...currentArts].filter(art => ART[art].power > 0).slice(0, 3));
+    this.puzzleProgress = spec.puzzle ?
+      { condition: PUZZLE_CONDITION[spec.puzzle], targetUid: null, hits: 0, windowUntil: 0 } : null;
+    if (this.puzzleProgress) {
+      this.wheel.puzzleLockActive = true;
+      for (const slot of this.wheel.slots) {
+        if (this.wheel.kindOf(slot.index) === 'manual') slot.chargeMilli = 0;
+      }
+    }
+    const cloudCount = spec.clouds === undefined ? 0 : Math.max(P.CLOUDS_BASE, Math.min(P.CLOUDS_MAX, spec.clouds));
+    this.clouds = Array.from({ length: cloudCount }, (_, index) =>
+      ({ index, hp: 95, strikeMs: 9000 + index * 8500, status: 'gathering' }));
+    for (const group of spec.groups) {
+      for (let i = 0; i < group.count; i++) {
+        this.spawns.push({
+          atMs: group.atMs + i * group.gapMs, kind: group.kind,
+          lane: group.lane ?? Math.floor(random(streams, 'combatStream') * 3), hp: group.hp,
+        });
+      }
+    }
+    this.spawns.sort((a, b) => a.atMs - b.atMs);
+  }
+
+  get breakWindow() { return this.enemies.some(enemy => enemy.breakUntil > this.elapsedMs); }
+  get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
+
+  drainEvents() {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  drainLedgers() {
+    const ledgers = this.ledgers;
+    this.ledgers = [];
+    return ledgers;
+  }
+
+  apply(command: BattleCommand): boolean {
+    if (this.outcome) return false;
+    switch (command.op) {
+      case 'tap_enemy': {
+        const target = this.enemies.find(enemy => enemy.uid === command.enemyUid);
+        if (command.enemyUid !== null && !target) return false;
+        this.lockId = command.enemyUid;
+        this.cloudLock = null;
+        if (target) this.tapPuzzleTarget(target);
+        return true;
+      }
+      case 'tap_cloud':
+        if (command.cloud !== null && this.clouds[command.cloud]?.status !== 'gathering') return false;
+        this.cloudLock = command.cloud;
+        this.lockId = null;
+        return true;
+      case 'retreat':
+        this.finish('retreat');
+        return true;
+      case 'puzzle_stop':
+        if (this.spec.puzzle !== 'stone' || this.elapsedMs < 3000) return false;
+        this.finish('stop');
+        return true;
+      default: {
+        this.wheel.breakWindow = this.breakWindow;
+        this.consumeWheelEvents(this.wheel.apply(command, this.elapsedMs));
+        this.syncBreakWindow();
+        this.checkExit();
+        return true;
+      }
+    }
+  }
+
+  private tapPuzzleTarget(enemy: Enemy) {
+    const puzzle = this.puzzleProgress;
+    if (!this.wheel.puzzleLockActive || puzzle?.targetUid !== enemy.uid) return;
+    if (puzzle.condition === 'firstBreak') {
+      if (enemy.breakUntil <= this.elapsedMs) return;
+      this.wheel.breakWindow = true;
+      this.completeBreak(enemy);
+    } else this.unlockPuzzle();
+    this.hit(enemy, { ...this.wheel.cause(), src: 'puzzleTap', power: PUZZLE_TAP_POWER, armorBreak: 2 });
+    this.syncBreakWindow();
+    this.checkExit();
+  }
+
+  /** Advances simulation in seconds, independent of the renderer's frame cadence. */
+  step(dt: number) {
+    if (this.outcome) return;
+    const frames = this.clock.takeFrames(dt);
+    for (let i = 0; i < frames && !this.outcome; i++) this.advanceFrame();
+  }
+
+  advanceFrame() {
+    if (this.outcome) return;
+    this.elapsedMs += FRAME_MS;
+    for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
+      this.spawns.shift();
+      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp);
+    }
+    this.advanceEnemies();
+    this.advanceClouds();
+    this.advanceProjectiles();
+    this.advanceZones();
+    const pulseDue = this.elapsedMs % P.PULSE_INTERVAL_MS === 0;
+    if (!pulseDue) this.syncBreakWindow();
+    this.checkExit();
+    if (this.outcome) return;
+    if (this.wheel.canUseUltimate && this.wheel.ultId !== 'zixiao') this.stats.timeFullDantianMs += FRAME_MS;
+    if (this.enemies.some(enemy => enemy.kind === 'banner' && enemy.uid !== this.lockId)) this.stats.missedLockMs += FRAME_MS;
+    if (pulseDue) this.pulse();
+    this.checkExit();
+  }
+
+  /** Explicit pulse entry point for headless fixtures. The frame driver calls this every 250 ms. */
+  pulse(extraNaturalMilli = 0) {
+    this.wheel.breakWindow = this.breakWindow;
+    const ledger = this.wheel.pulse(extraNaturalMilli);
+    this.consumeWheelEvents(ledger);
+    this.syncBreakWindow();
+    return ledger;
+  }
+
+  private syncBreakWindow() {
+    const wasOpen = this.wheel.breakWindow;
+    this.wheel.breakWindow = this.breakWindow;
+    if (wasOpen && !this.wheel.breakWindow && this.gateHp > 0) {
+      const ledger = this.wheel.resolveExpiredBursts();
+      if (ledger) this.consumeWheelEvents(ledger);
+    }
+  }
+
+  spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry']): Enemy {
+    const def = ENEMIES[kind];
+    const maxHp = hp ?? def.hp;
+    const enemy: Enemy = {
+      uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp, armor: def.armor,
+      carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? 12 : 2 },
+      controlledUntil: 0, immuneUntil: 0, slowUntil: 0,
+      nextActionMs: this.elapsedMs + (kind === 'banner' ? 3400 : 4000),
+      breakUntil: 0, silhouetteIndex: 0, telegraphedArt: null, summons: 0, nextGateAttackMs: 0,
+    };
+    this.enemies.push(enemy);
+    const puzzle = this.puzzleProgress;
+    const puzzleTargetKind = this.spec.puzzle === 'heartDemon' ? 'heartDemon' : this.spec.puzzleTargetKind;
+    if (puzzle && puzzle.targetUid === null && (!puzzleTargetKind || kind === puzzleTargetKind)) puzzle.targetUid = enemy.uid;
+    this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane });
+    return enemy;
+  }
+
+  hardControl(enemy: Enemy, durationMs: number) {
+    if (durationMs <= 0 || enemy.immuneUntil > this.elapsedMs || this.enemies.indexOf(enemy) < 0) return false;
+    enemy.controlledUntil = this.elapsedMs + Math.min(P.MAX_HARD_CC_MS, durationMs);
+    enemy.immuneUntil = enemy.controlledUntil + P.CC_IMMUNITY_AFTER_MS;
+    return true;
+  }
+
+  primary() {
+    return this.enemies.find(enemy => enemy.uid === this.lockId) ??
+      this.enemies.find(enemy => enemy.breakUntil > this.elapsedMs) ?? this.targetList()[0];
+  }
+
+  private targetList() { return [...this.enemies].sort((a, b) => b.z - a.z || a.uid - b.uid); }
+
+  private advanceEnemies() {
+    for (const enemy of [...this.enemies]) {
+      const def = ENEMIES[enemy.kind];
+      const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
+      if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
+        enemy.breakUntil = 0;
+        if (enemy.z >= 0.28 || enemy.kind === 'heartDemon') {
+          const mirrored = enemy.telegraphedArt ? ART[enemy.telegraphedArt] : undefined;
+          this.damageGate(def.dmg * (mirrored?.kind === 'manual' ? 0.68 : 0.42), enemy.lane);
+        }
+        enemy.telegraphedArt = null;
+      }
+      if (enemy.nextActionMs <= this.elapsedMs) {
+        if (def.elite && enemy.kind !== 'banner') {
+          enemy.nextActionMs += 7000;
+          enemy.breakUntil = this.elapsedMs + 1250;
+          const art = enemy.kind === 'heartDemon' ?
+            this.silhouettes[enemy.silhouetteIndex++ % Math.max(1, this.silhouettes.length)] ?? null : null;
+          enemy.telegraphedArt = art;
+          this.events.push({ type: 'telegraph', uid: enemy.uid, art, untilMs: enemy.breakUntil });
+        } else if (enemy.kind === 'banner' && !controlled && enemy.summons < 8) {
+          enemy.nextActionMs = this.elapsedMs + 4900;
+          enemy.summons += 2;
+          for (const offset of [1, 2]) {
+            this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry);
+          }
+        }
+      }
+      if (controlled) continue;
+      const isBackline = enemy.kind === 'banner' && enemy.z >= 0.34 && enemy.summons < 8;
+      if (isBackline) continue;
+      const slowed = enemy.slowUntil > this.elapsedMs;
+      enemy.z = Math.min(1, enemy.z + def.speed * FRAME_MS / 1000 * (slowed ? 0.5 : 1));
+      if (enemy.z < 1) continue;
+      if (def.stays) {
+        if (enemy.nextGateAttackMs <= this.elapsedMs) {
+          enemy.nextGateAttackMs = this.elapsedMs + 1000;
+          this.damageGate(def.dmg, enemy.lane);
+        }
+      } else {
+        this.damageGate(def.dmg, enemy.lane);
+        this.removeEnemy(enemy);
+      }
+    }
+  }
+
+  private advanceClouds() {
+    for (const cloud of this.clouds) {
+      if (cloud.status !== 'gathering' || cloud.strikeMs > this.elapsedMs) continue;
+      cloud.status = 'struck';
+      if (this.cloudLock === cloud.index) this.cloudLock = null;
+      this.events.push({ type: 'cloud', index: cloud.index, status: cloud.status });
+      this.damageGate(11, cloud.index % 3);
+    }
+  }
+
+  private damageGate(damage: number, lane: number) {
+    if (this.shield > 0) {
+      this.shield--;
+      this.events.push({ type: 'shield', remaining: this.shield });
+      return;
+    }
+    const actual = Math.min(this.gateHp, damage);
+    this.gateHp -= actual;
+    this.stats.wallLost += actual;
+    this.events.push({ type: 'wall', damage: actual, lane });
+    this.events.push({ ...this.wheel.cause(), type: 'onEconomyOrHp', resource: 'gateHp', amount: -actual });
+  }
+
+  private consumeWheelEvents(ledger: TickLedger) {
+    this.lastLedger = ledger;
+    this.ledgers.push(ledger);
+    this.stats.voidedMilli += ledger.voided;
+    for (const event of this.wheel.events) {
+      this.events.push(event);
+      if (event.type === 'onTierUp' && event.tier === 3 && this.wheel.kindOf(event.slotIdx) === 'manual') {
+        this.stats.redCount++;
+        this.stats.redTotalMs += this.elapsedMs - this.lastRedMs[event.slotIdx];
+        this.lastRedMs[event.slotIdx] = this.elapsedMs;
+      }
+      if (event.type === 'onCast') this.castArtifact(event);
+      if (event.type === 'onProjectileFire' && 'effect' in event) this.castEffect(event);
+    }
+    for (const id of this.projectileCounts.keys()) {
+      if (!this.projectiles.some(projectile => projectile.originCausalId === id)) this.projectileCounts.delete(id);
+    }
+    for (const id of this.arcHits.keys()) {
+      if (!this.projectiles.some(projectile => projectile.originCausalId === id) &&
+          !this.zones.some(zone => zone.originCausalId === id)) this.arcHits.delete(id);
+    }
+    assertLedger(ledger);
+  }
+
+  private castArtifact(event: Extract<BusEvent, { type: 'onCast' }>) {
+    const { art, tier, slotIdx, castKind } = event;
+    if (castKind !== 'projection' && !this.usedArtifacts.includes(art) && this.usedArtifacts.length < 3 && ART[art].power) {
+      this.usedArtifacts.push(art);
+    }
+    const target = this.primary();
+    const tierPower = Math.max(1, tier);
+    const mod = this.wheel.slots[slotIdx].mod;
+    let power = ART[art].power * (art === 'sword' ? 1 + tier * 0.17 : 0.8 + tierPower * 0.26);
+    if (castKind === 'projection') power *= 0.65;
+    if (mod === 'abyss') power *= 1.45;
+    const attack: Attack = {
+      originCausalId: event.originCausalId, chainDepth: event.chainDepth, src: art, power, castKind, slotIdx,
+      armorBreak: tier === 3 ? 1 : 0, rowImpact: mod === 'abyss',
+      narrowLane: mod === 'shallow' && art === 'sword' ? target?.lane : undefined,
+    };
+    const inArea = mod === 'shallow' ? (enemy: Enemy) => enemy.uid === target?.uid :
+      mod === 'abyss' ? (enemy: Enemy) => enemy.lane === target?.lane : undefined;
+    const projectileKind = castKind === 'projection' ? 'projection' : 'main';
+    if (castKind === 'player_manual' && tier === 3) this.interrupt(slotIdx, target, attack);
+    switch (art) {
+      case 'sword':
+        const followup = mod === 'shallow' ? [] :
+          this.targetList().filter(enemy => enemy.lane === target?.lane && enemy !== target);
+        for (let i = 0; i < tierPower; i++) {
+          this.launch(i > 0 ? followup[i - 1] ?? target : target, attack, projectileKind, tier === 3);
+        }
+        if (this.wheel.slots[slotIdx].honed && castKind === 'auto_base' && this.wheel.slots[slotIdx].autoPulses % 6 === 0) {
+          this.launch(target, { ...attack, chainDepth: attack.chainDepth + 1 });
+        }
+        break;
+      case 'fire': {
+        const center = target?.lane ?? 1;
+        const lanes = tierPower >= 3 ? [0, 1, 2] : tierPower === 2 ? [center, (center + 1) % 3] : [center];
+        this.sweep({ ...attack, slowMs: 650 }, inArea ?? (enemy => lanes.includes(enemy.lane)));
+        if (this.wheel.slots[slotIdx].honed && (mod !== 'shallow' || target)) this.zones.push({
+          ...attack, power: power * 0.6, knock: 0.03, lane: center,
+          targetUid: mod === 'shallow' ? target?.uid : undefined,
+          untilMs: this.elapsedMs + 500, nextMs: this.elapsedMs + 500,
+        });
+        break;
+      }
+      case 'bell':
+        if (tier >= 2 && !this.shield) {
+          this.shield = 1;
+          this.events.push({ type: 'shield', remaining: this.shield });
+        }
+        this.sweep({ ...attack, knock: tier === 3 ? 0.13 : 0.06 }, enemy =>
+          (inArea?.(enemy) ?? true) && (attack.rowImpact || tier === 3 || enemy.z >= 0.25));
+        break;
+      case 'greatsword':
+        if (this.hitCloud(attack)) break;
+        if (mod === 'abyss') this.sweep({ ...attack, knock: 0.07 }, inArea);
+        else {
+          if (target) this.hit(target, { ...attack, armorBreak: 2, knock: 0.07 });
+          if (mod !== 'shallow') this.sweep({ ...attack, armorBreak: 2, power: power * 0.55, knock: 0.06 },
+            enemy => enemy.uid !== target?.uid && (tier === 3 || enemy.lane === target?.lane));
+        }
+        break;
+      case 'thunder':
+        if (mod === 'abyss') this.sweep({ ...attack, thunder: true }, inArea);
+        else this.thunder({ ...attack, armorBreak: 2 }, tier === 3 ? 9 : 3, true, undefined,
+          mod === 'shallow' ? target?.uid : undefined);
+        break;
+      case 'pearl':
+        this.sweep({ ...attack, ccMs: tier === 3 ? 1500 : 1000 }, enemy =>
+          (inArea?.(enemy) ?? true) && (attack.rowImpact || tier === 3 || enemy.z > 0.45));
+        break;
+      case 'stamp':
+        this.sweep({ ...attack, armorBreak: 2, knock: 0.18 }, inArea ?? (enemy => tier === 3 || enemy.lane === target?.lane));
+        break;
+      case 'pipe':
+        if (power) this.launch(target, { ...attack, armorBreak: 2 }, projectileKind);
+        break;
+      case 'ladle':
+      case 'censer':
+        break;
+    }
+    if (castKind === 'auto_base' && this.wheel.stacks('splitSword') && ART[art].power) {
+      for (let i = 0; i < this.wheel.stacks('splitSword'); i++) {
+        this.launch(target, { ...attack, src: 'splitSword', power: power * 0.45, chainDepth: attack.chainDepth + 1 });
+      }
+    }
+    if (this.guestSword && castKind === 'auto_base' && ART[art].power && (target || this.cloudLock !== null)) {
+      this.guestSword = false;
+      this.launch(target, { ...attack, src: 'sword', power: 80, armorBreak: 2, chainDepth: attack.chainDepth + 1 });
+    }
+  }
+
+  private interrupt(slotIdx: SlotIndex, target: Enemy | undefined, attack: Attack) {
+    const enemy = (target && target.breakUntil > this.elapsedMs ? target : undefined) ??
+      this.enemies.find(candidate => candidate.breakUntil > this.elapsedMs);
+    if (!enemy) return;
+    this.completeBreak(enemy, slotIdx);
+    this.hit(enemy, { ...attack, armorBreak: 2, power: 55 });
+  }
+
+  private completeBreak(enemy: Enemy, slotIdx?: SlotIndex) {
+    enemy.breakUntil = 0;
+    enemy.telegraphedArt = null;
+    this.stats.interrupts++;
+    this.events.push({ type: 'break', uid: enemy.uid, ...(slotIdx === undefined ? {} : { slotIdx }) });
+    this.hardControl(enemy, 750);
+    if (this.puzzleProgress?.condition === 'firstBreak' && this.puzzleProgress.targetUid === enemy.uid) this.unlockPuzzle();
+  }
+
+  private castEffect(event: Extract<BusEvent, { effect: EffectId }>) {
+    const { effect, count, amountMilli, slotIdx } = event;
+    const attack: Attack = { ...event, src: effect, power: 26, slotIdx };
+    switch (effect) {
+      case 'lightning':
+      case 'zixiao':
+        this.thunder({ ...attack, power: effect === 'zixiao' ? 85 : 64, armorBreak: 1 }, count, false, slotIdx % 3);
+        break;
+      case 'arcRing':
+        this.sweep({ ...attack, power: (amountMilli ?? 0) / 1000 * 3, armorBreak: 2, thunder: true });
+        break;
+      case 'quakeDrum':
+        for (let i = 0; i < count; i++) {
+          this.sweep({ ...attack, power: 0, knock: 0.02 + (amountMilli ?? 0) / 100_000 });
+        }
+        break;
+      case 'wenPill':
+        this.sweep({ ...attack, power: 33 * count, knock: 0.1 });
+        break;
+      case 'wuPill':
+      case 'ladle':
+        this.sweep({ ...attack, power: 30 * count, armorBreak: 2 }, enemy => enemy.lane === slotIdx % 3);
+        break;
+      case 'chimeJade':
+      case 'triBell':
+      case 'guiyuan':
+        this.sweep({ ...attack, power: count * (effect === 'guiyuan' ? 36 : 25), armorBreak: 2 });
+        break;
+      case 'swordManual':
+      case 'twinChannel':
+      case 'bridge':
+      case 'abacus':
+        for (let i = 0; i < count; i++) {
+          const targets = this.targetList();
+          this.launch(targets[i % targets.length], { ...attack, chainDepth: attack.chainDepth + 1 });
+        }
+        break;
+      case 'thunderArc':
+      case 'jiuzhuan':
+        break;
+    }
+  }
+
+  private thunder(attack: Attack, count: number, highest: boolean, lane?: number, onlyUid?: number) {
+    if (this.cloudLock !== null) this.hitCloud(attack);
+    const struck = new Set<number>();
+    for (let i = 0; i < count; i++) {
+      const targets = onlyUid === undefined ? this.targetList() : this.enemies.filter(enemy => enemy.uid === onlyUid);
+      const ordered = highest ? targets.sort((a, b) => b.hp - a.hp || a.uid - b.uid) :
+        targets.sort((a, b) => Number(b.lane === lane) - Number(a.lane === lane));
+      const locked = targets.find(enemy => enemy.uid === this.lockId);
+      const enemy = (i === 0 ? locked : undefined) ?? ordered.find(item => !struck.has(item.uid)) ?? ordered[0];
+      if (!enemy) break;
+      struck.add(enemy.uid);
+      this.hit(enemy, { ...attack, thunder: true });
+    }
+  }
+
+  private sweep(attack: Attack, filter: (target: Enemy) => boolean = () => true) {
+    for (const enemy of this.targetList()) if (filter(enemy)) this.hit(enemy, attack);
+    this.hitCloud(attack);
+  }
+
+  private launch(target: Enemy | undefined, attack: Attack, projectileKind: ProjectileKind = 'echo', returning = false) {
+    if (attack.chainDepth > P.MAX_CHAIN_DEPTH) return;
+    const cloudIndex = this.cloudLock;
+    if (!target && cloudIndex === null) return;
+    const count = this.projectileCounts.get(attack.originCausalId) ?? 0;
+    if (attack.chainDepth && count >= P.MAX_PROJECTILES_PER_CAUSAL) {
+      const main = this.projectiles.find(projectile => projectile.originCausalId === attack.originCausalId);
+      if (main) main.power += attack.power;
+      return;
+    }
+    this.projectileCounts.set(attack.originCausalId, count + 1);
+    const uid = this.nextId++;
+    const lane = cloudIndex !== null ? cloudIndex % 3 : target?.lane ?? 1;
+    const targetUid = cloudIndex === null ? target?.uid ?? null : null;
+    this.projectiles.push({
+      ...attack, uid, projectileKind, targetUid, cloudIndex,
+      lane, z: 1, fromLane: 1, toLane: lane, fromZ: 1,
+      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + 180,
+      bounces: this.wheel.stacks('prism'), pierce: this.wheel.stacks('pierceFeather'),
+      returning: returning && this.wheel.stacks('whirlTassel') > 0,
+    });
+    this.events.push({ type: 'shot', uid, src: attack.src, targetUid,
+      originCausalId: attack.originCausalId, projectileKind });
+    this.events.push({
+      type: 'onProjectileFire', projectileUid: uid, targetUid,
+      originCausalId: attack.originCausalId, chainDepth: attack.chainDepth, projectileKind,
+      castKind: attack.castKind, slotIdx: attack.slotIdx,
+    });
+    if (projectileKind === 'main' && attack.slotIdx !== undefined) {
+      const effect = this.wheel.recordMainProjectile(attack.slotIdx, attack);
+      if (effect) {
+        this.events.push(effect);
+        this.castEffect(effect);
+      }
+    }
+  }
+
+  private advanceProjectiles() {
+    const flying: Projectile[] = [];
+    for (const projectile of this.projectiles) {
+      const target = this.enemies.find(enemy => enemy.uid === projectile.targetUid);
+      const progress = Math.min(1, (this.elapsedMs - projectile.bornMs) / (projectile.arriveMs - projectile.bornMs));
+      const targetDepth = projectile.cloudIndex !== null ? 0 : target?.z ?? projectile.z;
+      projectile.z = trajectory(projectile.fromZ, projectile.viaZ, targetDepth, progress);
+      projectile.lane = trajectory(projectile.fromLane, projectile.viaLane, projectile.toLane, progress);
+      if (projectile.wallContactPending && progress >= 0.5) {
+        projectile.bounces--;
+        projectile.wallContactPending = false;
+      }
+      if (progress < 1) { flying.push(projectile); continue; }
+      const cloudHit = projectile.cloudIndex !== null && this.hitCloud(projectile, projectile.cloudIndex);
+      const narrowLane = projectile.narrowLane;
+      const victim = cloudHit ? undefined : target ?? (narrowLane === undefined ? this.primary() :
+        this.targetList().find(enemy => enemy.lane === narrowLane));
+      if (!victim && !cloudHit && narrowLane !== undefined) continue;
+      if (victim) {
+        if (projectile.rowImpact) {
+          for (const enemy of this.targetList()) if (enemy.lane === victim.lane) this.hit(enemy, projectile);
+        } else {
+          this.hit(victim, projectile);
+          const behind = this.targetList().filter(enemy => enemy.lane === victim.lane && enemy.z < victim.z);
+          for (const enemy of behind.slice(0, projectile.pierce)) this.hit(enemy, { ...projectile, power: projectile.power * 0.65 });
+        }
+      }
+      const incomingLane = projectile.viaLane ?? projectile.fromLane;
+      const incomingZ = projectile.viaZ ?? projectile.fromZ;
+      const dx = projectile.lane - incomingLane;
+      const wall = dx < 0 ? LEFT_WALL_LANE : RIGHT_WALL_LANE;
+      const wallZ = projectile.z + (wall - projectile.lane) * (projectile.z - incomingZ) / dx;
+      const bounces = projectile.bounces > 0 && dx !== 0 && wallZ >= 0 && wallZ <= 1;
+      if (bounces || projectile.returning) {
+        const remaining = this.targetList().filter(enemy => narrowLane === undefined || enemy.lane === narrowLane);
+        const next = remaining.find(enemy => enemy.uid !== victim?.uid) ??
+          (narrowLane === undefined ? this.primary() : remaining[0]);
+        if (!next) continue;
+        flying.push({
+          ...projectile, targetUid: next.uid, cloudIndex: null, fromLane: projectile.lane,
+          fromZ: projectile.z, toLane: next.lane, bornMs: this.elapsedMs,
+          viaLane: bounces ? wall : projectile.lane, viaZ: bounces ? wallZ : 0, arriveMs: this.elapsedMs + 230,
+          wallContactPending: bounces, returning: bounces && projectile.returning,
+          power: projectile.power * 0.67,
+        });
+      }
+    }
+    this.projectiles = flying;
+  }
+
+  private advanceZones() {
+    for (const zone of this.zones) {
+      if (zone.nextMs > this.elapsedMs || zone.untilMs < this.elapsedMs) continue;
+      zone.nextMs += 250;
+      this.sweep(zone, enemy => zone.targetUid === undefined ? enemy.lane === zone.lane : enemy.uid === zone.targetUid);
+    }
+    this.zones = this.zones.filter(zone => zone.untilMs > this.elapsedMs);
+  }
+
+  private hitCloud(attack: Attack, index = this.cloudLock) {
+    if (index === null) return false;
+    const cloud = this.clouds[index];
+    if (!cloud || cloud.status !== 'gathering') return false;
+    cloud.hp = Math.max(0, cloud.hp - attack.power);
+    if (!cloud.hp) {
+      cloud.status = 'severed';
+      if (this.cloudLock === index) this.cloudLock = null;
+      this.events.push({ type: 'cloud', index, status: cloud.status });
+    }
+    return true;
+  }
+
+  private hit(enemy: Enemy, attack: Attack) {
+    if (!this.enemies.includes(enemy)) return;
+    if (attack.knock) enemy.z = Math.max(0, enemy.z - attack.knock);
+    if (attack.ccMs) this.hardControl(enemy, attack.ccMs);
+    if (attack.slowMs) enemy.slowUntil = Math.max(enemy.slowUntil, this.elapsedMs + attack.slowMs);
+    if (attack.power <= 0) return;
+    const armorBroken = enemy.armor > 0 && (attack.rowImpact || (attack.armorBreak ?? 0) >= enemy.armor);
+    const puzzle = this.wheel.puzzleLockActive && this.puzzleProgress?.targetUid === enemy.uid ? this.puzzleProgress : null;
+    if (puzzle?.condition === 'firstBreak' && enemy.breakUntil > this.elapsedMs) {
+      if (puzzle.windowUntil !== enemy.breakUntil) {
+        puzzle.windowUntil = enemy.breakUntil;
+        puzzle.hits = 0;
+      }
+      if (++puzzle.hits >= PUZZLE_BREAK_HITS) this.completeBreak(enemy, attack.slotIdx ?? this.wheel.top);
+    }
+    const power = armorBroken || !enemy.armor ? attack.power : attack.power * 0.39;
+    // Preserve a heart demon at one HP until its break can be completed.
+    const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
+      Math.min(power, Math.max(0, enemy.hp - 1)) : power;
+    if (armorBroken) enemy.armor = 0;
+    enemy.hp -= damage;
+    this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken });
+    this.events.push({ type: 'onEnemyHit', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
+      enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind, amount: damage });
+    if (puzzle && puzzle.condition !== 'firstBreak' && (++puzzle.hits >= PUZZLE_BREAK_HITS || enemy.hp <= 0)) {
+      this.unlockPuzzle();
+    }
+    if (enemy.hp <= 0) {
+      this.events.push({ type: 'kill', uid: enemy.uid, kind: enemy.kind, src: attack.src, lane: enemy.lane, z: enemy.z });
+      this.events.push({ type: 'onEnemyKill', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
+        enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind });
+      if (attack.thunder && attack.src !== 'arcRing') {
+        this.wheel.recordThunderKill(enemy.uid, { originCausalId: attack.originCausalId, chainDepth: attack.chainDepth });
+      }
+      if (enemy.carry.stones) {
+        this.stonesEarned += enemy.carry.stones;
+        this.events.push({ originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
+          type: 'onEconomyOrHp', resource: 'stones', amount: enemy.carry.stones });
+        enemy.carry.stones = 0;
+      }
+      this.removeEnemy(enemy);
+    }
+    const stacks = attack.thunder ? this.wheel.stacks('thunderCore') : 0;
+    if (!stacks || attack.chainDepth >= P.MAX_CHAIN_DEPTH) return;
+    const visited = this.arcHits.get(attack.originCausalId) ?? new Set<number>();
+    this.arcHits.set(attack.originCausalId, visited);
+    if (visited.has(enemy.uid)) return;
+    visited.add(enemy.uid);
+    const targets = this.targetList().filter(next => next.lane !== enemy.lane && !visited.has(next.uid));
+    for (const next of targets.slice(0, stacks)) {
+      if (!visited.has(next.uid)) this.hit(next, {
+        ...attack, src: 'thunderArc', power: attack.power * 0.4, chainDepth: attack.chainDepth + 1,
+      });
+    }
+  }
+
+  private removeEnemy(enemy: Enemy) {
+    this.enemies.splice(this.enemies.indexOf(enemy), 1);
+    if (this.lockId === enemy.uid) this.lockId = null;
+  }
+
+  private unlockPuzzle() {
+    if (!this.wheel.puzzleLockActive || !this.spec.puzzle) return;
+    this.wheel.puzzleLockActive = false;
+    this.events.push({ type: 'puzzleUnlocked', puzzle: this.spec.puzzle });
+  }
+
+  private checkExit() {
+    if (this.gateHp <= 0) this.finish('lost');
+    else if (this.elapsedMs >= (this.spec.minMs ?? FRAME_MS) && !this.spawns.length && !this.enemies.length) this.finish('won');
+    else if (this.elapsedMs >= (this.spec.maxMs ?? (this.spec.puzzle === 'treasure' ? 25_000 : 90_000))) {
+      this.finish('timeout');
+    }
+  }
+
+  private finish(outcome: Exit) {
+    if (this.outcome) return;
+    this.outcome = outcome;
+    this.wheel.puzzleLockActive = false;
+    this.refundedStones = this.preStakedStones;
+    this.preStakedStones = 0;
+    this.events.push({ type: 'finished', outcome });
+  }
+
+  snapshot() {
+    // Frame accumulation and drained output are outside the authoritative 10 ms simulation.
+    const { events, lastLedger, ledgers, clock, wheel, projectileCounts, arcHits, ...rest } = this;
+    const { events: wheelEvents, ledger, ...wheelState } = wheel;
+    return { ...rest, wheel: wheelState, projectileCounts: [...projectileCounts],
+      arcHits: [...arcHits].map(([id, targets]) => [id, [...targets]]) };
+  }
+}
+
+function trajectory(from: number, via: number | undefined, to: number, progress: number) {
+  if (via === undefined) return from + (to - from) * progress;
+  if (progress < 0.5) return from + (via - from) * progress * 2;
+  return via + (to - via) * (progress * 2 - 1);
+}

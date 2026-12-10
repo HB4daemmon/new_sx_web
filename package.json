@@ -33,9 +33,23 @@
     "dev:v4": "SERVE_DIR=dist-v4 PORT=4174 node scripts/serve.mjs",
     "test:v4": "npm run build:v4 && node --test tests/v4/*.test.mjs",
     "test:v4:browser": "node tests/v4/browser.mjs",
-    "sim:v4": "npm run build:v4 && node tests/v4/bot.mjs"
+    "sim:v4": "npm run build:v4 && node tests/v4/bot.mjs",
+    "build:v4b": "node scripts/build-v4b.mjs",
+    "dev:v4b": "node scripts/build-v4b.mjs --serve",
+    "test:v4b": "npm run build:v4b && node --test tests/v4b/*.test.mjs",
+    "test:v4b:web": "node tests/v4b/web-pixi.mjs",
+    "build:wxgame": "node scripts/build-wxgame.mjs",
+    "test:wxgame": "node tests/v4b/wx-shim.mjs",
+    "wx:check": "node scripts/wx-upload.mjs --check",
+    "test:v4b:e2e": "node tests/v4b/e2e-journey.mjs && node tests/v4b/e2e-save.mjs && node tests/v4b/e2e-guards.mjs",
+    "test:v4b:journey": "node tests/v4b/e2e-journey.mjs",
+    "test:v4b:save": "node tests/v4b/e2e-save.mjs",
+    "test:v4b:screens": "node tests/v4b/e2e-screens.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.25.8",
+    "pixi.js": "8.12.0",
+    "sharp": "0.34.3",
     "typescript": "5.9.2"
   },
   "engines": {

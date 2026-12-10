@@ -7,7 +7,9 @@ raw = sys.argv[1]
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'assets', 'v4b')
 os.makedirs(out, exist_ok=True)
 SKIP = {'ic-seal'}  # the talisman tag is drawn in code instead
-LIMIT = {'en-boss': 400, 'hero': 300, 'hero-cut': 560}
+LIMIT = {'en-boss': 400, 'en-caveking': 400, 'en-heartdemon': 300, 'fx-cloud': 220, 'hero': 300, 'hero-cut': 560}
+man_path = os.path.join(out, 'manifest.json')
+old = {r['id']: r for r in json.load(open(man_path))['assets']} if os.path.exists(man_path) else {}
 rows = []
 for name in sorted(os.listdir(raw)):
     id = name[:-4]
@@ -29,6 +31,7 @@ for name in sorted(os.listdir(raw)):
         im.save(dst, 'WEBP', quality=84, method=6)
     rows.append({'id': id, 'file': f'assets/v4b/{id}.webp', 'w': im.width, 'h': im.height,
                  'sourceSha256': hashlib.sha256(open(src, 'rb').read()).hexdigest(), 'bytes': os.path.getsize(dst)})
+old.update({r['id']: r for r in rows}); rows = [old[k] for k in sorted(old)]  # merge with earlier batches
 json.dump({'schemaVersion': 1, 'style': 'ink-comic (墨焰国漫)',
            'provenance': {'imageModel': 'gpt-image-2.6', 'endpoint': 'inlite router',
                           'generator': 'imagegen skill CLI (generate --quality high --no-augment)',

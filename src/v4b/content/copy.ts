@@ -1,0 +1,487 @@
+// Player-facing copy for V4 方案 B「墨焰聚灵」.
+// Strict adherence to 05/07 design docs, 360px portrait budgets, and compliance terminology.
+import type { Copy } from './copy-schema.js';
+
+export const COPY: Copy = {
+  ui: {
+    gameTitle: '随时修仙',
+    subtitle: '墨焰聚灵',
+    start: '踏剑下山',
+    continueRun: '续行此趟',
+    again: '再下一山',
+    toTitle: '归返山门',
+    resume: '续战',
+    restart: '重起一趟',
+    pause: '暂歇',
+    readOnlyProfile: '存档来自更新的版本，本次修行不会记录。',
+    skip: '跳过',
+    skipHint: '不污染盘面，改领 +{stones} 灵石',
+    nextWave: '迎下一波',
+    enterNode: '踏入此关',
+    confirm: '确认',
+    stones: '灵石',
+    hp: '阵门',
+    clouds: '墨云',
+    unresolved: '未了事',
+    realm: '境界',
+    act: '幕',
+    pickOne: '择一入盘',
+    drawLot: '摇一签',
+    swapLot: '改换素竹',
+    carryOn: '执签下山',
+    resonance: {
+      withArt: '共鸣·{art}',
+      withBody: '契合·{body}',
+      bridge: '跨系·{a}×{b}',
+    },
+    actNames: ['山门初试', '江湖风云', '洞天渡劫'],
+    settlementWin: '渡劫飞升',
+    settlementLose: '暂歇归山',
+    runNo: '第 {n} 趟历练',
+    unlockTitle: '下趟新得',
+    diagnosisTitle: '败因诊单',
+    statsTitle: '此趟战绩',
+    stats: {
+      kills: '伏妖',
+      maxCombo: '最高连斩',
+      casts: '破封次数',
+      dantian: '丹田绝技',
+      voided: '作废灵点',
+      time: '历练用时',
+    },
+  },
+
+  hints: {
+    rotate: '拨转玉轮，把要充灵的法宝送入顶位',
+    manual: '红封已满三阶，轻点印面立刻破封！',
+    dantian: '盘心丹田已盈，轻点掀出绝技清场！',
+    lock: '轻点上半屏强敌，可打上朱砂锁头标',
+    sanxiuDraw: '轻点丹田，抽走顶窍半数灵气暂存',
+    sanxiuPour: '再点任意外槽，把管中灵气灌进去',
+    breakWindow: '强敌露朱砂破绽，快点红封打断！',
+    breakTap: '心魔破绽已露，点它本体打断！',
+    skip: '不合盘面可跳过，直接换领灵石',
+  },
+
+  stamps: {
+    combo10: '十连斩',
+    combo50: '五十连斩',
+    breakThrough: '破！',
+    realmUp: '破境',
+    ascend: '飞升',
+    broken: '碎甲',
+  },
+
+  realms: {
+    lianqi: '练气',
+    zhuji: '筑基',
+    jindan: '金丹',
+  },
+
+  bodies: {
+    sanxiu: {
+      name: '空丹田散修',
+      tagline: '抽灵搬运，一念救场',
+      desc: '点丹田抽顶窍50%灵存管，再点外槽1:1灌入',
+    },
+    yaotong: {
+      name: '丹鼎药童',
+      tagline: '顺文逆武，三丹开炉',
+      desc: '邻槽每收12点溢灵凝丹：顺拨文火手爆，逆拨武火升3阶发',
+    },
+    leigu: {
+      name: '雷骨行者',
+      tagline: '长弧跨槽，一划奔雷',
+      desc: '单向每跨1槽积1层奔雷劲；短拨灌新顶窍，长弧跨路劈雷',
+    },
+  },
+
+  ults: {
+    guiyuan: {
+      name: '归元剑潮',
+      desc: '耗全部丹田与管灵，按全盘亮阶总数齐发三色剑幕',
+    },
+    jiuzhuan: {
+      name: '九转开炉',
+      desc: '耗丹田36点，引爆全盘文武丹并将36点均分0阶空槽',
+    },
+    zixiao: {
+      name: '紫霄引雷',
+      desc: '耗尽全部奔雷劲，按层数劈下等量紫霄天雷击锁头与高血怪',
+    },
+  },
+
+  arts: {
+    sword: {
+      name: '青冥飞剑',
+      verb: '斩',
+      tiers: ['单剑快刺（1主弹）', '穿列三剑（2主弹）', '满路青朱剑雨（3主弹）'],
+      flavor: '剑气如水，坐镇顶位便连绵不绝',
+    },
+    fire: {
+      name: '离火阵',
+      verb: '落',
+      tiers: ['单路火舌焚敌', '双路连焰灼烧', '封门三路火海，减速灼烧'],
+      flavor: '南明离火落道成墙，专克群妖冲阵',
+    },
+    bell: {
+      name: '护山玉钟',
+      verb: '罩',
+      tiers: ['微震击退近身妖物', '震退并补1层青钟护盾', '全线重钟大退敌'],
+      flavor: '钟声一起山门自稳，护身稳阵两不误',
+    },
+    greatsword: {
+      name: '破岳重剑',
+      verb: '斩',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：纵劈穿轻甲斩首', '满红破封：巨剑天降碎重甲震后排'],
+      flavor: '重剑无锋，蓄满红封一剑劈开铁壁',
+    },
+    thunder: {
+      name: '九霄雷印',
+      verb: '落',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：粗雷劈最高血3怪', '满红破封：全屏九道紫霄天雷连劈'],
+      flavor: '引九霄清雷入印，群妖强敌一并扫清',
+    },
+    pearl: {
+      name: '定风珠',
+      verb: '定',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：半场定身1.0秒', '满红破封：全场停步1.5秒并消敌弹'],
+      flavor: '一珠压定八方风波，弹雨与妖阵皆止',
+    },
+    stamp: {
+      name: '翻山铜印',
+      verb: '镇',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：掀翻整排击退半程', '满红破封：巨印封路重砸全屏退线'],
+      flavor: '山岳之势压顶而落，贴门妖潮尽数掀翻',
+    },
+    pipe: {
+      name: '虹吸灵管',
+      verb: '引',
+      tiers: ['顶位将入流100%导入远槽，满3阶每4拍震穿心灵击', '', ''],
+      flavor: '暗渠引灵滴水不漏，专替远位蓄大招',
+    },
+    ladle: {
+      name: '渡灵玉瓢',
+      verb: '渡',
+      tiers: ['亲点破封，将实扣灵点平分泼向左右两邻槽', '', ''],
+      flavor: '一瓢舀尽满槽真灵，分润两旁邻窍',
+    },
+    censer: {
+      name: '聚灵香炉',
+      verb: '聚',
+      tiers: ['顶位每满1阶积1缕青烟(上限3)，转离时附给新顶位追招', '', ''],
+      flavor: '香烟袅袅不肯白散，化作下位剑影余韵',
+    },
+  },
+
+  mods: {
+    shallow: {
+      name: '浅口窍',
+      desc: '容量改18(每阶6)，单发缩窄，溢渡按真超额计',
+    },
+    abyss: {
+      name: '深渊窍',
+      desc: '容量改54(每阶18)，单发重击震裂整排并必碎重甲',
+    },
+    twin: {
+      name: '双溢窍',
+      desc: '顶位满3阶加快溢渡金珠抵邻，平分比例与总量不变',
+    },
+    lock: {
+      name: '锁灵封',
+      desc: '自动法宝转为红封，满3阶可跨普通战留作瞬发大招',
+    },
+    burst: {
+      name: '破封口',
+      desc: '红封满3阶自动轰出；遇朱砂破绽窗暂停待亲点',
+    },
+    backflow: {
+      name: '回流底',
+      desc: '仅亲点破封生效，释后在原槽留存1阶底灵',
+    },
+    hover: {
+      name: '悬封匣',
+      desc: '允许红封2阶提前亲点释放，严格扣除整1阶灵点',
+    },
+    gourd: {
+      name: '倒扣葫口',
+      desc: '自动法宝离顶后，每拍衰减由3点降为1点',
+    },
+  },
+
+  relics: {
+    splitSword: {
+      name: '分影剑匣',
+      desc: '自动法宝主出招时，额外发1道半宽追踪青影',
+      stack: '每层+1道（上限3）',
+    },
+    prism: {
+      name: '折光玄镜',
+      desc: '直线弹道触碰屏幕左右边缘时，折射弹跳1次',
+      stack: '每层+1次折射',
+    },
+    pierceFeather: {
+      name: '穿云灵翎',
+      desc: '单目标弹道命中后，额外穿透身后1名敌人',
+      stack: '每层多穿透1怪',
+    },
+    whirlTassel: {
+      name: '回旋剑穗',
+      desc: '3阶朱砂主弹道飞抵屏顶后，折返回旋再切战场',
+      stack: '每层剑体加宽',
+    },
+    swordManual: {
+      name: '万剑残谱',
+      desc: '单战每发满25道主弹道，山门两侧齐射6柄虚剑',
+      stack: '每层+3柄虚剑',
+    },
+    thunderBell: {
+      name: '引雷铜铃',
+      desc: '每拍后首次单向跨1槽，在划过战路劈1道青雷',
+      stack: '每层+1道余雷',
+    },
+    chimeJade: {
+      name: '响齿鸣玉',
+      desc: '单笔连拨≥3槽松手，吐震波并红线内补0.5拍入流',
+      stack: '每层震波加宽',
+    },
+    thunderCore: {
+      name: '紫霄雷核',
+      desc: '雷电命中时向1名邻路怪跳1道电弧（同雷不复跳）',
+      stack: '每层多跳1邻怪',
+    },
+    arcRing: {
+      name: '电弧玉环',
+      desc: '雷电击杀存4点雷烬，下次亲点红封全数引爆雷圈',
+      stack: '每层+2点雷烬',
+    },
+    twinChannel: {
+      name: '双渠引玉',
+      desc: '顶位每次触发满阶溢渡，沿金珠落点炸1颗追踪微弹',
+      stack: '每层+1颗微弹',
+    },
+    chainClasp: {
+      name: '连环玉扣',
+      desc: '筑基后生效：邻槽溢满余量顺时针续传异色未满槽',
+      stack: '每层多传1槽（上限3）',
+    },
+    bridge: {
+      name: '跨槽灵桥',
+      desc: '顶位溢渡改为35%/35%/30%分给两邻与绑定远槽',
+      stack: '每层远路附1桥灵箭',
+    },
+    triBell: {
+      name: '三色共鸣铃',
+      desc: '盘面刚凑齐青、金、朱三阶瞬间，齐发1道三色剑幕',
+      stack: '每层+1道剑幕',
+    },
+    volley: {
+      name: '同色齐射符',
+      desc: '亲点3阶红封时，其余满3阶红封齐发并倒空至0',
+      stack: '唯一（不可叠层）',
+    },
+    quakeDrum: {
+      name: '破封余震鼓',
+      desc: '每次破封按释放前阶数，推开1/2/3圈击退气浪',
+      stack: '每层击退加远',
+    },
+    abacus: {
+      name: '血玉算盘',
+      desc: '坊会等处花石压1颗金珠，下战首换岗充12点灵',
+      stack: '每层附3枚金钱镖',
+    },
+    stoneLion: {
+      name: '护山石狮',
+      desc: '每战开场自带1层青石护盾，抵挡1次敌方撞击',
+      stack: '每层+1层盾（上限3）',
+    },
+  },
+
+  lots: {
+    qingshi: {
+      name: '青石问路',
+      grade: '素竹·中平',
+      desc: '开局随身携带50灵石，行囊充裕好周转',
+    },
+    qingzhuang: {
+      name: '轻装下山',
+      grade: '素竹·中平',
+      desc: '开局行囊多带1枚基础拓窍，早一步改池',
+    },
+    shunfeng: {
+      name: '顺风借势',
+      grade: '素竹·中平',
+      desc: '首战所有已装外槽自带12点青瓷灵气起手',
+    },
+    shouzhuo: {
+      name: '守拙藏锋',
+      grade: '素竹·中平',
+      desc: '开局获青石盾挡2击，但第1幕敌人不掉灵石',
+    },
+    jianming: {
+      name: '剑鸣匣中',
+      grade: '双环·上吉',
+      desc: '携奇珍《分影剑匣》下山，起手便有青影随行',
+    },
+    xiangchi: {
+      name: '响齿来雷',
+      grade: '双环·上吉',
+      desc: '携奇珍《引雷铜铃》下山，拨盘跨槽即可引雷',
+    },
+  },
+
+  enemies: {
+    crow: { name: '墨鸦', line: '成群俯冲的寻常山妖' },
+    bat: { name: '鬼蝠', line: '之字疾掠，飘忽难捉' },
+    fox: { name: '赤狐', line: '脚程飞快，直扑山门' },
+    golem: { name: '玄铁石傀', line: '身披重甲，须破甲重击' },
+    banner: { name: '招魂幡主', line: '止步后排摇幡，宜锁头速斩' },
+    boss: { name: '山君', line: '百兽之长，啸震山林！' },
+    caveKing: { name: '古窟妖王', line: '盘踞幽窟百载，威压如山！' },
+    heartDemon: { name: '本我心魔', line: '照见你手中招式，破妄方得大道' },
+  },
+
+  nodes: {
+    n1_firstFight: {
+      title: '山门试锋',
+      intro: '初下山门正逢墨鸦与石傀挡道，借机试手拨盘、换岗与破甲。',
+      banner: '山门试锋',
+      bannerSub: '拨转玉轮，蓄红重剑碎石傀重甲',
+    },
+    n2a_crowTide: {
+      title: '快鸦蔽空',
+      intro: '山道上空墨鸦成阵疾冲，火海连烧正趁手，清得越快越痛快。',
+      banner: '墨鸦袭道',
+      bannerSub: '快妖成潮，离火铺路稳守阵门',
+    },
+    n2b_bannerHunt: {
+      title: '斩幡清源',
+      intro: '招魂幡主缩在后排摇幡召鸦，点怪锁头先斩源头最省力。',
+      banner: '幡主拦路',
+      bannerSub: '轻点后排幡主，锁头斩断妖源',
+    },
+    n3_teahouse: {
+      title: '山野茶肆',
+      intro: '路畔茅棚炉火正旺，老丈笑问：借缕真灵温壶茶，还是试一柄新器？',
+      banner: '茶肆借火',
+      bannerSub: '歇脚饮暖茶，或试炼择一新宝',
+    },
+    n4_mountainLord: {
+      title: '山君破境',
+      intro: '啸声震落松针，重甲山君踞道拦关！斩破此劫便可迈入筑基。',
+      banner: '山君临门',
+      bannerSub: '蓄满红封破重甲，一战踏入筑基',
+    },
+    n5_omen: {
+      title: '双约临岔',
+      intro: '前路两桩急事并立：林间断角幼鹿哀鸣求援，官道执事急寻人护送药篓。',
+      banner: '江湖双约',
+      bannerSub: '善缘难两全，前路岔口定去向',
+    },
+    n6a_fawn: {
+      title: '随鹿觅径',
+      intro: '随断角幼鹿钻入荒原秘径，避开险隘直取破禁奇珍，却也爽了官道之约。',
+      banner: '秘径寻珍',
+      bannerSub: '得荒原善缘，抄近路直取奇珍',
+    },
+    n6b_escort: {
+      title: '护篓赴约',
+      intro: '替清微巡山执事护送灵药过关，换得一柄绕盘客剑相助下战。',
+      banner: '仗剑护篓',
+      bannerSub: '结清微善缘，下战得客剑助阵',
+    },
+    n7_eliteBreak: {
+      title: '破绽试剑',
+      intro: '山道悍妖蓄势欲发，周身将现朱砂破绽！留好红封，看准时机亲点打断。',
+      banner: '强敌蓄势',
+      bannerSub: '朱砂破绽一现，立刻亲点红封打断',
+    },
+    n8_caveKing: {
+      title: '古窟妖王',
+      intro: '幽窟深处妖气翻涌，古窟妖王统众而来。克此大敌即成金丹双灵河！',
+      banner: '古窟妖王',
+      bannerSub: '克此妖王破境金丹，开双灵河',
+    },
+    n9_harvest: {
+      title: '灵河试锋',
+      intro: '初结金丹灵气奔涌，正好借漫山妖潮试遍周身法宝，痛快清场！',
+      banner: '金丹灵河',
+      bannerSub: '双河灌顶，尽情倾泻满盘剑雨',
+    },
+    n10_heartDemon: {
+      title: '本我心魔',
+      intro: '镜湖照出执剑身影，心魔借你旧招来试道心。入阵禁制先散跨战红封。',
+      banner: '镜湖问心',
+      bannerSub: '入阵红封归零，破妄方见真我',
+    },
+    n11_rest: {
+      title: '劫前调息',
+      intro: '天际墨云渐聚，趁雷劫未落前静坐片刻，整肃五槽站位或蓄满丹田。',
+      banner: '劫前歇脚',
+      bannerSub: '天劫将至，调妥玉轮蓄势迎雷',
+    },
+    n12_tribulation: {
+      title: '九霄渡劫',
+      intro: '九霄墨云压顶，天劫法相降临！拆散云结或强攻法相，渡过便成飞升！',
+      banner: '九霄天劫',
+      bannerSub: '顶住墨云天雷，破劫直上九霄',
+    },
+  },
+
+  choices: {
+    teaWarm: {
+      name: '借火温茶',
+      desc: '送一缕真灵换暖茶，为山门阵门回复血量',
+    },
+    teaTrial: {
+      name: '炉畔试器',
+      desc: '应老丈小试一场，挑选1件新的自动法宝入盘',
+    },
+    restTune: {
+      name: '调阵易位',
+      desc: '劫前微调玉轮五槽顺位，选好迎劫起手顶位',
+    },
+    restFill: {
+      name: '吐纳满田',
+      desc: '静坐吐纳，将盘心丹田灵气一举补满迎劫',
+    },
+  },
+
+  factions: {
+    zhengdao: {
+      name: '清微正道盟',
+      bond: '结缘：下战赠不占槽绕盘客剑助阵',
+      feud: '结仇：遭巡山剑执事半道截杀，击退即止',
+    },
+    guishi: {
+      name: '万宝鬼市坊',
+      bond: '结缘：坊会货架+1格，且允赊账1次',
+      feud: '结仇：截胡赃物上链封印，须斩供奉解封',
+    },
+    yaomeng: {
+      name: '荒原妖盟',
+      bond: '结缘：卷轴即刻显露荒原近路秘岔',
+      feud: '结仇：引来1波复仇妖潮，掉落双倍有限灵屑',
+    },
+  },
+
+  diagnostics: {
+    gateLeak: '第{node}节点阵门失血 {hp} 点：下次先蓄红封破甲或先退近怪',
+    slowRed: '携 {count} 枚红封，均需 {avgSec} 秒才满：早补溢渡或双溢窍',
+    nearSet: '已凑齐 {have}，仅差 {need} 便成联动：下趟留槽或跳过待它',
+    unusedDantian: '丹田满盈闲置 {sec} 秒：危机前早点掀绝技抢节奏',
+    skippedLock: '后排 {enemy} 未被锁头放任施压：下次进战先点怪锁头',
+    cloudsHeavy: '渡劫携 {clouds} 朵墨云压力偏重：下趟少接凶签或改换素竹',
+    overflowWaste: '整趟作废 {points} 点溢灵：早换顶位或配连环玉扣承接',
+  },
+
+  unlockReveal: '下趟历练已备好：{items}，即刻可入盘试手！',
+
+  loadingTips: [
+    '青瓷一阶、哑金二阶、朱砂三阶——颜色只看充能，不看高低。',
+    '满三阶再溢出的灵气会滚向左右两邻，摆好顺位事半功倍。',
+    '强敌亮起朱砂破绽时，亲点红封打断比硬扛省力得多。',
+    '三选一不合盘面不妨点「跳过」，换灵石比硬塞更顺手。',
+    '轻点上半屏即可打上锁头标，后排幡主最怕这一手。',
+  ],
+};

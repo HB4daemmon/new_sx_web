@@ -1,0 +1,68 @@
+// Player-facing copy schema for V4 方案 B. Written by the orchestrator; copy.ts (Neon) implements `Copy`.
+// Templates use {name} placeholders filled by the UI. Keep every string short enough for a 360-logical-px portrait screen:
+// titles ≤ 8 字, card names ≤ 6 字, one-line descriptions ≤ 28 字, bubbles ≤ 18 字.
+import type {
+  ArtId, BodyId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
+} from '../core/ids.js';
+
+export interface NamedDesc { name: string; desc: string }
+
+export interface ArtCopy {
+  name: string;
+  /** One-character verb shown as the big seal on cast: 斩 / 落 / 罩 / 镇 / 定 / 缚 / 吸 ... */
+  verb: string;
+  /** Tier lines 青瓷 / 哑金 / 朱砂 (Conduit: only [0] is used). */
+  tiers: [string, string, string];
+  /** One-line flavour under the card name. */
+  flavor: string;
+}
+
+export interface NodeCopy {
+  /** Map label, ≤ 6 字. */
+  title: string;
+  /** Map tooltip / node intro, ≤ 40 字. */
+  intro: string;
+  /** Big banner on entering the battle/event, ≤ 6 字. */
+  banner?: string;
+  /** Sub line under the banner, ≤ 18 字. */
+  bannerSub?: string;
+}
+
+export interface Copy {
+  ui: {
+    gameTitle: string; subtitle: string;
+    start: string; continueRun: string; again: string; toTitle: string; resume: string; restart: string; pause: string;
+    skip: string; /** template {stones} */ skipHint: string;
+    /** Title notice when the saved profile comes from a newer build (this run is not saved). */
+    readOnlyProfile: string;
+    nextWave: string; enterNode: string; confirm: string;
+    stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
+    pickOne: string; drawLot: string; swapLot: string; carryOn: string;
+    resonance: Record<ResonanceId, string>; // templates, e.g. withArt: '共鸣·{art}'
+    actNames: [string, string, string];
+    settlementWin: string; settlementLose: string; /** template {n} */ runNo: string;
+    unlockTitle: string; diagnosisTitle: string; statsTitle: string;
+    stats: { kills: string; maxCombo: string; casts: string; dantian: string; voided: string; time: string };
+  };
+  /** In-place tutorial bubbles (no modal tutorials). */
+  hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string };
+  /** Seal stamps shown on big moments. */
+  stamps: { combo10: string; combo50: string; breakThrough: string; realmUp: string; ascend: string; broken: string };
+  realms: Record<RealmId, string>;
+  bodies: Record<BodyId, { name: string; tagline: string; desc: string }>;
+  ults: Record<UltId, NamedDesc>;
+  arts: Record<ArtId, ArtCopy>;
+  mods: Record<ModId, NamedDesc>;
+  relics: Record<RelicId, NamedDesc & { stack: string }>;
+  lots: Record<LotId, NamedDesc & { grade: string }>;
+  enemies: Record<EnemyId, { name: string; line?: string }>;
+  nodes: Record<NodeId, NodeCopy>;
+  choices: Record<ChoiceId, NamedDesc>;
+  factions: Record<FactionId, { name: string; bond: string; feud: string }>;
+  /** Templates; params documented in core/ids.ts DIAG_IDS comments. */
+  diagnostics: Record<DiagId, string>;
+  /** Settlement reveal of next-run unlocks, template {items}. */
+  unlockReveal: string;
+  /** 3–5 short lines rotated on loading / between acts. */
+  loadingTips: string[];
+}

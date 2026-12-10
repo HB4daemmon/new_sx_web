@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14111d">
+<link rel="icon" href="data:,">
+<title>随时修仙 · 墨焰聚灵 Pixi 演示</title>
+<style>
+  body { margin: 0; background: #14111d; color: #fff3dc; display: grid; justify-items: center; }
+  #game { display: block; width: min(100vw, 56.25dvh); height: 100dvh; touch-action: none; }
+  #boot-error { position: fixed; inset: auto 1rem 1rem; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="墨焰聚灵 Pixi 演示画面"></canvas>
+<p id="boot-error" role="alert" hidden>画面加载失败，请检查浏览器的 WebGL 支持后重试。</p>
+<script type="module" src="pixi.js"></script>
+</body>
+</html>

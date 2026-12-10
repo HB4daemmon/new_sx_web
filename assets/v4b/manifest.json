@@ -10,12 +10,36 @@
  },
  "assets": [
   {
+   "id": "bg-cave",
+   "file": "assets/v4b/bg-cave.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "e8d303b9c3d0dba1713cf016212de8579b98bf1ce35f151dbf23d55cbde909a2",
+   "bytes": 82908
+  },
+  {
    "id": "bg-dusk",
    "file": "assets/v4b/bg-dusk.webp",
    "w": 720,
    "h": 1080,
    "sourceSha256": "6e301002134c88d2ba14f9da5e2784dc2e14213bfb2f5851130c119d014af328",
    "bytes": 59244
+  },
+  {
+   "id": "bg-map",
+   "file": "assets/v4b/bg-map.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "da6b2bb0c5b7c038ef9526bdd32d10dbc05859ede6733409791d92f72f840dde",
+   "bytes": 76378
+  },
+  {
+   "id": "bg-peak",
+   "file": "assets/v4b/bg-peak.webp",
+   "w": 720,
+   "h": 1080,
+   "sourceSha256": "16fecc162198c56d49fc693c4b2f31f29cc31afec105a33e863215844f717269",
+   "bytes": 102838
   },
   {
    "id": "en-banner",
@@ -42,6 +66,14 @@
    "bytes": 55228
   },
   {
+   "id": "en-caveking",
+   "file": "assets/v4b/en-caveking.webp",
+   "w": 400,
+   "h": 392,
+   "sourceSha256": "89f07910d968ae68602c57cca1313a9ffcc6ae33f12296f0a2fa650bde603177",
+   "bytes": 62542
+  },
+  {
    "id": "en-crow",
    "file": "assets/v4b/en-crow.webp",
    "w": 260,
@@ -66,12 +98,20 @@
    "bytes": 21796
   },
   {
-   "id": "hero-cut",
-   "file": "assets/v4b/hero-cut.webp",
-   "w": 560,
-   "h": 282,
-   "sourceSha256": "a8f78f568b56ae2aec69cf55011a6133f183828e2720e9371612788c93a55c35",
-   "bytes": 51210
+   "id": "en-heartdemon",
+   "file": "assets/v4b/en-heartdemon.webp",
+   "w": 274,
+   "h": 300,
+   "sourceSha256": "75a986a21c73275abc898b4da491dbf5224792eaa2663251c8f07e0f89ae47b4",
+   "bytes": 29146
+  },
+  {
+   "id": "fx-cloud",
+   "file": "assets/v4b/fx-cloud.webp",
+   "w": 220,
+   "h": 137,
+   "sourceSha256": "51a3255a957819004ea3dcd7b7448c27d24a482d5d25408c29b74397bdfc6ac1",
+   "bytes": 9036
   },
   {
    "id": "hero",
@@ -82,12 +122,28 @@
    "bytes": 31134
   },
   {
+   "id": "hero-cut",
+   "file": "assets/v4b/hero-cut.webp",
+   "w": 560,
+   "h": 282,
+   "sourceSha256": "a8f78f568b56ae2aec69cf55011a6133f183828e2720e9371612788c93a55c35",
+   "bytes": 51210
+  },
+  {
    "id": "ic-bell",
    "file": "assets/v4b/ic-bell.webp",
    "w": 144,
    "h": 139,
    "sourceSha256": "715d9c467c599e394601104ecb69d171dd09e7b33836aae8e8306df367821694",
    "bytes": 10642
+  },
+  {
+   "id": "ic-censer",
+   "file": "assets/v4b/ic-censer.webp",
+   "w": 115,
+   "h": 144,
+   "sourceSha256": "eceedf1a764eb4e881b047843ca2a25680a755dcf7063ad21894ebf34dba3c21",
+   "bytes": 10974
   },
   {
    "id": "ic-dantian",
@@ -138,6 +194,14 @@
    "bytes": 10494
   },
   {
+   "id": "ic-stamp",
+   "file": "assets/v4b/ic-stamp.webp",
+   "w": 144,
+   "h": 119,
+   "sourceSha256": "a5d754255e588be492bed9b9207a918853386ff2cbc9bcb9f37a9cf98b0afaaa",
+   "bytes": 10358
+  },
+  {
    "id": "ic-sword",
    "file": "assets/v4b/ic-sword.webp",
    "w": 144,
@@ -152,6 +216,142 @@
    "h": 144,
    "sourceSha256": "8a24c382cd5fc3780ba5d17a9b029e046d287b076d19107fd5c6b4b1590705a5",
    "bytes": 6374
+  },
+  {
+   "id": "rl-abacus",
+   "file": "assets/v4b/rl-abacus.webp",
+   "w": 144,
+   "h": 119,
+   "sourceSha256": "9c15840ca9f54faa7261af288eebda38dd3c0d3363866996196a95d892d28349",
+   "bytes": 11236
+  },
+  {
+   "id": "rl-arcRing",
+   "file": "assets/v4b/rl-arcRing.webp",
+   "w": 144,
+   "h": 134,
+   "sourceSha256": "98fd75c8d7c92cccbde0426f2bf47169e444969bf9450baa1d7869959485cb86",
+   "bytes": 11534
+  },
+  {
+   "id": "rl-bridge",
+   "file": "assets/v4b/rl-bridge.webp",
+   "w": 144,
+   "h": 97,
+   "sourceSha256": "0f58aab8beaf7f2c35588fcc8ad164306de3629880b029f0e17feba418c434f6",
+   "bytes": 9172
+  },
+  {
+   "id": "rl-chainClasp",
+   "file": "assets/v4b/rl-chainClasp.webp",
+   "w": 144,
+   "h": 127,
+   "sourceSha256": "d856b607877285b4e203e5f650b3cd6aa16bccd7ddebf47babd5a33440ccae58",
+   "bytes": 8756
+  },
+  {
+   "id": "rl-chimeJade",
+   "file": "assets/v4b/rl-chimeJade.webp",
+   "w": 132,
+   "h": 144,
+   "sourceSha256": "6cec50259811e5b9d46bff3b9cf9930ef9c8456ba6ec1724ab7c38cfab9052fb",
+   "bytes": 11414
+  },
+  {
+   "id": "rl-pierceFeather",
+   "file": "assets/v4b/rl-pierceFeather.webp",
+   "w": 144,
+   "h": 95,
+   "sourceSha256": "7a6e015727e30524575c7ec80c504704d52cf2eaa55955596a1808451b16a251",
+   "bytes": 7062
+  },
+  {
+   "id": "rl-prism",
+   "file": "assets/v4b/rl-prism.webp",
+   "w": 144,
+   "h": 120,
+   "sourceSha256": "7e8aa20b29412b94c8f50158d71f46ba072fe13d1ffbb5b348bcbe5009eba4de",
+   "bytes": 7990
+  },
+  {
+   "id": "rl-quakeDrum",
+   "file": "assets/v4b/rl-quakeDrum.webp",
+   "w": 144,
+   "h": 99,
+   "sourceSha256": "d1aae5cbf2a523cafcf20bd795bd9e691d1b896947ab8b1ebbc848fa078db81e",
+   "bytes": 12738
+  },
+  {
+   "id": "rl-splitSword",
+   "file": "assets/v4b/rl-splitSword.webp",
+   "w": 144,
+   "h": 140,
+   "sourceSha256": "5db01dd1479629fa895a5e709a5d4735dc739ddf3874cf78cc268a953f057ff6",
+   "bytes": 14410
+  },
+  {
+   "id": "rl-stoneLion",
+   "file": "assets/v4b/rl-stoneLion.webp",
+   "w": 136,
+   "h": 144,
+   "sourceSha256": "deb70c996e805f4c69492e9be6dd41d711b6a43e768efe915e3a0ec6b7b1f2d1",
+   "bytes": 13330
+  },
+  {
+   "id": "rl-swordManual",
+   "file": "assets/v4b/rl-swordManual.webp",
+   "w": 144,
+   "h": 106,
+   "sourceSha256": "ca313bea7cbe193e72fa093e6b9ff345816817f51280f5e65dbbaef04485d2f8",
+   "bytes": 11606
+  },
+  {
+   "id": "rl-thunderBell",
+   "file": "assets/v4b/rl-thunderBell.webp",
+   "w": 144,
+   "h": 131,
+   "sourceSha256": "9f749f7a67a91fb92e28ce42c1a69dcf89753773719ab71146a7ce76645c1fbc",
+   "bytes": 10116
+  },
+  {
+   "id": "rl-thunderCore",
+   "file": "assets/v4b/rl-thunderCore.webp",
+   "w": 132,
+   "h": 144,
+   "sourceSha256": "3d893bd86f3d3a5891c00a30e964157492d317f29646248682c4259f0e41cfbe",
+   "bytes": 10996
+  },
+  {
+   "id": "rl-triBell",
+   "file": "assets/v4b/rl-triBell.webp",
+   "w": 125,
+   "h": 144,
+   "sourceSha256": "bdff98eb21a26087692d1cccd09a42f6b12e6dbe8f10e64cf790c04fb63cc62d",
+   "bytes": 8418
+  },
+  {
+   "id": "rl-twinChannel",
+   "file": "assets/v4b/rl-twinChannel.webp",
+   "w": 144,
+   "h": 127,
+   "sourceSha256": "a69827878031b36847de7e6871e717ae4b5c6239bd2fee0e6ef46a8059c2dd04",
+   "bytes": 11186
+  },
+  {
+   "id": "rl-volley",
+   "file": "assets/v4b/rl-volley.webp",
+   "w": 144,
+   "h": 96,
+   "sourceSha256": "a954b43661aa0f3d2b2a481268af66163ade7717de5bf5057ad622da0c043f61",
+   "bytes": 9526
+  },
+  {
+   "id": "rl-whirlTassel",
+   "file": "assets/v4b/rl-whirlTassel.webp",
+   "w": 144,
+   "h": 142,
+   "sourceSha256": "5187cdb4d3920c464e73e2240aeef48512fd8d51be1126e0e50c33ddda3079aa",
+   "bytes": 10524
   }
  ]
 }

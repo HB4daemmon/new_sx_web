@@ -1,0 +1,40 @@
+import { COPY } from '../content/copy.js';
+import type { Run } from '../core/run.js';
+import type { Diagnosis } from '../core/diagnostics.js';
+import { ART, type RelicEngine } from '../core/content.js';
+import type { Offer, Resonance } from '../core/offers.js';
+import type { Form } from '../ui/theme.js';
+
+export { COPY };
+export const format = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (token, name: string) => String(values[name] ?? token));
+
+export function diagnosisLine(diagnosis: Diagnosis, run: Run) {
+  const values: Record<string, string | number> = { ...diagnosis.params };
+  if (diagnosis.id === 'gateLeak') {
+    values.node = run.state.actGraph.find(node => node.id === diagnosis.params.node)?.step ?? '';
+  }
+  if (diagnosis.id === 'skippedLock') values.enemy = COPY.enemies[diagnosis.params.enemy].name;
+  return format(COPY.diagnostics[diagnosis.id], values);
+}
+
+const engine: Record<RelicEngine, string> = {
+  sword: COPY.arts.sword.verb, thunder: '雷', overflow: COPY.arts.ladle.verb,
+  seal: COPY.stamps.breakThrough[0], market: COPY.ui.stones, blood: COPY.relics.abacus.name[0],
+};
+function resonance(tag: Resonance) {
+  const template = COPY.ui.resonance[tag.id];
+  if (tag.id === 'withArt') return format(template, { art: COPY.arts[tag.art].name });
+  if (tag.id === 'withBody') return format(template, { body: COPY.bodies[tag.body].name });
+  return format(template, { a: engine[tag.from], b: engine[tag.to] });
+}
+
+export function offerFace(offer: Offer) {
+  const item = offer.kind === 'art' ? { ...COPY.arts[offer.id], desc: COPY.arts[offer.id].flavor } :
+    offer.kind === 'mod' ? COPY.mods[offer.id] : COPY.relics[offer.id];
+  const form: Form = offer.kind === 'relic' ? 'octagon' : offer.kind === 'mod' ? 'engraved' : 'plain';
+  const icon = offer.kind === 'relic' ? `rl-${offer.id}` : offer.kind === 'art' ? `ic-${offer.id}` : undefined;
+  return { copy: { ...item, tag: offer.resonance[0] && resonance(offer.resonance[0]) }, form, icon };
+}
+
+export const manualArt = (art: keyof typeof ART | null) => art && ART[art].kind === 'manual';
