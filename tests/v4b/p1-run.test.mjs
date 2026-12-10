@@ -730,6 +730,32 @@ test('with a read-only future profile, in-session progress still carries into th
   assert.equal(storage.get(RUN_SAVE_KEY), future);
 });
 
+test('a full artifact bag never drops an artifact: occupied-slot and bank offers are refused, empty slots still work', () => {
+  const fresh = () => {
+    const run = new Run(5);
+    run.state.phase = 'offer';
+    run.state.offers = [{ kind: 'art', id: 'pearl' }];
+    run.state.bagArtifacts = ['thunder', 'stamp', 'pipe'];
+    return run;
+  };
+  const occupied = fresh();
+  const taken = occupied.state.slots.findIndex(slot => slot.art);
+  assert.equal(occupied.apply({ op: 'choose_offer', index: 0, slotIdx: taken }), false);
+  assert.equal(occupied.apply({ op: 'choose_offer', index: 0 }), false);
+  assert.deepEqual(occupied.state.bagArtifacts, ['thunder', 'stamp', 'pipe']);
+  const open = fresh();
+  const empty = open.state.slots.findIndex(slot => !slot.art);
+  assert.ok(empty >= 0);
+  assert.equal(open.apply({ op: 'choose_offer', index: 0, slotIdx: empty }), true);
+  assert.equal(open.state.slots[empty].art, 'pearl');
+  assert.deepEqual(open.state.bagArtifacts, ['thunder', 'stamp', 'pipe']);
+  const before = [...open.state.slots.map(slot => slot.art), ...open.state.bagArtifacts].filter(Boolean).sort();
+  open.state.phase = 'map';
+  assert.equal(open.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: taken }), true);
+  const after = [...open.state.slots.map(slot => slot.art), ...open.state.bagArtifacts].filter(Boolean).sort();
+  assert.deepEqual(after, before, 'equipping from a full bag swaps the displaced artifact back into the bag');
+});
+
 test('random save mutations cannot throw or resume an unreachable frontier', () => {
   const storage = memory();
   const originals = new Map();

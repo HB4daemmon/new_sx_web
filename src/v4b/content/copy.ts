@@ -60,6 +60,7 @@ export const COPY: Copy = {
     sanxiuPour: '再点任意外槽，把管中灵气灌进去',
     breakWindow: '强敌露朱砂破绽，快点红封打断！',
     breakTap: '心魔破绽已露，点它本体打断！',
+    bagFull: '行囊已满：拖到空槽，或先跳过',
     skip: '不合盘面可跳过，直接换领灵石',
   },
 

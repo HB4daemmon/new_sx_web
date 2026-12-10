@@ -45,7 +45,7 @@ export interface Copy {
     stats: { kills: string; maxCombo: string; casts: string; dantian: string; voided: string; time: string };
   };
   /** In-place tutorial bubbles (no modal tutorials). */
-  hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string };
+  hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string; bagFull: string };
   /** Seal stamps shown on big moments. */
   stamps: { combo10: string; combo50: string; breakThrough: string; realmUp: string; ascend: string; broken: string };
   realms: Record<RealmId, string>;

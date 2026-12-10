@@ -99,6 +99,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let selectedBag: { kind: 'art' | 'mod'; index: number } | null = null;
   let lastDantian = -1;
   let confirmStart = false;
+  let notice: string | null = null;
+  let noticeUntil = 0;
   let seedConsumed = false;
   const debugEnabled = platform.launchQuery().debug === '1';
   let lotRevealed = false;
@@ -382,7 +384,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         card(cardLayer, art, r, face.copy, face.form, face.icon, selectedCard === index);
         return r;
       });
-      if (selectedCard !== null) {
+      if (notice) bubble(content, { x: x + 18, y: y + h * .23, w: w - 36, h: 50 }, notice);
+      else if (selectedCard !== null) {
         const face = offerFace(offers[selectedCard]);
         bubble(content, { x: x + 18, y: y + h * .23, w: w - 36, h: 50 }, face.copy.desc);
       }
@@ -398,6 +401,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   async function show(next: Exclude<Scene, 'loading'>) {
     intended = next;
     confirmStart = false;
+    notice = null;
     const version = ++generation;
     pointer = undefined;
     selectedCard = null;
@@ -464,7 +468,14 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (command.op === 'choose_offer' && command.slotIdx !== undefined) {
       command = { ...command, slotIdx: stagedSlots[command.slotIdx] };
     }
-    if (!safeApply(command)) return;
+    if (!safeApply(command)) {
+      if (command.op === 'choose_offer' && run.state.offers[command.index]?.kind === 'art') {
+        notice = COPY.hints.bagFull;
+        noticeUntil = age + 1.8;
+        refresh();
+      }
+      return;
+    }
     for (const swap of swaps) safeApply({ op: 'swap_slots', ...swap });
     afterWork();
   }
@@ -531,6 +542,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     } else if (scene === 'map' && Math.abs(mapOffset - mapGoal) > .3 && pointer?.drag.kind !== 'map') {
       setMapOffset(mapGoal + (mapOffset - mapGoal) * Math.exp(-dt * 4 / T.mapScroll));
     }
+    if (notice && age >= noticeUntil) { notice = null; refresh(); }
     hudUpdate?.();
     updateMotion?.(age);
   }

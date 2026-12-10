@@ -18,6 +18,8 @@ import {
 
 const P = WHEEL_PHYSICS;
 const CONTENT_VERSION = 'v4b-p1';
+/** 行囊 holds at most this many spare artifacts. */
+export const BAG_ART_MAX = 3;
 export const RUN_SAVE_KEY = 'v4b.expedition';
 const RUN_SCHEMA_VERSION = 1;
 const SKIP_STONES = 15;
@@ -263,7 +265,7 @@ function migrateRun(value: unknown): RunState | undefined {
       !integer(streams.lootStream, 0, 0xffff_ffff) || !integer(streams.combatStream, 0, 0xffff_ffff)) return;
   const slots = value.slots;
   if (!Array.isArray(slots) || slots.length !== SLOT_INDICES.length || !slots.every(validSlot) ||
-      !ids(value.bagArtifacts, ART_IDS) || value.bagArtifacts.length > 3 || !ids(value.bagMods, MOD_IDS) ||
+      !ids(value.bagArtifacts, ART_IDS) || value.bagArtifacts.length > BAG_ART_MAX || !ids(value.bagMods, MOD_IDS) ||
       !isRecord(value.relics) || !Object.entries(value.relics).every(([id, stacks]) =>
         oneOf(id, RELIC_IDS) && integer(stacks, 1, RELIC[id].max))) return;
   const carry = value.carryOver;
@@ -699,7 +701,7 @@ export class Run {
     s.rngStreams, 'lootStream');
     const empty = s.slots.find(slot => !slot.art);
     if (art && empty) empty.art = art;
-    else if (art && s.bagArtifacts.length < 3) s.bagArtifacts.push(art);
+    else if (art && s.bagArtifacts.length < BAG_ART_MAX) s.bagArtifacts.push(art);
     else this.changeStones(SKIP_STONES);
   }
 
@@ -742,9 +744,11 @@ export class Run {
     if (!offer || (index !== undefined && !isSlot(index))) return false;
     if (offer.kind === 'relic') return this.addRelic(offer.id);
     if (offer.kind === 'art') {
-      if (index === undefined && this.state.bagArtifacts.length >= 3) return false;
-      this.state.bagArtifacts.push(offer.id);
-      return index === undefined || this.equip('art', this.state.bagArtifacts.length - 1, index);
+      const bag = this.state.bagArtifacts;
+      // Never drop an artifact: a full bag refuses both banking the offer and displacing an equipped one.
+      if (bag.length >= BAG_ART_MAX && (index === undefined || this.state.slots[index].art)) return false;
+      bag.push(offer.id);
+      return index === undefined || this.equip('art', bag.length - 1, index);
     }
     this.state.bagMods.push(offer.id);
     return index === undefined || this.equip('mod', this.state.bagMods.length - 1, index);
@@ -764,7 +768,7 @@ export class Run {
       const art = this.state.bagArtifacts[bagIndex];
       if (!art) return false;
       this.state.bagArtifacts.splice(bagIndex, 1);
-      if (slot.art && this.state.bagArtifacts.length < 3) this.state.bagArtifacts.push(slot.art);
+      if (slot.art) this.state.bagArtifacts.push(slot.art); // the splice above always frees room for it
       slot.art = art;
       slot.chargeMilli = 0;
     } else {
