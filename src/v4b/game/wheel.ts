@@ -4,11 +4,11 @@ import { SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS, type SlotIndex } from '.
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, TIER } from '../ui/theme.js';
 import { COPY, manualArt } from './copy.js';
-import { corners, form, image, label, tierRing, type Art } from './components/index.js';
+import { corners, form, image, label, tierRing, type Art, ink } from './components/index.js';
 import { pointOnWheel, type Stage } from './layout.js';
 
 export function batch() {
-  const g = new Graphics();
+  const g = ink();
   g.context.batchMode = 'batch';
   return g;
 }

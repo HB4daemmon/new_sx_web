@@ -11,10 +11,10 @@ import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, M, T } from '../ui/theme.js';
 import { BattleView, type Sound } from './battle-view.js';
-import { bubble, button, card, contains, image, label, panel, sealStamp, type Box, type Point } from './components/index.js';
+import { bubble, button, card, contains, image, label, panel, sealStamp, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, type Stage } from './layout.js';
-import { defaultScroll, hud, lotScreen, mapHeight, mapWindow, routeMap, screenBackdrop, settlementScreen, type Stats } from './screens.js';
+import { defaultScroll, hud, lotScreen, mapHeight, mapWindow, nodePanel, routeMap, screenBackdrop, settlementScreen, type Stats } from './screens.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 
 extensions.add(TickerPlugin);
@@ -49,6 +49,8 @@ const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
   tune: ['bg-map', 'hero', ...WHEEL_ART], settlement: ['bg-peak', ...RELIC_ART],
 };
 const maxDistance = WHEEL_PHYSICS.DRAG_TAKEOVER_PX;
+/** Seconds after a scene appears during which new presses are ignored (multi-tap fall-through guard). */
+const SCENE_GRACE = .22;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const within = (a: Point, b: Point, radius: number) => Math.hypot(a.x - b.x, a.y - b.y) <= radius;
 const combatScene = (scene: Scene) => scene === 'battle' || scene === 'offer' || scene === 'realm';
@@ -60,6 +62,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const content = new Container();
   const overlay = new Container();
   const hover = new Container();
+  const mapPanel = new Container();
   let stage = makeStage(platform.viewport());
   let run: Run | null = null;
   const safeResume = () => { try { return Run.resume(platform.storage); } catch (error) { console.error(error); return null; } };
@@ -96,6 +99,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let selectedBag: { kind: 'art' | 'mod'; index: number } | null = null;
   let lastDantian = -1;
   let confirmStart = false;
+  let seedConsumed = false;
+  const debugEnabled = platform.launchQuery().debug === '1';
   let lotRevealed = false;
   let revealedAt = -1;
   let restTuning = false;
@@ -114,7 +119,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const swaps: { left: SlotIndex; right: SlotIndex }[] = [];
 
   const clear = (layer: Container) => {
-    for (const child of layer.removeChildren()) child.destroy({ children: true });
+    // mapPanel is a long-lived layer: detach it, never destroy it.
+    for (const child of layer.removeChildren()) if (child !== mapPanel) child.destroy({ children: true });
   };
 
   function play(sound: Sound, heavy = false) {
@@ -167,7 +173,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (!paused) return;
     const { x, y, w, h } = stage.safe;
     const r = { x: x + 24, y: y + h / 2 - 75, w: w - 48, h: 160 };
-    overlay.addChild(new Graphics().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .77 }));
+    overlay.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .77 }));
     panel(overlay, r);
     label(overlay, COPY.ui.pause, r.x + r.w / 2, r.y + 19, { size: 28, color: C.gold, kai: true });
     const resume = { x: r.x + 25, y: r.y + 91, w: r.w - 50, h: M.btnH };
@@ -176,7 +182,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function begin() {
-    const query = platform.launchQuery().seed;
+    const query = seedConsumed ? undefined : platform.launchQuery().seed;
+    seedConsumed = true;
     const seed = query && /^\d{1,10}$/.test(query) ? Number(query) : Math.floor(Math.random() * 2 ** 32);
     const profile = run?.profile ?? resumable?.profile;
     run = new Run(seed, { profile, storage: platform.storage });
@@ -248,7 +255,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         () => { if (resume && !confirmStart) { confirmStart = true; refresh(); } else begin(); }, !resume || confirmStart);
       const audio = { x: x + w - 48, y, w: 48, h: M.btnH };
       panel(content, audio);
-      const icon = new Graphics();
+      const icon = ink();
       const ix = audio.x + 22, iy = audio.y + 22;
       icon.poly([ix - 10, iy - 5, ix - 4, iy - 5, ix + 3, iy - 11, ix + 3, iy + 11, ix - 4, iy + 5, ix - 10, iy + 5]).fill(C.paperHi);
       if (muted) icon.moveTo(ix + 6, iy - 4).lineTo(ix + 13, iy + 4).moveTo(ix + 6, iy + 4).lineTo(ix + 13, iy - 4).stroke({ color: C.mist, width: 2 });
@@ -264,7 +271,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (!run) return;
     if (scene === 'lot') {
       lotScreen(content, art, stage, run, add, () => {
-        if (run!.apply({ op: 'draw_lot' })) {
+        if (safeApply({ op: 'draw_lot' })) {
           run!.drainEvents();
           lotRevealed = true;
           revealedAt = age;
@@ -286,6 +293,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       nodes = route.nodes;
       routeArea = route.area;
       mapScroll = route.scroll;
+      content.addChild(mapPanel);
+      drawNodePanel();
       hudUpdate = hud(content, stage, run, add, () => pause(true));
       return;
     }
@@ -315,15 +324,15 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (scene === 'event') {
       const node = run.currentNode!;
       const words = COPY.nodes[node.id];
-      screenBackdrop(content, art, stage, node.step === 5 ? 'bg-map' : node.step === 11 ? 'bg-peak' : 'bg-dusk', .58);
+      screenBackdrop(content, art, stage, node.id === 'n5_omen' ? 'bg-map' : node.id === 'n11_rest' ? 'bg-peak' : 'bg-dusk', .58);
       hudUpdate = hud(content, stage, run, add, () => pause(true));
       const p = { x, y: y + h * .15, w, h: h * .37 };
       panel(content, p);
-      image(content, art, node.step === 3 ? 'ic-censer' : node.step === 11 ? 'hero' : 'fx-cloud',
+      image(content, art, node.id === 'n3_teahouse' ? 'ic-censer' : node.id === 'n11_rest' ? 'hero' : 'fx-cloud',
         cx, p.y + p.h * .31, w * .47, p.h * .56);
       label(content, words.banner ?? words.title, cx, p.y + p.h * .59, { size: 29, color: C.gold, kai: true });
       label(content, words.intro, cx, p.y + p.h * .77, { size: 14, wrap: w - 25 });
-      if (node.step === 5) {
+      if (node.id === 'n5_omen') {
         const height = Math.min(90, h * .13);
         node.next.forEach((id, i) => {
           const line = COPY.nodes[id];
@@ -455,18 +464,21 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (command.op === 'choose_offer' && command.slotIdx !== undefined) {
       command = { ...command, slotIdx: stagedSlots[command.slotIdx] };
     }
-    if (!run.apply(command)) return;
-    for (const swap of swaps) run.apply({ op: 'swap_slots', ...swap });
+    if (!safeApply(command)) return;
+    for (const swap of swaps) safeApply({ op: 'swap_slots', ...swap });
     afterWork();
   }
 
-  function dispatch(command: RunCommand) {
+  /** Run.apply that never leaves the UI wedged if persistence throws (e.g. storage full). */
+  function safeApply(command: RunCommand) {
     if (!run) return false;
-    let applied = false;
-    try { applied = run.apply(command); } catch (error) { console.error(error); applied = true; }
-    if (!applied) return false;
+    try { return run.apply(command); } catch (error) { console.error(error); return true; }
+  }
+
+  function dispatch(command: RunCommand) {
+    if (!safeApply(command)) return false;
     afterWork();
-    if (command.op === 'choose_node' && scene === 'map' && run.state.phase === 'map') void show('map');
+    if (command.op === 'choose_node' && scene === 'map' && run?.state.phase === 'map') void show('map');
     return true;
   }
 
@@ -507,8 +519,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function animate(dt: number) {
-    if (!run) return;
     age += dt;
+    if (!run) return;
     const drag = pointer?.moved && pointer.drag.kind === 'wheel' ? pointer.drag.angle : null;
     if (scene === 'battle' || scene === 'offer' || scene === 'realm') {
       const target = scene === 'offer' ? rewardLift(stage) : 0;
@@ -528,6 +540,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (p.phase === 'down') {
       if (pointer && p.id !== pointer.id) return;
       if (scene === 'loading' && !buttons.length) return;
+      // A fast multi-tap must not fall through into the next scene; the pause overlay is always live
+      // (the clock stops while paused, so a grace window there could never expire).
+      if (!paused && scene !== 'battle' && age < SCENE_GRACE) return;
       platform.audio.unlock();
       const slot = slotAt(p);
       let drag: Drag = { kind: 'tap' };
@@ -561,6 +576,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (gesture.generation !== generation) return;
     if (gesture.moved) settleDrag(gesture);
     else tap(gesture, p);
+  }
+
+  /** Redraws only the selected-node panel (never the whole route, which leaks GL buffers in Pixi 8.12). */
+  function drawNodePanel() {
+    clear(mapPanel);
+    buttons = buttons.filter(b => b.id !== 'enter');
+    if (!selectedNode || !run || scene !== 'map') return;
+    nodePanel(mapPanel, stage, run, selectedNode, (layer, id, title, rect, action) => {
+      buttons.push({ id, ...rect, action });
+      button(layer, rect, title, true);
+    }, id => dispatch({ op: 'choose_node', targetNodeId: id }));
   }
 
   function setMapOffset(value: number) {
@@ -598,7 +624,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     } else if (drag.kind === 'map') {
       setMapOffset(clamp(drag.offset + start.y - at.y, 0, Math.max(0, mapHeight - mapWindow(stage).h)));
       mapGoal = mapOffset;
-      if (selectedNode) { selectedNode = null; refresh(); }
+      if (selectedNode) { selectedNode = null; drawNodePanel(); }
     } else if (drag.kind === 'card' && run && atlas) {
       if (!hover.children.length) {
         const ghost = new Container();
@@ -646,7 +672,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       if (node) {
         selectedNode = node.id;
         play('tap');
-        refresh();
+        drawNodePanel();
       }
       return;
     }
@@ -747,6 +773,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const debug = Object.freeze({
     get scene() { return scene; },
     get paused() { return paused; },
+    /** False during the post-scene-change input grace window. */
+    get inputReady() { return paused || scene === 'battle' || age >= SCENE_GRACE; },
     get visible() { return visible; },
     get layout() {
       return structuredSnapshot({
@@ -773,7 +801,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       });
     },
     hash: () => run?.hash() ?? null,
-    setTimeScale: (value: number) => { if (Number.isFinite(value)) timeScale = clamp(value, 0, 24); },
+    // Test-only speed control; release builds ignore it unless launched with ?debug=1.
+    setTimeScale: (value: number) => { if (debugEnabled && Number.isFinite(value)) timeScale = clamp(value, 0, 24); },
   });
   return { debug, init };
 }

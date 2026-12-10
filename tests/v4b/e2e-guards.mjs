@@ -71,7 +71,42 @@ try {
     assert.deepEqual(d.errors, []);
     await page.close();
   }
-  console.log('V4-B UI guards: loading retry, battle-end gesture, start confirmation and read-only profile verified.');
+  // 5. Long session: repeated scene rebuilds keep GL buffers flat (Pixi "auto" graphics leaked ~18 per route-map build).
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, tap } = d;
+    await page.addInitScript(() => {
+      window.__gl = { buf: 0 };
+      for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
+        const proto = C.prototype, make = proto.createBuffer, drop = proto.deleteBuffer;
+        proto.createBuffer = function (...a) { window.__gl.buf++; return make.apply(this, a); };
+        proto.deleteBuffer = function (...a) { window.__gl.buf--; return drop.apply(this, a); };
+      }
+    });
+    await load(); await wait('title');
+    await press('start'); await wait('map');
+    const start = await page.evaluate(() => window.__gl.buf);
+    for (let i = 0; i < 12; i++) { await press('tune'); await wait('tune'); await press('confirm'); await wait('map'); }
+    for (let i = 0; i < 12; i++) { const { layout } = await read(); await tap(layout.nodes.find(n => n.open && n.visible)); }
+    const end = await page.evaluate(() => window.__gl.buf);
+    assert.ok(end - start <= 4, `GL buffers grew from ${start} to ${end} over 24 map rebuilds/selections`);
+    await page.close();
+  }
+  // 6. A storage write that throws (quota) must not wedge the reward screen.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, open, speed } = d;
+    await load(); await wait('title'); await press('start'); await wait('map');
+    await open('n1_firstFight'); await wait('battle'); await speed(24); await wait('map'); await speed(1);
+    await open('n2a_crowTide'); await wait('battle'); await speed(24); await wait('offer'); await speed(1);
+    await page.evaluate(() => { window.__orig = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await press('skip');
+    await page.waitForFunction(() => window.__v4b.scene !== 'offer', null, { timeout: 5000 });
+    await page.evaluate(() => { Storage.prototype.setItem = window.__orig; });
+    assert.equal((await read()).state.phase, 'map');
+    await page.close();
+  }
+  console.log('V4-B UI guards: loading retry, battle-end gesture, start confirmation, read-only profile, flat GL buffers and storage-failure recovery verified.');
 } finally {
   await browser.close();
 }

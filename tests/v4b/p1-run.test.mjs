@@ -715,6 +715,21 @@ test('a future profile remains byte-for-byte intact during resume and fresh play
   }
 });
 
+test('with a read-only future profile, in-session progress still carries into the next run', () => {
+  const storage = memory();
+  new Run(127, { storage });
+  const envelope = JSON.parse(storage.get(RUN_SAVE_KEY));
+  envelope.profile.schemaVersion = 27;
+  const future = JSON.stringify(envelope);
+  storage.set(RUN_SAVE_KEY, future);
+  const progressed = { ...createProfile(), totalRuns: 1 };
+  const next = new Run(211, { storage, profile: progressed });
+  assert.equal(next.profileReadOnly, true);
+  assert.equal(next.profile.totalRuns, 1, 'the in-memory profile is kept, not reset to a fresh one');
+  assert.equal(next.state.phase, 'lot', 'run two of the session draws a lot instead of replaying the curated first map');
+  assert.equal(storage.get(RUN_SAVE_KEY), future);
+});
+
 test('random save mutations cannot throw or resume an unreachable frontier', () => {
   const storage = memory();
   const originals = new Map();

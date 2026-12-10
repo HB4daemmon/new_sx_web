@@ -86,6 +86,7 @@ src/v4b/
 | 机关首动兜底 | 心魔破绽窗内点心魔本体、夺宝点目标匣、赌石点目标石，均算合法首动；任何开局都有解 |
 | 坏档 | 路线与图不符、版本不符即丢弃本趟、保留局外档案；更高版本的档案原样保留，本次以内存档游玩 |
 | 渲染帧与模拟 | 战斗与单趟共用整数微秒时钟，任意帧切分得到同一终态哈希 |
+| 重甲减伤 | 未破甲的轻击只保留 `15%`（`ARMOR_CHIP`，回到 B 版 Demo 的手感取向）。单测约束：完全不操作必须在第 2–3 幕失败，脚本机器人必须通关 |
 
 ## 当前进度
 
@@ -94,7 +95,8 @@ src/v4b/
 | P1 确定性内核 | 完成，经两轮 review 修复；70 项单测 |
 | P2 平台适配 + 构建链 | 完成，经一轮 review 修复；微信主包 2.11 MiB |
 | P3 WebGL 渲染与全流程 UI | 完成；网页 `index.html` 为新版，旧 Canvas2D Demo 移至 `legacy.html` |
-| P4 验收 | 单测、微信模拟层、网页入口、整趟 12 节点触摸流程、存档恢复、三档视口 17 画面截图全部通过 |
+| P4 验收 | 72 项单测；微信模拟层、网页入口、整趟 12 节点触摸流程、存档恢复、UI 防误触与长会话 GL 缓冲、三档视口 17 画面截图全部通过 |
+| 终审 | Codex 额度用尽、astra 下线后，按用户安排由 Claude 负责：两轮独立子代理 review。修复不操作也能通关、Pixi 大图形 GL 缓冲泄漏（UI 图形统一强制合批）、存储写入异常卡死、微信产物降到 es2019、调试调速仅 `?debug=1` 可用、启动 seed 只用于首局、只读档案下本会话进度可延续、跨场景连点穿透等 |
 
 运行：`npm run dev:v4b`（4176）· `npm run test:v4b` · `npm run test:v4b:e2e` · `npm run test:v4b:screens` · `npm run build:wxgame` · `npm run wx:check` · `npm run test:wxgame`。上传体验版：`node scripts/wx-upload.mjs --preview`，凭据见 `tools/wx-ci/README.md`（appid 与私钥只放环境变量或被忽略的 `var/wx-ci/`）。
 

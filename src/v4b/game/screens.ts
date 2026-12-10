@@ -3,7 +3,7 @@ import { LOT_GROUP } from '../core/content.js';
 import type { NodeId } from '../core/ids.js';
 import type { Run } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
-import { bambooSlip, button, cloudRow, form, image, label, NODE_GLYPH, nodeMarker, panel, sealStamp, type Art, type Box, type Point } from './components/index.js';
+import { bambooSlip, button, cloudRow, form, image, label, NODE_GLYPH, nodeMarker, panel, sealStamp, type Art, type Box, type Point, ink } from './components/index.js';
 import { COPY, diagnosisLine, format } from './copy.js';
 import type { Stage } from './layout.js';
 
@@ -12,7 +12,7 @@ export type Stats = { kills: number; combo: number; casts: number; dantian: numb
 
 export function screenBackdrop(root: Container, art: Art, s: Stage, id: string, shade = .45) {
   image(root, art, id, s.width / 2, s.height / 2, s.width, s.height, true);
-  root.addChild(new Graphics().rect(0, 0, s.width, s.height).fill({ color: C.ink, alpha: shade }));
+  root.addChild(ink().rect(0, 0, s.width, s.height).fill({ color: C.ink, alpha: shade }));
 }
 
 export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: () => void) {
@@ -58,14 +58,14 @@ export function routeMap(
   const scroll = new Container();
   scroll.y = -offset;
   root.addChild(scroll);
-  const mask = new Graphics().roundRect(r.x, r.y, r.w, r.h, 12).fill(C.paper);
+  const mask = ink().roundRect(r.x, r.y, r.w, r.h, 12).fill(C.paper);
   root.addChild(mask);
   scroll.mask = mask;
   const parchment = image(scroll, atlas, 'bg-map', r.x + r.w / 2, r.y + mapHeight / 2,
     r.w, mapHeight, true);
   parchment.width = r.w;
   parchment.height = mapHeight;
-  scroll.addChild(new Graphics().rect(r.x, r.y, r.w, mapHeight).fill({ color: C.paper, alpha: .08 }));
+  scroll.addChild(ink().rect(r.x, r.y, r.w, mapHeight).fill({ color: C.paper, alpha: .08 }));
   cloudRow(scroll, atlas, run.state.worldState.tribulationClouds,
     { x: r.x + 23, y: r.y + 9, w: r.w - 46, h: 50 });
   label(scroll, `${COPY.ui.clouds} ${run.state.worldState.tribulationClouds}`, r.x + r.w / 2, r.y + 56,
@@ -77,22 +77,23 @@ export function routeMap(
     const col = siblings.length === 2 ? siblings.indexOf(node) === 0 ? .25 : .75 : node.step % 2 ? .46 : .54;
     return [node.id, { x: r.x + r.w * col, y: r.y + nodeY(node.step) }];
   }));
-  const ink = new Graphics();
-  scroll.addChild(ink);
+  // One small Graphics per route edge: Pixi 8.12 leaks GL buffers when it destroys a single large (≥400-vertex) Graphics.
   for (const node of graph) for (const id of node.next) {
+    const edge = ink();
+    scroll.addChild(edge);
     const a = positions.get(node.id)!;
     const b = positions.get(id)!;
     const walked = walk.indexOf(node.id) >= 0 && walk[walk.indexOf(node.id) + 1] === id;
     const lerp = (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-    if (walked) ink.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.ink, width: 5 });
+    if (walked) edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.ink, width: 5 });
     else for (let i = 0; i < 1; i += .115) {
       const p = lerp(i), q = lerp(Math.min(1, i + .06));
-      ink.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: C.ink, width: 2, alpha: .8 });
+      edge.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: C.ink, width: 2, alpha: .8 });
     }
   }
   COPY.ui.actNames.forEach((name, act) => {
     const y = r.y + nodeY(4 * (act + 1)) - 29;
-    const band = new Graphics().rect(r.x, y - 6, r.w, 30).fill({ color: C.ink, alpha: .5 })
+    const band = ink().rect(r.x, y - 6, r.w, 30).fill({ color: C.ink, alpha: .5 })
       .moveTo(r.x, y + 24).lineTo(r.x + r.w, y + 24).stroke({ color: C.goldBtn, width: 1, alpha: .5 });
     scroll.addChild(band);
     const seal = sealStamp(['一', '二', '三'][act], 22);
@@ -109,14 +110,7 @@ export function routeMap(
       NODE_GLYPH[node.id] ?? '');
     return { id: node.id, ...p, radius: 23, open: isOpen, walked: isWalked };
   });
-  const selection = selected && graph.find(n => n.id === selected);
-  if (selection) {
-    const line = COPY.nodes[selection.id];
-    panel(root, { x: r.x + 5, y: r.y + r.h - 118, w: r.w - 10, h: 109 });
-    label(root, line.intro, r.x + r.w / 2, r.y + r.h - 109, { size: 13, wrap: r.w - 34 });
-    add('enter', COPY.ui.enterNode, { x: r.x + 41, y: r.y + r.h - 61, w: r.w - 82, h: M.btnH },
-      () => onEnter(selection.id));
-  }
+  void selected; void onEnter; // the selection panel lives in its own layer (nodePanel) so selecting never rebuilds the route
   const tune = COPY.choices.restTune.name;
   add('tune', tune, { x: r.x, y: s.bottom - 47, w: 106, h: M.btnH }, onTune, false);
   const forthcoming = run.availableNodes.find(n => n.id === 'n10_heartDemon');
@@ -124,6 +118,17 @@ export function routeMap(
     image(root, atlas, `ic-${id}`, r.x + r.w - 20 - i * 38, s.bottom - 25, 33, 34).tint = C.mist;
   });
   return { nodes, area: r, scroll };
+}
+
+/** Bottom panel for the selected route node; drawn into its own layer so the route is built once per visit. */
+export function nodePanel(layer: Container, s: Stage, run: Run, selected: NodeId,
+  add: (layer: Container, id: string, title: string, rect: Box, action: () => void) => void, onEnter: (id: NodeId) => void) {
+  const r = mapWindow(s);
+  const line = COPY.nodes[selected];
+  panel(layer, { x: r.x + 5, y: r.y + r.h - 118, w: r.w - 10, h: 109 });
+  label(layer, line.intro, r.x + r.w / 2, r.y + r.h - 109, { size: 13, wrap: r.w - 34 });
+  add(layer, 'enter', COPY.ui.enterNode, { x: r.x + 41, y: r.y + r.h - 61, w: r.w - 82, h: M.btnH }, () => onEnter(selected));
+  void run;
 }
 
 export function lotScreen(
@@ -192,7 +197,7 @@ export function settlementScreen(
     items.forEach(({ name, shape, icon }, i) => {
       const px = x + (i % 6 + .5) * w / 6;
       const py = place(.674) + Math.floor(i / 6) * row;
-      root.addChild(form(new Graphics(), px, py, 14, shape, C.paper, C.ink));
+      root.addChild(form(ink(), px, py, 14, shape, C.paper, C.ink));
       if (icon) image(root, atlas, icon, px, py, 29, 29);
       else { const t = label(root, name[0], px, py, { kai: true, size: 14, color: C.ink }); t.anchor.y = .5; }
       label(root, name.length > 4 ? name.slice(0, 4) : name, px, py + 16, { kai: true, size: 11 });

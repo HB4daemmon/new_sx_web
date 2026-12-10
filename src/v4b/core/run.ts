@@ -364,7 +364,10 @@ export class Run {
     this.profileReadOnly = saved === 'futureProfile' || isFutureProfile(options.profile);
     if (!this.profileReadOnly) this.storage = options.storage;
     const profile = options.profile ?? (saved === 'futureProfile' ? undefined : saved?.profile);
-    this.profile = this.profileReadOnly ? createProfile() : migrate(profile);
+    // A newer on-disk profile stays untouched; this session still carries its own in-memory progress between runs.
+    this.profile = this.profileReadOnly
+      ? (options.profile && !isFutureProfile(options.profile) ? migrate(options.profile) : createProfile())
+      : migrate(profile);
     this.initialProfile = clone(this.profile);
     const isFirstRunCurated = this.profile.totalRuns === 0;
     const rngStreams = createStreams(canonicalSeed);

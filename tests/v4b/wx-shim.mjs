@@ -287,17 +287,20 @@ try {
   })), 'each scene releases every atlas page, frame and GPU texture');
   await load({ realGame: true, missingIntl: true });
   const wait = scene => page.waitForFunction(scene => window.wxTest.game()?.scene === scene, scene);
-  const press = id => page.evaluate(id => {
+  // Presses inside the post-scene-change grace window are ignored by design; wait it out like a player would.
+  const ready = () => page.waitForFunction(() => window.wxTest.game()?.inputReady !== false);
+  const press = async id => { await ready(); return page.evaluate(id => {
     const t = window.wxTest;
     const r = t.game().layout.buttons.find(button => button.id === id);
     if (!r) throw new Error(`Missing game button ${id}`);
     t.tap(r.x + r.w / 2, r.y + r.h / 2);
-  }, id);
+  }, id); };
   await wait('title');
   await press('start');
   await wait('map');
   assert.ok(await page.evaluate(() => window.wxTest.game().layout.safe.y >= 76 * 360 / 390));
   await page.waitForFunction(() => window.wxTest.game().layout.nodes.some(node => node.open && node.visible));
+  await ready();
   await page.evaluate(() => {
     const t = window.wxTest;
     const node = t.game().layout.nodes.find(node => node.open && node.visible);

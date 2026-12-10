@@ -45,7 +45,7 @@ export async function buildWxgame() {
   await Promise.all([
     build({
       absWorkingDir: root, entryPoints: ['src/v4b/game/wx-entry.ts'], outfile: path.join(wxDist, 'game.js'),
-      bundle: true, minify: true, platform: 'browser', target: 'es2020', format: 'iife',
+      bundle: true, minify: true, platform: 'browser', target: 'es2019', format: 'iife',
       legalComments: 'inline',
     }),
     buildAtlas(path.join(wxDist, 'atlas'), 'png'),

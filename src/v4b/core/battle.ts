@@ -18,6 +18,8 @@ export type Puzzle = 'treasure' | 'stone' | 'heartDemon';
 const PUZZLE_CONDITION = { treasure: 'firstLatch', stone: 'firstCrack', heartDemon: 'firstBreak' } as const;
 const PUZZLE_BREAK_HITS = 3;
 const PUZZLE_TAP_POWER = 55;
+/** Light (non-armor-breaking) hits keep only this share against heavy armor (04_DEMO_B: 挂机守不住重甲). */
+export const ARMOR_CHIP = 0.15;
 const LEFT_WALL_LANE = -0.35;
 const RIGHT_WALL_LANE = 2.35;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
@@ -757,7 +759,7 @@ export class Battle {
       }
       if (++puzzle.hits >= PUZZLE_BREAK_HITS) this.completeBreak(enemy, attack.slotIdx ?? this.wheel.top);
     }
-    const power = armorBroken || !enemy.armor ? attack.power : attack.power * 0.39;
+    const power = armorBroken || !enemy.armor ? attack.power : attack.power * ARMOR_CHIP;
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Battle } from '../../build/v4b/core/battle.js';
+import { ARMOR_CHIP, Battle } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
 import { createStreams, stateHash } from '../../build/v4b/core/rng.js';
 
@@ -359,7 +359,7 @@ test('shallow narrows the actual hit set; abyss hits both row foes and breaks he
     const hits = events(battle, 'hit');
     assert.deepEqual(hits.map(hit => hit.uid), expected.map(index => foes[index].uid), mod);
     assert.deepEqual(foes.map(foe => foe.armor), mod === 'abyss' ? [0, 0, 2] : [2, 3, 2]);
-    if (mod === 'shallow') assert.equal(hits[0].damage, 45 * (0.8 + 3 * 0.26) * 0.39);
+    if (mod === 'shallow') assert.equal(hits[0].damage, 45 * (0.8 + 3 * 0.26) * ARMOR_CHIP);
   }
 });
 

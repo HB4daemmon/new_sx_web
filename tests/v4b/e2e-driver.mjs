@@ -22,8 +22,10 @@ export async function makeDriver(browser, { width = 390, height = 844, seed = 7 
     await page.waitForFunction(scene => window.__v4b?.scene === scene, name, { timeout: 12000 });
     return read();
   };
-  const load = () => page.goto(new URL(`index.html?seed=${seed}`, base).href);
+  const load = () => page.goto(new URL(`index.html?seed=${seed}&debug=1`, base).href);
   const drag = async points => {
+    // Presses inside the post-scene-change grace window are ignored by design; wait it out like a player would.
+    await page.waitForFunction(() => window.__v4b.inputReady !== false, null, { timeout: 5000 });
     const { layout } = await read();
     const { x, y, width, height } = await page.locator('#game').boundingBox();
     for (const [i, p] of points.entries()) {

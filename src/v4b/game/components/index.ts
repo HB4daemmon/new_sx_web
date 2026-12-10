@@ -1,6 +1,16 @@
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { C, FONT_KAI, FONT_SANS, M, TIER, TIER_DARK, type Form } from '../../ui/theme.js';
 
+/**
+ * Every UI Graphics is forced into the batcher. Pixi 8.12 (and 8.23) gives "auto" graphics with ≥400 vertices
+ * their own GPU geometry and does not free those GL buffers on destroy, which leaked ~18 buffers per route-map build.
+ */
+export function ink() {
+  const g = new Graphics();
+  g.context.batchMode = 'batch';
+  return g;
+}
+
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
 export type Art = ReadonlyMap<string, Texture>;
@@ -35,7 +45,7 @@ export function image(parent: Container, atlas: Art, id: string, x: number, y: n
 
 export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
   const { x, y, w, h } = r;
-  const art = new Graphics()
+  const art = ink()
     .roundRect(x, y + M.hardShadow, w, h, M.panelRadius).fill(C.ink)
     .roundRect(x, y, w, h, M.panelRadius).fill(C.ink)
     .roundRect(x + M.panelInset, y + M.panelInset, w - 4, h - 4, M.panelRadius - 2).fill(inside);
@@ -45,7 +55,7 @@ export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
 
 export function button(parent: Container, r: Box, value: string, primary: boolean) {
   const { x, y, w, h } = r;
-  parent.addChild(new Graphics()
+  parent.addChild(ink()
     .roundRect(x, y + M.hardShadow, w, h, M.btnRadius).fill(C.ink)
     .roundRect(x, y, w, h, M.btnRadius).fill(primary ? C.cinnabarDeep : C.mist)
     .roundRect(x, y, w, h, M.btnRadius).stroke({ color: C.ink, width: 2 }));
@@ -82,7 +92,7 @@ export function form(g: Graphics, x: number, y: number, r: number, style: Form, 
 
 export function nodeMarker(parent: Container, p: Point, caption: string, status: 'walked' | 'open' | 'future',
   formName: Form, glyph = '') {
-  const g = new Graphics();
+  const g = ink();
   const r = M.nodeR;
   // soft ink halo so markers read on the busy scroll painting
   g.circle(p.x, p.y + 2, r + 7).fill({ color: C.ink, alpha: status === 'future' ? .35 : .55 });
@@ -113,7 +123,7 @@ export const NODE_GLYPH: Record<string, string> = {
 /** A tall bamboo divination slip with the lot name written vertically. */
 export function bambooSlip(parent: Container, cx: number, top: number, w: number, h: number,
   name: string | null, double = false) {
-  const g = new Graphics();
+  const g = ink();
   g.roundRect(cx - w / 2 + 3, top + 4, w, h, 6).fill(C.ink);
   g.roundRect(cx - w / 2, top, w, h, 6).fill(C.paper).stroke({ color: C.ink, width: 2.5 });
   for (const k of [.06, .94]) g.rect(cx - w / 2 + 3, top + h * k - 2, w - 6, 4).fill({ color: C.nightLine, alpha: .55 });
@@ -159,7 +169,7 @@ export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTie
 export function sealStamp(value: string, size: number) {
   const seal = new Container();
   const w = size * (value.length > 1 ? 1.58 : 1);
-  seal.addChild(new Graphics().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabarDeep)
+  seal.addChild(ink().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabarDeep)
     .roundRect(-w / 2 + 4, -size / 2 + 4, w - 8, size - 8, 3).stroke({ color: C.paper, width: 2 }));
   const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 14) / value.length);
   const words = label(seal, value, 0, 0, { size: font, kai: true });
@@ -171,7 +181,7 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
   shape: Form, icon?: string, selected = false) {
   panel(parent, r, C.paper);
   const cx = r.x + r.w / 2;
-  const g = form(new Graphics(), cx, r.y + 21, 15, shape, C.paperHi, C.nightLine);
+  const g = form(ink(), cx, r.y + 21, 15, shape, C.paperHi, C.nightLine);
   if (selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, M.panelRadius).stroke({ color: C.cinnabarDeep, width: 3 });
   parent.addChild(g);
   if (icon) image(parent, atlas, icon, cx, r.y + 21, 31, 31);
@@ -192,7 +202,7 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
     }
   }
   if (copy.tag) {
-    parent.addChild(new Graphics().roundRect(r.x + 6, tagY - 2, r.w - 12, 16, 4).fill(C.cinnabarDeep));
+    parent.addChild(ink().roundRect(r.x + 6, tagY - 2, r.w - 12, 16, 4).fill(C.cinnabarDeep));
     label(parent, copy.tag, cx, tagY - 1, { size: 11, color: C.paperHi, kai: true });
   }
 
