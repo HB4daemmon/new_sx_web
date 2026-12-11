@@ -384,7 +384,8 @@ test('storage retry writes the preserved boundary after live combat has advanced
     set.call(this, key, value);
   };
   const run = new Run(19, { storage });
-  assert.throws(() => choose(run, 'n1_firstFight'), /storage temporarily full/);
+  assert.ok(choose(run, 'n1_firstFight'), 'a failed boundary write never interrupts play');
+  assert.equal(run.savePending, true);
   assert.equal(Run.resume(storage).state.phase, 'map');
   const entryHash = run.hash();
   run.step(4);
@@ -911,4 +912,29 @@ test('offer resonance tags are validated on resume: a tag missing its referenced
   storage.set(RUN_SAVE_KEY, JSON.stringify(envelope));
   assert.equal(Run.resume(storage), null);
   assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY))?.profile?.totalRuns ?? 0, envelope.profile.totalRuns);
+});
+
+test('a corrupt save whose cleanup write fails still starts a fresh in-memory run', () => {
+  const storage = memory();
+  new Run(41, { storage });
+  const envelope = JSON.parse(storage.get(RUN_SAVE_KEY));
+  envelope.run.actGraph = 'broken';
+  storage.set(RUN_SAVE_KEY, JSON.stringify(envelope));
+  const corrupt = storage.get(RUN_SAVE_KEY);
+  const full = { get: key => storage.get(key), remove: key => storage.remove(key), set() { throw new Error('QuotaExceededError'); } };
+  const run = new Run(42, { storage: full });
+  assert.equal(run.state.phase, 'map');
+  assert.equal(run.savePending, true);
+  assert.equal(storage.get(RUN_SAVE_KEY), corrupt);
+});
+
+test('a failed write on the battle-ending frame still settles the battle and keeps the snapshot', () => {
+  const storage = memory();
+  const run = new Run(19, { storage });
+  assert.ok(choose(run, 'n1_firstFight'));
+  storage.set = () => { throw new Error('QuotaExceededError'); };
+  for (let i = 0; i < 20_000 && run.battle; i++) run.advanceFrames(1);
+  assert.equal(run.battle, null);
+  assert.notEqual(run.state.phase, 'battle');
+  assert.equal(run.savePending, true);
 });

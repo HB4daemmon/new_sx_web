@@ -140,9 +140,13 @@ try {
   // 9. Same wall time, different render cadence ⇒ same battle frame and hash, hit-stops included.
   {
     const results = [];
-    const cadences = [Array(490).fill(10), Array(49).fill(100), [...Array(16).fill(250), 7, 33, ...Array(86).fill(10)]];
+    const cadences = [Array(490).fill(10), Array(49).fill(100), [...Array(16).fill(250), 7, 33, ...Array(86).fill(10)],
+      // a 1.5 s frame is caught up over the next zero-length frames, never truncated
+      [1500, ...Array(12).fill(0), ...Array(34).fill(100), ...Array(10).fill(0)],
+      // fractional milliseconds round cumulatively like core/clock.ts
+      [...Array(245).fill(0).flatMap(() => [1.81, 18.19])]];
     for (const deltas of cadences) {
-      assert.equal(deltas.reduce((a, b) => a + b), 4900);
+      assert.ok(Math.abs(deltas.reduce((a, b) => a + b) - 4900) < 1e-6);
       const d = await makeDriver(browser, { seed: 7 });
       const { page, wait, press, load, open, speed } = d;
       await load(); await wait('title'); await press('start'); await wait('map');
@@ -155,6 +159,8 @@ try {
     assert.ok(results[0].frame < 490, 'hit-stops took place in the sample window');
     assert.deepEqual(results[1], results[0], '10 ms vs 100 ms frames');
     assert.deepEqual(results[2], results[0], 'long and uneven frames');
+    assert.deepEqual(results[3], results[0], 'a 1.5 s stall is caught up, not dropped');
+    assert.deepEqual(results[4], results[0], 'fractional millisecond frames');
   }
   // 10. Storage quota errors on presentation stats or over an old save never wedge play.
   {
@@ -171,6 +177,16 @@ try {
     });
     await speed(24); await wait('map'); await speed(1);
     assert.equal((await read()).state.phase, 'map');
+    // The main save failing on the battle-ending frame must still hand over to the next scene.
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'v4b.expedition' && window.__v4b.scene === 'battle') throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+    await open('n2a_crowTide'); await wait('battle'); await speed(24); await wait('offer'); await speed(1);
+    assert.equal((await read()).state.phase, 'offer');
     await load(); await wait('title');
     await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('start'); await page.waitForTimeout(150); await press('start');

@@ -408,8 +408,7 @@ export class Run {
       },
       offers: [], battleReports: [], frame: 0, commandLog: [], settlement: null,
     };
-    // The opening checkpoint is best-effort: a failed write keeps pendingSave for persistBoundary() to retry.
-    try { this.checkpoint(); } catch { /* storage full or unavailable: play on in memory */ }
+    this.checkpoint();
   }
 
   static resume(storage: Storage) {
@@ -882,11 +881,18 @@ export class Run {
     this.pendingSave = null;
   }
 
+  /** True while a node-boundary snapshot is captured but not yet written (storage full or unavailable). */
+  get savePending() {
+    return this.pendingSave !== null;
+  }
+
+  /** Captures the boundary and tries to write it. A failed write never interrupts play: the snapshot is kept for
+   *  persistBoundary() (on hide, or at the next boundary, which supersedes it). */
   private checkpoint() {
     if (!this.storage) return;
     const run = this.battleStartStreams ? { ...this.state, rngStreams: this.battleStartStreams } : this.state;
     const save: SaveEnvelope = { profile: this.profile, initialProfile: this.initialProfile, run };
     this.pendingSave = JSON.stringify(save);
-    this.persistBoundary();
+    try { this.persistBoundary(); } catch { /* retried later */ }
   }
 }

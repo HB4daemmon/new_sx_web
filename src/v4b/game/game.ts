@@ -104,7 +104,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let selectedNode: NodeId | null = null;
   let selectedCard: number | null = null;
   let selectedBag: { kind: 'art' | 'mod'; index: number } | null = null;
-  let lastDantian = -1;
+  let lastDantian = -Infinity; // performance.now() of the last accepted dantian tap
   let confirmStart = false;
   let notice: string | null = null;
   let noticeUntil = 0;
@@ -117,6 +117,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let combo = 0;
   let lastKill = -1000;
   let statsCheckpoint = '';
+  let statsAttempted = '';
   let lastVoidedMilli = 0;
   let frameDraws = 0;
   let measuredDraws = 0;
@@ -144,10 +145,14 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (heavy || sound === 'tooth') platform.vibrate(heavy ? 'medium' : 'light');
   }
 
-  function recordStats() {
+  /** Presentation stats are written once per node boundary; a failed write is retried at the next boundary or on
+   *  hide (force), never once per simulation frame. */
+  function recordStats(force = false) {
     if (!run || run.profileReadOnly) return;
     const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
-    if (statsCheckpoint === boundary || !platform.storage.get(RUN_SAVE_KEY)) return;
+    if (statsCheckpoint === boundary || (!force && statsAttempted === boundary)) return;
+    statsAttempted = boundary;
+    if (!platform.storage.get(RUN_SAVE_KEY)) return;
     try {
       platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, stats }));
       statsCheckpoint = boundary;
@@ -172,8 +177,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   platform.onHide(() => {
     visible = false;
     try {
-      run?.persistBoundary();
-      recordStats();
+      try { run?.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
+      recordStats(true);
     } finally {
       pause(true);
     }
@@ -209,7 +214,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const profile = run?.profile ?? resumable?.profile;
     run = new Run(seed, { profile, storage: platform.storage });
     stats = emptyStats();
-    statsCheckpoint = '';
+    statsCheckpoint = statsAttempted = '';
     lastVoidedMilli = 0;
     combo = 0;
     lastKill = -1000;
@@ -445,7 +450,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     wheel = undefined;
     wheelView = undefined;
     age = 0;
-    lastDantian = -1; // the 0.3 s tap guard is per battle; age restarts at 0 here
+    lastDantian = -Infinity;
     const covered = !!atlas && artFor[next].every(id => atlas!.textures.has(id));
     if (!covered && scope !== artFor[next] && !(scope === BATTLE_ART && combatScene(next))) {
       clear(content);
@@ -509,6 +514,10 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function dispatch(command: RunCommand) {
+    // Spend time owed from before this input first, so a hit-stop the command raises is paid from later time only.
+    if (scene === 'battle' && run?.battle && timeScale && visible && !paused) {
+      try { simBacklog = simulate(simBacklog); } catch (error) { console.error(error); }
+    }
     if (!safeApply(command)) return false;
     afterWork();
     if (command.op === 'choose_node' && scene === 'map' && run?.state.phase === 'map') void show('map');
@@ -740,8 +749,10 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (slot && ((sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive) || sim.canRelease(slot.index))) {
       dispatch({ op: 'tap_slot', slotIdx: slot.index });
     } else if (within(p, wheel.center, stage.layout.danR)) {
-      if (age - lastDantian < .3) return;
-      lastDantian = age;
+      // Debounce on the input's wall clock, not the render-animation clock (which caps each frame at 35 ms).
+      const now = performance.now();
+      if (now - lastDantian < 300) return;
+      lastDantian = now;
       dispatch({ op: 'tap_dantian' });
     } else {
       const cloud = battleView.cloudTargets.find(item => contains(item, p));
@@ -764,6 +775,35 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (paused && visible) app.render();
   }
 
+  /** Hit-stop requests from the battle view become stall debt (µs); debug fast-forward skips hit-stop. */
+  function takeStall() {
+    if (!battleView) return;
+    if (timeScale === 1) simStall = Math.max(simStall, Math.round(battleView.freeze * 1_000_000));
+    battleView.freeze = 0;
+  }
+
+  /** Advances the battle one 10 ms frame at a time out of `budget` µs, paying hit-stop debt from the time after the
+   *  frame that raised it. Every completed frame consumes its events exactly once, even if the save write failed.
+   *  Returns the unspent budget. */
+  function simulate(budget: number) {
+    takeStall();
+    while (run?.battle) {
+      if (simStall > 0) {
+        const pay = Math.min(simStall, budget);
+        simStall -= pay;
+        budget -= pay;
+        if (simStall > 0) break;
+        continue;
+      }
+      if (budget < FRAME_MICROS) break;
+      budget -= FRAME_MICROS;
+      try { run.advanceFrames(1); } catch (error) { console.error(error); }
+      afterWork();
+      takeStall();
+    }
+    return budget;
+  }
+
   function tick(ticker: { deltaMS: number; elapsedMS: number }) {
     const dt = Math.min(.035, ticker.deltaMS / 1000);
     measuredDraws = frameDraws;
@@ -782,38 +822,14 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS); the 35 ms cap on dt is for
         // presentation only. The simulation catches up at most 0.25 s × speed per render frame and carries the rest.
         const speed = Math.max(1, timeScale);
+        // Same cumulative rounding with a signed residue as core/clock.ts, so 1.81 + 8.19 ms equals one 10 ms frame.
         const owed = Math.max(0, ticker.elapsedMS) * 1000 * timeScale + simResidue;
-        const whole = Math.floor(owed);
+        const whole = Math.round(owed);
         simResidue = owed - whole;
-        simBacklog = Math.min(speed * 1_000_000, simBacklog + whole);
-        let budget = Math.min(simBacklog, Math.round(250_000 * speed));
+        simBacklog += whole; // never truncated: a long frame is caught up over the following frames
+        const budget = Math.min(simBacklog, Math.round(250_000 * speed));
         simBacklog -= budget;
-        if (battleView) {
-          // A hit-stop raised by a player command between ticks starts after the frame that command landed on.
-          if (timeScale === 1) simStall = Math.max(simStall, Math.round(battleView.freeze * 1_000_000));
-          battleView.freeze = 0;
-        }
-        try {
-          while (run.battle) {
-            if (simStall > 0) {
-              const pay = Math.min(simStall, budget);
-              simStall -= pay;
-              budget -= pay;
-              if (simStall > 0) break;
-              continue;
-            }
-            if (budget < FRAME_MICROS) break;
-            budget -= FRAME_MICROS;
-            run.advanceFrames(1);
-            afterWork();
-            if (battleView) {
-              // Hit-stop only applies at normal speed; debug fast-forward skips it.
-              if (timeScale === 1) simStall = Math.max(simStall, Math.round(battleView.freeze * 1_000_000));
-              battleView.freeze = 0;
-            }
-          }
-        } catch (error) { console.error(error); }
-        simBacklog += budget;
+        try { simBacklog += simulate(budget); } catch (error) { console.error(error); }
       }
     }
     if (!simulating) simBacklog = simResidue = simStall = 0;
