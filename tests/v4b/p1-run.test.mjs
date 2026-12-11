@@ -1028,3 +1028,49 @@ test('a failed disk check keeps the snapshot pending; a same-progress change on 
   // The session that owns the latest revision keeps writing normally.
   assert.equal(b.saveDetached, false);
 });
+
+test('normal single-session play never trips the revision check: full run, resume, title, second run, cleanup', () => {
+  const storage = memory();
+  const { run } = playFirstRun(7, { storage });
+  assert.equal(run.state.phase, 'settlement');
+  assert.equal(run.saveDetached, false);
+  assert.equal(run.savePending, false);
+  const settled = JSON.parse(storage.get(RUN_SAVE_KEY));
+  assert.equal(settled.run.phase, 'settlement');
+  assert.equal(typeof settled.rev, 'string');
+
+  // Back at the title: the save is resumed read-only, then a second run replaces it.
+  const atTitle = Run.resume(storage);
+  assert.equal(atTitle.state.phase, 'settlement');
+  const second = new Run(8, { storage, profile: atTitle.profile });
+  assert.ok(second.apply({ op: 'draw_lot' }));
+  const first = second.state.visibleNodeIds[0];
+  assert.ok(choose(second, first));
+  assert.equal(second.saveDetached, false);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.runId, second.state.runId);
+
+  // Reload mid-run (resume from disk) and keep saving through the next boundary.
+  const reloaded = Run.resume(storage);
+  for (let i = 0; i < 40_000 && reloaded.battle; i++) reloaded.advanceFrames(1);
+  assert.notEqual(reloaded.state.phase, 'battle');
+  assert.equal(reloaded.saveDetached, false);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.battleReports.length, reloaded.state.battleReports.length);
+
+  // A corrupt run is cleaned up on read; the run started right after still saves normally.
+  const corrupt = JSON.parse(storage.get(RUN_SAVE_KEY));
+  corrupt.run.actGraph = 'broken';
+  storage.set(RUN_SAVE_KEY, JSON.stringify(corrupt));
+  const fresh = new Run(9, { storage });
+  assert.equal(fresh.saveDetached, false);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.runId, fresh.state.runId);
+
+  // A pre-revision save (no rev field) resumes and keeps saving.
+  const legacy = JSON.parse(storage.get(RUN_SAVE_KEY));
+  delete legacy.rev;
+  storage.set(RUN_SAVE_KEY, JSON.stringify(legacy));
+  const old = Run.resume(storage);
+  if (old.state.phase === 'lot') assert.ok(old.apply({ op: 'draw_lot' }));
+  assert.ok(choose(old, old.state.visibleNodeIds[0]));
+  assert.equal(old.saveDetached, false);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.visitedNodeIds.length, 1);
+});
