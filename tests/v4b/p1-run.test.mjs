@@ -509,7 +509,8 @@ test('malformed and incompatible run saves are dropped while the profile survive
     corrupt(data.run);
     storage.set(RUN_SAVE_KEY, JSON.stringify(data));
     assert.equal(Run.resume(storage), null);
-    assert.deepEqual(JSON.parse(storage.get(RUN_SAVE_KEY)), { profile });
+    const { rev, ...kept } = JSON.parse(storage.get(RUN_SAVE_KEY));
+    assert.deepEqual(kept, { profile }); // the run is dropped; only the profile (and its write revision) remain
   }
   const incompatible = JSON.parse(good);
   incompatible.run.contentVersion = 'previous-content';
@@ -690,7 +691,8 @@ test('resume rejects empty, skipping, and disconnected routes while preserving t
     mutate(saved.run);
     storage.set(RUN_SAVE_KEY, JSON.stringify(saved));
     assert.equal(Run.resume(storage), null);
-    assert.deepEqual(JSON.parse(storage.get(RUN_SAVE_KEY)), { profile: saved.profile });
+    const { rev, ...kept } = JSON.parse(storage.get(RUN_SAVE_KEY));
+    assert.deepEqual(kept, { profile: saved.profile });
   }
 });
 
@@ -991,4 +993,38 @@ test('an unreadable storage at start still begins a run, and presentation data i
   const resumed = Run.resume(flaky);
   assert.equal(resumed.state.phase, 'battle');
   assert.deepEqual(resumed.presentation, { kills: 0 }, 'the retried snapshot carries the stats of its own boundary');
+});
+
+test('a failed disk check keeps the snapshot pending; a same-progress change on disk is never rolled back', () => {
+  // Verification read fails once: nothing is written, the snapshot stays pending.
+  const storage = memory();
+  const run = new Run(61, { storage });
+  const get = storage.get;
+  storage.get = () => { throw new Error('SecurityError'); };
+  assert.ok(choose(run, 'n1_firstFight'));
+  assert.equal(run.savePending, true);
+  storage.get = get;
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.phase, 'map');
+  run.persistBoundary();
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.phase, 'battle');
+
+  // Two sessions from the same save: B moves on, A's late write of an older boundary must not roll B back.
+  const shared = memory();
+  new Run(62, { storage: shared });
+  const a = Run.resume(shared);
+  const b = Run.resume(shared);
+  const set = shared.set;
+  shared.set = () => { throw new Error('QuotaExceededError'); };
+  assert.ok(choose(a, 'n1_firstFight'));
+  assert.equal(a.savePending, true);
+  shared.set = set;
+  assert.ok(choose(b, 'n1_firstFight'));
+  b.advanceFrames(300);
+  b.persistBoundary();
+  const bSaved = shared.get(RUN_SAVE_KEY);
+  a.persistBoundary();
+  assert.equal(shared.get(RUN_SAVE_KEY), bSaved);
+  assert.equal(a.saveDetached, true);
+  // The session that owns the latest revision keeps writing normally.
+  assert.equal(b.saveDetached, false);
 });

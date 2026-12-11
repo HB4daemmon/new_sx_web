@@ -73,7 +73,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let stage = makeStage(platform.viewport());
   let run: Run | null = null;
   const readOnlyStorage = () => { try { return Run.isProfileReadOnly(platform.storage); } catch { return false; } };
-  const safeResume = () => { try { return Run.resume(platform.storage); } catch (error) { console.error(error); return null; } };
+  const safeResume = () => { try { return Run.resume(platform.storage); } catch (error) { console.warn('save not readable', error); return null; } };
   let resumable = safeResume();
   let atlas: SceneAtlas | undefined;
   let scope: readonly string[] | undefined;
@@ -120,6 +120,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let sessionProfile: Run['profile'] | undefined;
   /** A run kept in memory at the title because its latest boundary is not on disk. */
   let heldRun: Run | null = null;
+  /** The last run stopped saving because another session holds newer progress (title banner). */
+  let sessionDetached = false;
   let lastVoidedMilli = 0;
   let frameDraws = 0;
   let measuredDraws = 0;
@@ -200,15 +202,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const candidates = [run?.profile, resumable?.profile, sessionProfile].filter(p => !!p);
     // The newest of this session's copies; the Run constructor also compares it with the disk and keeps the newer.
     const profile = candidates.sort((a, b) => b!.totalRuns - a!.totalRuns)[0];
-    try { run = new Run(seed, { profile, storage: platform.storage }); }
+    stats = emptyStats();
+    // The opening snapshot carries zeroed stats, never a previous run's (a fixed seed can reuse the same runId).
+    try { run = new Run(seed, { profile, storage: platform.storage, presentation: emptyStats() }); }
     catch (error) {
       // Unreadable storage: play from memory and leave whatever is on disk untouched.
       console.error(error);
-      run = new Run(seed, { profile });
+      run = new Run(seed, { profile, presentation: emptyStats() });
     }
-    stats = emptyStats();
     run.presentation = statsSnapshot; // frozen into every boundary snapshot together with the run state
     heldRun = null;
+    sessionDetached = false;
     lastVoidedMilli = 0;
     streak.combo = 0;
     streak.lastKill = -1000;
@@ -257,6 +261,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
 
   function title() {
     if (run) sessionProfile = run.profile;
+    sessionDetached = !!run?.saveDetached;
     // If the latest boundary never reached storage, the disk holds an older one: keep the in-memory run (and its
     // profile) instead of resuming from the stale save.
     heldRun = retrySave() ? null : run;
@@ -295,7 +300,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       label(content, COPY.ui.gameTitle, cx, y + h * .095, { size: 46, kai: true, color: C.gold, outline: true });
       label(content, COPY.ui.subtitle, cx, y + h * .19, { size: 23, kai: true, color: C.paperHi, outline: true });
       const resume = !!resumable && resumable.state.phase !== 'settlement';
-      const banner = heldRun?.savePending ? COPY.ui.savePending
+      const banner = heldRun?.savePending ? COPY.ui.savePending : sessionDetached ? COPY.ui.saveDetached
         : readOnlyStorage() ? COPY.ui.readOnlyProfile : null;
       if (banner) {
         panel(content, { x: x + 10, y: stage.bottom - 196, w: w - 20, h: 40 });
@@ -305,7 +310,14 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       // Starting over would discard the run in progress: ask for a second tap.
       add('start', resume && confirmStart ? `${COPY.ui.confirm}·${COPY.ui.start}` : COPY.ui.start,
         { x: cx - 109, y: stage.bottom - 84, w: 218, h: M.btnH },
-        () => { if (resume && !confirmStart) { confirmStart = true; refresh(); } else begin(); }, !resume || confirmStart);
+        () => {
+          if (!resume) {
+            // The title may have failed to read the disk: look again before a fresh run could replace a run in progress.
+            const fresh = safeResume();
+            if (fresh && fresh.state.phase !== 'settlement') { resumable = fresh; confirmStart = false; refresh(); return; }
+          }
+          if (resume && !confirmStart) { confirmStart = true; refresh(); } else begin();
+        }, !resume || confirmStart);
       const audio = { x: x + w - 48, y, w: 48, h: M.btnH };
       panel(content, audio);
       const icon = ink();
@@ -335,7 +347,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
     if (scene === 'settlement') {
       sheet = settlementScreen(content, art, stage, run, stats, add, begin, title);
-      if (run.savePending) label(content, COPY.ui.savePending, cx, y + 4, { size: 12, color: C.warn, wrap: w - 40 });
+      const warning = run.savePending ? COPY.ui.savePending : run.saveDetached ? COPY.ui.saveDetached : null;
+      if (warning) label(content, warning, cx, y + 4, { size: 12, color: C.warn, wrap: w - 40 });
       return;
     }
     if (scene === 'map') {
@@ -349,6 +362,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       content.addChild(mapPanel);
       drawNodePanel();
       hudUpdate = hud(content, stage, run, add, () => pause(true));
+      if (run.saveDetached) label(content, COPY.ui.saveDetached, cx, y + 50, { size: 12, color: C.warn, wrap: w - 40 });
       return;
     }
     if (scene === 'tune') {

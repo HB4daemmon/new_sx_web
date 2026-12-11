@@ -37,6 +37,8 @@ export interface Copy {
     readOnlyProfile: string;
     /** Shown while the latest progress is only in memory because a storage write failed (retried automatically). */
     savePending: string;
+    /** Shown when another session saved newer progress, so this run stopped saving and plays on in memory. */
+    saveDetached: string;
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; swapLot: string; carryOn: string;

@@ -222,7 +222,38 @@ try {
     assert.equal((await read()).state.phase, 'map');
     await page.close();
   }
-  console.log('V4-B UI guards: loading retry (also across resize), battle-end gesture, start confirmation, read-only profile, flat GL buffers, storage-failure recovery (reward, first checkpoint, stats, old save), corrupt stats and render-cadence-independent battle time with hit-stops verified.');
+  // 12. A title that failed to read the save once never lets Start silently replace the run in progress; and a fresh
+  // run with the same fixed seed never inherits the previous run's stats.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, open, speed } = d;
+    await load(); await wait('title'); await press('start'); await wait('map');
+    await open('n1_firstFight'); await wait('battle'); await speed(24); await wait('map'); await speed(1);
+    assert.ok((await read()).state.stats.kills > 0);
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('flakyOnce')) return;
+      sessionStorage.setItem('flakyOnce', '1');
+      const get = Storage.prototype.getItem;
+      let first = true;
+      Storage.prototype.getItem = function (key) {
+        if (key === 'v4b.expedition' && first) { first = false; throw new DOMException('denied', 'SecurityError'); }
+        return get.call(this, key);
+      };
+    });
+    await load(); await wait('title');
+    assert.ok(!(await read()).layout.buttons.some(b => b.id === 'continue'), 'the first read failed');
+    await press('start');
+    await page.waitForTimeout(150);
+    assert.equal((await read()).scene, 'title', 'Start re-reads the disk instead of replacing the run');
+    assert.ok((await read()).layout.buttons.some(b => b.id === 'continue'), 'continue is offered once the save is readable');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.battleReports.length), 1);
+    await press('start'); await page.waitForTimeout(150); await press('start'); await wait('map');
+    await load(); await wait('title'); await press('continue'); await wait('map');
+    assert.equal((await read()).state.stats.kills, 0, 'the new run (same seed, same runId) starts from zero stats');
+    assert.deepEqual(d.errors, []);
+    await page.close();
+  }
+  console.log('V4-B UI guards: loading retry (also across resize), battle-end gesture, start confirmation, read-only profile, flat GL buffers, storage-failure recovery (reward, first checkpoint, stats, old save), corrupt stats, render-cadence-independent battle time with hit-stops, title read failure and fresh-run stats verified.');
 } finally {
   await browser.close();
 }

@@ -15,6 +15,7 @@ export const COPY: Copy = {
     pause: '暂歇',
     readOnlyProfile: '存档来自更新的版本，本次修行不会记录。',
     savePending: '存档暂未写入，切勿关闭，稍后自动重试。',
+    saveDetached: '别处已有更新的存档，已为你保留；本趟不再记录。',
     skip: '跳过',
     skipHint: '不污染盘面，改领 +{stones} 灵石',
     nextWave: '迎下一波',

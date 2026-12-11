@@ -135,9 +135,22 @@ interface SaveEnvelope {
   run?: RunState;
   /** Opaque UI data (presentation stats) frozen together with the boundary it belongs to. */
   presentation?: unknown;
+  /** Write revision: lets a session tell whether the disk changed since it last read or wrote it. */
+  rev?: string;
 }
 
-export interface RunOptions { profile?: ProfileState; storage?: Storage; bodyId?: BodyId }
+export interface RunOptions {
+  profile?: ProfileState; storage?: Storage; bodyId?: BodyId;
+  /** UI data for the opening snapshot (e.g. zeroed stats), so it never inherits a previous run's. */
+  presentation?: unknown;
+}
+
+let revCounter = 0;
+/** Storage bookkeeping only (never simulation state), so wall time is fine here. */
+const nextRev = () => `${Date.now().toString(36)}.${(++revCounter).toString(36)}`;
+/** knownRev for a disk that held no save: any save appearing there later counts as a change. */
+const EMPTY_DISK = '\u0000empty';
+const revOf = (data: Record<string, unknown>) => typeof data.rev === 'string' ? data.rev : null;
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
@@ -347,6 +360,7 @@ function hasFutureProfile(data: Record<string, unknown> | null) {
 function readSave(storage: Storage): SaveEnvelope | 'futureProfile' | null {
   const data = readEnvelope(storage);
   if (!data) return null;
+  const rev = revOf(data) ?? undefined;
   if (hasFutureProfile(data)) return 'futureProfile';
   const profile = migrate(data.profile);
   const run = migrateRun(data.run);
@@ -355,11 +369,11 @@ function readSave(storage: Storage): SaveEnvelope | 'futureProfile' | null {
   if (!run || !initialProfile || run.isFirstRunCurated !== (initialProfile.totalRuns === 0)) {
     if (Object.prototype.hasOwnProperty.call(data, 'run')) {
       // Best-effort cleanup: a full storage must not block a fresh in-memory run.
-      try { storage.set(RUN_SAVE_KEY, JSON.stringify({ profile })); } catch { /* the next checkpoint overwrites it */ }
+      try { storage.set(RUN_SAVE_KEY, JSON.stringify({ profile, rev })); } catch { /* the next checkpoint overwrites it */ }
     }
-    return { profile };
+    return { profile, rev };
   }
-  return { profile, initialProfile, run, presentation: data.presentation };
+  return { profile, initialProfile, run, presentation: data.presentation, rev };
 }
 
 /** The profile with more completed runs wins; ties keep `mine` (this session's in-memory copy). */
@@ -384,6 +398,8 @@ export class Run {
   private battleStartStreams: RngStreams | null = null;
   private storage?: Storage;
   private detached = false;
+  /** Disk revision this session last read or wrote: null = disk empty or pre-revision save, undefined = unknown. */
+  private knownRev: string | null | undefined = undefined;
   /** Opaque UI data captured with every boundary snapshot (see SaveEnvelope.presentation); a function is called
    *  at capture time so the snapshot matches the boundary exactly. */
   presentation: unknown = undefined;
@@ -392,7 +408,13 @@ export class Run {
     const canonicalSeed = seed >>> 0;
     let saved: ReturnType<typeof readSave> = null;
     // An unreadable storage starts a fresh run; persistBoundary() re-checks the disk before ever writing over it.
-    if (options.storage) try { saved = readSave(options.storage); } catch { saved = null; }
+    if (options.storage) {
+      try {
+        saved = readSave(options.storage);
+        this.knownRev = !saved ? EMPTY_DISK : saved !== 'futureProfile' ? saved.rev ?? null : null;
+      } catch { saved = null; }
+    }
+    this.presentation = options.presentation;
     this.profileReadOnly = saved === 'futureProfile' || isFutureProfile(options.profile);
     if (!this.profileReadOnly) this.storage = options.storage;
     // Never regress: another session (or a write this session could not read back) may hold more progress.
@@ -435,6 +457,7 @@ export class Run {
     const run = new Run(saved.run.seed, { profile: saved.initialProfile });
     run.attachSave(storage, saved.run, saved.profile, saved.initialProfile);
     run.presentation = saved.presentation;
+    run.knownRev = saved.rev ?? null;
     return run;
   }
 
@@ -896,14 +919,19 @@ export class Run {
   /** Retries an interrupted storage write using the captured node-boundary state. */
   persistBoundary() {
     if (!this.storage || this.pendingSave === null) return;
-    if (this.supersededOnDisk()) {
-      // Someone else saved a newer build's profile or more progress meanwhile: keep theirs, play on in memory.
+    const verdict = this.diskVerdict();
+    if (verdict === 'unknown') return; // cannot see the disk: keep the snapshot and decide on a later retry
+    if (verdict === 'keepDisk') {
+      // Someone else saved a newer build, more progress, or a different same-progress state meanwhile: keep theirs.
       this.pendingSave = null;
       this.storage = undefined;
       this.detached = true;
       return;
     }
-    this.storage.set(RUN_SAVE_KEY, this.pendingSave);
+    const rev = nextRev();
+    const pending = this.pendingSave;
+    this.storage.set(RUN_SAVE_KEY, pending.slice(0, -1) + `,"rev":${JSON.stringify(rev)}}`);
+    this.knownRev = rev;
     this.pendingSave = null;
   }
 
@@ -912,12 +940,17 @@ export class Run {
     return this.detached;
   }
 
-  private supersededOnDisk() {
+  /** write: the disk is empty or unchanged since we last saw it, or we strictly hold more completed runs.
+   *  keepDisk: a newer build's profile, or the disk changed under us without us being strictly ahead.
+   *  unknown: the disk could not be read. */
+  private diskVerdict(): 'write' | 'keepDisk' | 'unknown' {
     let data: Record<string, unknown> | null;
-    try { data = readEnvelope(this.storage!); } catch { return false; }
-    if (!data) return false;
-    if (hasFutureProfile(data)) return true;
-    return isRecord(data.profile) && migrate(data.profile).totalRuns > this.profile.totalRuns;
+    try { data = readEnvelope(this.storage!); } catch { return 'unknown'; }
+    if (!data) return 'write'; // nothing to lose
+    if (hasFutureProfile(data)) return 'keepDisk';
+    if (this.knownRev !== undefined && revOf(data) === this.knownRev) return 'write';
+    const disk = isRecord(data.profile) ? migrate(data.profile).totalRuns : 0;
+    return this.profile.totalRuns > disk ? 'write' : 'keepDisk';
   }
 
   /** True while a node-boundary snapshot is captured but not yet written (storage full or unavailable). */
