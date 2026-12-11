@@ -137,7 +137,48 @@ try {
     assert.deepEqual(d.errors, []);
     await page.close();
   }
-  console.log('V4-B UI guards: loading retry (also across resize), battle-end gesture, start confirmation, read-only profile, flat GL buffers, storage-failure recovery (reward and first checkpoint) and corrupt stats verified.');
+  // 9. Same wall time, different render cadence ⇒ same battle frame and hash, hit-stops included.
+  {
+    const results = [];
+    const cadences = [Array(490).fill(10), Array(49).fill(100), [...Array(16).fill(250), 7, 33, ...Array(86).fill(10)]];
+    for (const deltas of cadences) {
+      assert.equal(deltas.reduce((a, b) => a + b), 4900);
+      const d = await makeDriver(browser, { seed: 7 });
+      const { page, wait, press, load, open, speed } = d;
+      await load(); await wait('title'); await press('start'); await wait('map');
+      await speed(0); await open('n1_firstFight'); await wait('battle');
+      results.push(await page.evaluate(list => window.__v4b.drive(list), deltas));
+      assert.deepEqual(d.errors, []);
+      await page.close();
+    }
+    assert.ok(results[0].frame > 400, `battle advanced ${results[0].frame} frames`);
+    assert.ok(results[0].frame < 490, 'hit-stops took place in the sample window');
+    assert.deepEqual(results[1], results[0], '10 ms vs 100 ms frames');
+    assert.deepEqual(results[2], results[0], 'long and uneven frames');
+  }
+  // 10. Storage quota errors on presentation stats or over an old save never wedge play.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, open, speed } = d;
+    await load(); await wait('title'); await press('start'); await wait('map');
+    await open('n1_firstFight'); await wait('battle');
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'v4b.presentation-stats') throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+    await speed(24); await wait('map'); await speed(1);
+    assert.equal((await read()).state.phase, 'map');
+    await load(); await wait('title');
+    await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await press('start'); await page.waitForTimeout(150); await press('start');
+    await page.waitForFunction(() => !['loading', 'title'].includes(window.__v4b.scene), null, { timeout: 5000 });
+    assert.equal((await read()).state.phase, 'map');
+    await page.close();
+  }
+  console.log('V4-B UI guards: loading retry (also across resize), battle-end gesture, start confirmation, read-only profile, flat GL buffers, storage-failure recovery (reward, first checkpoint, stats, old save), corrupt stats and render-cadence-independent battle time with hit-stops verified.');
 } finally {
   await browser.close();
 }

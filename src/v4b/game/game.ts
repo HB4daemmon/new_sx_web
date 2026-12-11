@@ -6,6 +6,7 @@ import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type NodeId } from '../core/ids.js';
 import { SLOT_INDICES, WHEEL_PHYSICS, wrapSlot, type SlotIndex } from '../core/slots.js';
+import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { SLOT_STEP } from '../ui/layout.js';
@@ -54,6 +55,7 @@ const SCENE_GRACE = .22;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 const within = (a: Point, b: Point, radius: number) => Math.hypot(a.x - b.x, a.y - b.y) <= radius;
 const combatScene = (scene: Scene) => scene === 'battle' || scene === 'offer' || scene === 'realm';
+const FRAME_MICROS = FRAME_MS * 1000;
 const emptyStats = () => ({ kills: 0, combo: 0, casts: 0, dantian: 0 });
 const validStats = (value: unknown): value is ReturnType<typeof emptyStats> =>
   !!value && typeof value === 'object' && (['kills', 'combo', 'casts', 'dantian'] as const).every(key => {
@@ -123,8 +125,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let slowRemaining = 0;
   let afterBattle: Exclude<Scene, 'loading'> = 'offer';
   let loadFailed: Exclude<Scene, 'loading'> | null = null;
-  /** Simulated seconds owed to the battle: wall time is never dropped, only spread over frames. */
+  /** Wall-clock microseconds owed to the battle simulation, spread over render frames (never dropped mid-battle). */
   let simBacklog = 0;
+  let simResidue = 0;
+  /** Hit-stop debt in microseconds. It starts after the exact sim frame whose events asked for it, so the result
+   *  depends only on elapsed wall time, never on how that time was split into render frames. */
+  let simStall = 0;
   let stagedSlots = [...SLOT_INDICES];
   const swaps: { left: SlotIndex; right: SlotIndex }[] = [];
 
@@ -142,12 +148,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (!run || run.profileReadOnly) return;
     const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
     if (statsCheckpoint === boundary || !platform.storage.get(RUN_SAVE_KEY)) return;
-    statsCheckpoint = boundary;
-    platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, stats }));
+    try {
+      platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, stats }));
+      statsCheckpoint = boundary;
+    } catch (error) {
+      console.warn('stats not saved; retried at the next boundary', error); // presentation data must never wedge play
+    }
   }
 
   function pause(next: boolean) {
     pointer = undefined;
+    if (next) simBacklog = simResidue = 0;
     clear(hover);
     paused = next;
     if (!ready) return;
@@ -753,6 +764,62 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (paused && visible) app.render();
   }
 
+  function tick(ticker: { deltaMS: number; elapsedMS: number }) {
+    const dt = Math.min(.035, ticker.deltaMS / 1000);
+    measuredDraws = frameDraws;
+    frameDraws = 0;
+    const count = battleView?.enemies.length ?? 0;
+    if (scene === 'battle' && count >= 6) busyDraws = Math.max(busyDraws, measuredDraws);
+    if (scene === 'battle' && count > 0) waveDraws = Math.max(waveDraws, measuredDraws);
+    if (!visible || paused) { simBacklog = simResidue = 0; return; }
+    let simulating = false;
+    if (scene === 'battle' && run) {
+      if (!run.battle) {
+        slowRemaining -= dt * Math.max(1, Math.sqrt(timeScale));
+        if (slowRemaining <= 0) void show(afterBattle);
+      } else if (timeScale) {
+        simulating = true;
+        // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS); the 35 ms cap on dt is for
+        // presentation only. The simulation catches up at most 0.25 s × speed per render frame and carries the rest.
+        const speed = Math.max(1, timeScale);
+        const owed = Math.max(0, ticker.elapsedMS) * 1000 * timeScale + simResidue;
+        const whole = Math.floor(owed);
+        simResidue = owed - whole;
+        simBacklog = Math.min(speed * 1_000_000, simBacklog + whole);
+        let budget = Math.min(simBacklog, Math.round(250_000 * speed));
+        simBacklog -= budget;
+        if (battleView) {
+          // A hit-stop raised by a player command between ticks starts after the frame that command landed on.
+          if (timeScale === 1) simStall = Math.max(simStall, Math.round(battleView.freeze * 1_000_000));
+          battleView.freeze = 0;
+        }
+        try {
+          while (run.battle) {
+            if (simStall > 0) {
+              const pay = Math.min(simStall, budget);
+              simStall -= pay;
+              budget -= pay;
+              if (simStall > 0) break;
+              continue;
+            }
+            if (budget < FRAME_MICROS) break;
+            budget -= FRAME_MICROS;
+            run.advanceFrames(1);
+            afterWork();
+            if (battleView) {
+              // Hit-stop only applies at normal speed; debug fast-forward skips it.
+              if (timeScale === 1) simStall = Math.max(simStall, Math.round(battleView.freeze * 1_000_000));
+              battleView.freeze = 0;
+            }
+          }
+        } catch (error) { console.error(error); }
+        simBacklog += budget;
+      }
+    }
+    if (!simulating) simBacklog = simResidue = simStall = 0;
+    animate(scene === 'battle' && !run?.battle ? dt * .58 : dt);
+  }
+
   const init = app.init({
     canvas: platform.canvas, preference: 'webgl', preferWebGLVersion: wechat ? 1 : 2, skipExtensionImports: true,
     failIfMajorPerformanceCaveat: false, width: stage.width, height: stage.height, resolution: Math.min(2, platform.devicePixelRatio),
@@ -762,37 +829,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const geometry = app.renderer.geometry;
     const draw = geometry.draw.bind(geometry);
     geometry.draw = (...args: Parameters<typeof draw>) => { frameDraws++; return draw(...args); };
-    app.ticker.add(ticker => {
-      const dt = Math.min(.035, ticker.deltaMS / 1000);
-      measuredDraws = frameDraws;
-      frameDraws = 0;
-      const count = battleView?.enemies.length ?? 0;
-      if (scene === 'battle' && count >= 6) busyDraws = Math.max(busyDraws, measuredDraws);
-      if (scene === 'battle' && count > 0) waveDraws = Math.max(waveDraws, measuredDraws);
-      if (!visible || paused) { simBacklog = 0; return; }
-      let simulating = false;
-      if (scene === 'battle' && run) {
-        if (!run.battle) {
-          slowRemaining -= dt * Math.max(1, Math.sqrt(timeScale));
-          if (slowRemaining <= 0) void show(afterBattle);
-        } else if (timeScale) {
-          const frozen = battleView && battleView.freeze > 0 && timeScale === 1;
-          if (!frozen) {
-            simulating = true;
-            // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS). The 35 ms cap above is
-            // for presentation only; the simulation catches up at most 0.25 s per frame and carries the rest.
-            const speed = Math.max(1, timeScale);
-            simBacklog = Math.min(speed, simBacklog + Math.max(0, ticker.elapsedMS) / 1000 * timeScale);
-            const slice = Math.min(simBacklog, .25 * speed);
-            simBacklog -= slice;
-            try { run.step(slice); } catch (error) { console.error(error); }
-            afterWork();
-          }
-        }
-      }
-      if (!simulating) simBacklog = 0;
-      animate(scene === 'battle' && !run?.battle ? dt * .58 : dt);
-    }, undefined, 10);
+    app.ticker.add(tick, undefined, 10);
     ready = true;
     resize(platform.viewport());
     platform.onViewportChange(resize);
@@ -834,6 +871,16 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     },
     hash: () => run?.hash() ?? null,
     // Test-only speed control; release builds ignore it unless launched with ?debug=1.
+    /** Debug only: stop the real ticker and feed synthetic frame deltas (ms) at normal speed; returns frame and hash. */
+    drive: (deltas: number[]) => {
+      if (!debugEnabled || !run) return null;
+      app.stop();
+      const saved = timeScale;
+      timeScale = 1;
+      for (const ms of deltas) tick({ deltaMS: ms, elapsedMS: ms });
+      timeScale = saved;
+      return { frame: run.state.frame, hash: run.hash() };
+    },
     setTimeScale: (value: number) => { if (debugEnabled && Number.isFinite(value)) timeScale = clamp(value, 0, 24); },
   });
   return { debug, init };

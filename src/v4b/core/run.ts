@@ -351,7 +351,10 @@ function readSave(storage: Storage): SaveEnvelope | 'futureProfile' | null {
   const initial = data.initialProfile;
   const initialProfile = isRecord(initial) ? migrate(initial) : undefined;
   if (!run || !initialProfile || run.isFirstRunCurated !== (initialProfile.totalRuns === 0)) {
-    if (Object.prototype.hasOwnProperty.call(data, 'run')) storage.set(RUN_SAVE_KEY, JSON.stringify({ profile }));
+    if (Object.prototype.hasOwnProperty.call(data, 'run')) {
+      // Best-effort cleanup: a full storage must not block a fresh in-memory run.
+      try { storage.set(RUN_SAVE_KEY, JSON.stringify({ profile })); } catch { /* the next checkpoint overwrites it */ }
+    }
     return { profile };
   }
   return { profile, initialProfile, run };

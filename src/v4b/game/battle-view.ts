@@ -58,7 +58,9 @@ export class BattleView {
   private comboClock = 0;
   private stage!: Stage;
   private original?: Battle;
+  /** Hit-stop request (s), consumed by the game loop as simulation stall debt right after the frame that raised it. */
   freeze = 0;
+  private lastKillFrame = -1000;
   enemies: Target[] = [];
   cloudTargets: CloudTarget[] = [];
 
@@ -122,7 +124,12 @@ export class BattleView {
         case 'kill': {
           const vis = this.foes.get(event.uid);
           if (vis) vis.tumble = .37;
-          this.impact(project(L, event.lane, event.z), this.combo === 0, C.ink);
+          // Hit-stop must follow the simulation, not render time: "first kill of a streak" is judged in sim frames
+          // (0.9 s = 90 frames, the same window as the combo stat). this.combo below is display only.
+          const frame = this.run.state.frame;
+          const fresh = frame - this.lastKillFrame > 90;
+          this.lastKillFrame = frame;
+          this.impact(project(L, event.lane, event.z), fresh, C.ink);
           if (this.combo === 0 || this.combo % 5 === 0) this.play('hit');
           this.combo++;
           this.comboClock = .9;
@@ -188,7 +195,6 @@ export class BattleView {
     this.stage = stage;
     this.clock += dt;
     this.cutAge += dt;
-    this.freeze = Math.max(0, this.freeze - dt);
     this.trauma = Math.max(0, this.trauma - dt * 2.7);
     this.stampCooldown = Math.max(0, this.stampCooldown - dt);
     this.flash = Math.max(0, this.flash - dt * 2.9);
