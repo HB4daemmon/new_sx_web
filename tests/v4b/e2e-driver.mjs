@@ -162,7 +162,7 @@ export async function fight(driver, tracking, onFrame) {
   assert.fail(`Battle did not finish: ${JSON.stringify((await read()).state)}`);
 }
 
-export async function journey(driver, { banner = true, escort = false, failFinalSave = false, capture = async () => {} } = {}) {
+export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {} } = {}) {
   const { page, wait, read, press, load, open, drag, tap, speed } = driver;
   const tracking = { red: false, dantian: false, skipped: false, dragged: false };
   await load();
@@ -194,8 +194,20 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await press('title');
         await wait('title');
         assert.ok(!(await read()).layout.buttons.some(b => b.id === 'continue'), 'no continue into the stale save');
-        // Storage recovers while the title is shown: a hide/show round trip retries the held settlement.
         await page.evaluate(() => { Storage.prototype.setItem = window.__realSetItem; });
+        if (retryBy === 'start') {
+          // Storage recovers and the player starts straight away: the held settlement seeds run two; the stale
+          // tribulation save must never come back as "continue".
+          await press('start');
+          await wait('lot');
+          assert.notEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.currentNodeId), 'n12_tribulation');
+          await load();
+          await wait('title');
+          await press('continue');
+          await wait('lot');
+          return state;
+        }
+        // Storage recovers while the title is shown: a hide/show round trip retries the held settlement.
         for (const hidden of [true, false]) await page.evaluate(value => {
           Object.defineProperty(document, 'hidden', { configurable: true, value });
           document.dispatchEvent(new Event('visibilitychange'));

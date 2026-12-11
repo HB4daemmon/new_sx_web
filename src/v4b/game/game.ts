@@ -250,6 +250,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (!target?.savePending) return true;
     try { target.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
     if (target.savePending) return false;
+    if (target.saveDetached) sessionDetached = true;
     if (target === heldRun && scene === 'title') {
       // Now on disk: resume it from storage like any saved run, and drop the "not saved" banner.
       heldRun = null;
@@ -261,10 +262,11 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
 
   function title() {
     if (run) sessionProfile = run.profile;
-    sessionDetached = !!run?.saveDetached;
+    const leaving = run;
     // If the latest boundary never reached storage, the disk holds an older one: keep the in-memory run (and its
     // profile) instead of resuming from the stale save.
     heldRun = retrySave() ? null : run;
+    sessionDetached = !!leaving?.saveDetached; // read after the retry, which may itself detect the conflict
     resumable = heldRun ?? safeResume();
     run = null;
     void show('title');
@@ -311,8 +313,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       add('start', resume && confirmStart ? `${COPY.ui.confirm}·${COPY.ui.start}` : COPY.ui.start,
         { x: cx - 109, y: stage.bottom - 84, w: 218, h: M.btnH },
         () => {
-          if (!resume) {
+          if (!resumable) {
             // The title may have failed to read the disk: look again before a fresh run could replace a run in progress.
+            // (Never when a run is held in memory: the disk then holds an older boundary of that very run.)
             const fresh = safeResume();
             if (fresh && fresh.state.phase !== 'settlement') { resumable = fresh; confirmStart = false; refresh(); return; }
           }
