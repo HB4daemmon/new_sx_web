@@ -220,6 +220,7 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await load();
         await wait('title');
       }
+      const settledSave = await page.evaluate(() => localStorage.getItem('v4b.expedition'));
       await press('start');
       await wait('lot');
       await capture('lot');
@@ -232,6 +233,20 @@ export async function journey(driver, { banner = true, escort = false, failFinal
       await page.waitForTimeout(450);
       await press('carry');
       await wait('map');
+      if (!failFinalSave) {
+        // Two tabs: this one sits at the title over the settled save while another starts run two. One Start tap
+        // must surface that run (continue + confirm), never overwrite it.
+        const runTwo = await page.evaluate(() => localStorage.getItem('v4b.expedition'));
+        await page.evaluate(v => localStorage.setItem('v4b.expedition', v), settledSave);
+        await load();
+        await wait('title');
+        await page.evaluate(v => localStorage.setItem('v4b.expedition', v), runTwo);
+        await press('start');
+        await page.waitForTimeout(150);
+        assert.equal((await read()).scene, 'title', 'Start re-reads the disk and finds the other tab\'s run');
+        assert.ok((await read()).layout.buttons.some(b => b.id === 'continue'));
+        assert.equal(await page.evaluate(() => localStorage.getItem('v4b.expedition')), runTwo);
+      }
       return state;
     }
     if (scene === 'map') {

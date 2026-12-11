@@ -313,9 +313,10 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       add('start', resume && confirmStart ? `${COPY.ui.confirm}·${COPY.ui.start}` : COPY.ui.start,
         { x: cx - 109, y: stage.bottom - 84, w: 218, h: M.btnH },
         () => {
-          if (!resumable) {
-            // The title may have failed to read the disk: look again before a fresh run could replace a run in progress.
-            // (Never when a run is held in memory: the disk then holds an older boundary of that very run.)
+          if (!resume && !heldRun) {
+            // The title may have failed to read the disk, or another session may have started a run since: look again
+            // before a fresh run could replace a run in progress. Never when a run is held in memory: the disk then
+            // holds an older boundary of that very run.
             const fresh = safeResume();
             if (fresh && fresh.state.phase !== 'settlement') { resumable = fresh; confirmStart = false; refresh(); return; }
           }
