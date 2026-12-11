@@ -39,7 +39,7 @@ export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>)
       // An explicit ImageSource also accepts native wx.Image without DOM instanceof checks.
       const source = new ImageSource({
         resource: image as HTMLImageElement, alphaMode: 'premultiply-alpha-on-upload',
-        width: image.width, height: image.height,
+        width: image.width, height: image.height, autoGenerateMipmaps: true, scaleMode: 'linear',
       });
       const sheet = new Spritesheet({ texture: new Texture({ source }), data });
       sheets.push(sheet);

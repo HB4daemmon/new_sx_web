@@ -8,7 +8,9 @@ import sharp from 'sharp';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = path.join(root, 'assets/v4b');
 const maxSize = 2048;
-const padding = 2;
+// With mipmaps, the smaller icons can be sampled four levels down.
+const padding = 8;
+const powerOfTwo = size => 2 ** Math.ceil(Math.log2(size));
 
 export async function buildAtlas(destination, format = 'webp') {
   const names = (await readdir(source)).filter(name => name.endsWith('.webp')).sort();
@@ -69,32 +71,41 @@ export async function buildAtlas(destination, format = 'webp') {
         .png().toBuffer();
       return { input, left: sprite.x, top: sprite.y };
     }));
+    // WebGL 1 (WeChat) only generates mipmaps for power-of-two textures.
+    const w = powerOfTwo(page.width), h = powerOfTwo(page.height);
     const atlas = sharp({ create: {
-      width: page.width, height: page.height, channels: 4, background: '#00000000',
+      width: w, height: h, channels: 4, background: '#00000000',
     } }).composite(images);
     // CI's offline asset allowlist includes PNG. Indexed color keeps the
     // WeChat pages within the main package budget and retains transparency.
     const output = format === 'png'
       ? atlas.png({ palette: true, colours: 256, dither: 0, compressionLevel: 9 })
-      : atlas.webp({ quality: 88, alphaQuality: 100 });
+      : atlas.webp({ quality: 92, alphaQuality: 100 });
     await output.toFile(path.join(destination, image));
     const sheet = `page-${index}.json`;
     await writeFile(path.join(destination, sheet), JSON.stringify({
-      frames, meta: { image, scale: '1', size: { w: page.width, h: page.height } },
+      frames, meta: { image, scale: '1', size: { w, h } },
     }));
     sheets.push(sheet);
   }
   await writeFile(path.join(destination, 'index.json'), JSON.stringify({ pages: sheets }));
 }
 
-// Six synthesized mono cues in fixed half-second regions of the packaged WAV.
+// Synthesized mono cues in fixed half-second regions of the packaged WAV.
 const tones = [
   { seconds: .095, pitch: 740, sweep: -2200, bright: 0 },
   { seconds: .038, pitch: 1120, sweep: -8100, bright: .15 },
   { seconds: .135, pitch: 220, sweep: -680, bright: .20 },
   { seconds: .245, pitch: 130, sweep: -185, bright: .27 },
-  { seconds: .39, pitch: 302, sweep: 420, bright: .31 },
+  { seconds: .46, pitch: 105, sweep: -86, bright: .47, noise: .54 },
   { seconds: .33, pitch: 405, sweep: 370, bright: .42 },
+  { seconds: .12, pitch: 1100, sweep: -3400, bright: .29, noise: .56 },
+  { seconds: .30, pitch: 153, sweep: -107, bright: .16, noise: .75 },
+  { seconds: .42, pitch: 93, sweep: -66, bright: .41, noise: .79 },
+  { seconds: .42, pitch: 392, sweep: -1, bright: .48 },
+  { seconds: .48, pitch: 125, sweep: -86, bright: .51, noise: .59 },
+  { seconds: .15, pitch: 498, sweep: -830, bright: .42, noise: .31 },
+  { seconds: .10, pitch: 762, sweep: 690, bright: .16 },
 ];
 
 export async function writeTapSound(outputDir) {
@@ -114,13 +125,16 @@ export async function writeTapSound(outputDir) {
   bytes.writeUInt16LE(16, 34);
   bytes.write('data', 36);
   bytes.writeUInt32LE(samples * 2, 40);
+  let noise = 351071;
   for (const [index, tone] of tones.entries()) {
     const length = Math.ceil(rate * tone.seconds);
     for (let i = 0; i < length; i++) {
       const t = i / rate;
       const position = t * tone.pitch + t * t * tone.sweep;
       const envelope = Math.min(1, t / .004) * (1 - i / length) ** 2.4;
-      const signal = Math.sin(position * Math.PI * 2) + tone.bright * Math.sin(position * Math.PI * 4.8);
+      noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0;
+      const grit = (noise / 2 ** 31 - 1) * (tone.noise ?? 0) * (1 - i / length);
+      const signal = Math.sin(position * Math.PI * 2) + tone.bright * Math.sin(position * Math.PI * 4.8) + grit;
       bytes.writeInt16LE(Math.round(signal * envelope * 7800), 44 + (index * stride + i) * 2);
     }
   }
