@@ -1,6 +1,6 @@
 # 《随时修仙》V4 方案 B 开发计划：纯 Linux 闭环直出微信小游戏
 
-> 状态：**开发中（2026-12-10 立项）**。用户拍板走方案 B：不用 Cocos，**纯 TS 脱引擎核心 + 轻量 2D WebGL（PixiJS v8）+ Node 自动合图 + `PlatformAdapter` + `dist-wxgame/` + `miniprogram-ci`**，从写代码到上传微信体验版全部在 Linux 上完成。
+> 状态：**M1 开发与测试完成，Astra 签字于 e3c3696（2026-12-11）；待真机验证与体验版上传**。用户拍板走方案 B：不用 Cocos，**纯 TS 脱引擎核心 + 轻量 2D WebGL（PixiJS v8）+ Node 自动合图 + `PlatformAdapter` + `dist-wxgame/` + `miniprogram-ci`**，从写代码到上传微信体验版全部在 Linux 上完成。
 > 基线：B 版「墨焰聚灵」（`src/v4b/`，见 [04_DEMO_B.md](04_DEMO_B.md)）。规则以 [05](05_CORE_SYSTEM_ARCHITECTURE.md) / [06](06_IN_OUT_SYSTEMS_SPEC.md) / [07](07_CORE_CONTENT_DESIGN_V1.md) 为准；里程碑对应 [08](08_WECHAT_MINIGAME_PLAN.md) 的 M0/M1 和 M3 的发版链路，但把 Cocos 壳换成 WebGL + 小游戏适配层。
 
 ## 分工
@@ -108,6 +108,7 @@ src/v4b/
 | 14b1a0d 确认 | astra 确认审查因 Codex 额度用尽中断，按用户安排由 Claude 代做：五项修复逐条核对；补单测证明正常单会话（整趟通关、标题续读、第二趟开局、中途重载续存、坏档清理后开局、无修订号旧档续存）修订号从不误判冲突 |
 | Astra 确认（HEAD c77428d） | 五项修复中四项确认、提示项部分修复；修 1 项 P1 回归：标题持有未存结算时点开局不再重读磁盘、不会续回旧战斗；修 1 项 P2：返回标题时补写判定冲突后标题照常提示。整趟用例新增「存储恢复后直接从标题开局」路线 |
 | Astra 终确认（HEAD e9fca27） | 两项确认修复；按其建议修 1 项回归：开局重读条件改为「标题无可续本趟且无内存持有本趟」，标题持有已落盘结算时仍会发现别处刚开始的本趟并要求确认。整趟用例补双标签页场景，已验证在 e9fca27 上失败 |
+| **Astra 签字（HEAD e3c3696）** | 跨标签页覆盖已修复；标题首次读档失败、内存持有待写结算、补写冲突提示三条路径复核通过；未发现新增回归。结论：可作为本版本交付 |
 
 运行：`npm run dev:v4b`（4176）· `npm run test:v4b` · `npm run test:v4b:e2e` · `npm run test:v4b:screens` · `npm run build:wxgame` · `npm run wx:check` · `npm run test:wxgame`。上传体验版：`node scripts/wx-upload.mjs --preview`，凭据见 `tools/wx-ci/README.md`（appid 与私钥只放环境变量或被忽略的 `var/wx-ci/`）。
 
