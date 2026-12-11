@@ -55,6 +55,11 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 const within = (a: Point, b: Point, radius: number) => Math.hypot(a.x - b.x, a.y - b.y) <= radius;
 const combatScene = (scene: Scene) => scene === 'battle' || scene === 'offer' || scene === 'realm';
 const emptyStats = () => ({ kills: 0, combo: 0, casts: 0, dantian: 0 });
+const validStats = (value: unknown): value is ReturnType<typeof emptyStats> =>
+  !!value && typeof value === 'object' && (['kills', 'combo', 'casts', 'dantian'] as const).every(key => {
+    const n = (value as Record<string, unknown>)[key];
+    return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
+  });
 
 export function startGame(platform: PlatformAdapter, wechat = false) {
   const app = new Application<WebGLRenderer>();
@@ -117,6 +122,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let waveDraws = 0;
   let slowRemaining = 0;
   let afterBattle: Exclude<Scene, 'loading'> = 'offer';
+  let loadFailed: Exclude<Scene, 'loading'> | null = null;
+  /** Simulated seconds owed to the battle: wall time is never dropped, only spread over frames. */
+  let simBacklog = 0;
   let stagedSlots = [...SLOT_INDICES];
   const swaps: { left: SlotIndex; right: SlotIndex }[] = [];
 
@@ -206,7 +214,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (saved) {
       try {
         const value = JSON.parse(saved);
-        if (value.runId === run.state.runId) stats = value.stats;
+        if (value?.runId === run.state.runId && validStats(value.stats)) stats = value.stats;
       } catch { /* Statistics are optional presentation data. */ }
     }
     void show(run.state.phase);
@@ -236,6 +244,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       label(content, COPY.ui.subtitle, cx, y + h * .4, { size: 34, kai: true, color: C.gold });
       panel(content, { x: x + 8, y: y + h * .54, w: w - 16, h: 58 });
       label(content, tip, cx, y + h * .54 + 12, { size: 13, color: C.mistText, wrap: w - 44 });
+      const failed = loadFailed;
+      if (failed) add('retry', COPY.ui.restart, { x: x + 20, y: stage.bottom - 55, w: w - 40, h: M.btnH }, () => void show(failed));
       return;
     }
     if (!atlas) return;
@@ -400,6 +410,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
 
   async function show(next: Exclude<Scene, 'loading'>) {
     intended = next;
+    loadFailed = null;
     confirmStart = false;
     notice = null;
     const version = ++generation;
@@ -423,6 +434,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     wheel = undefined;
     wheelView = undefined;
     age = 0;
+    lastDantian = -1; // the 0.3 s tap guard is per battle; age restarts at 0 here
     const covered = !!atlas && artFor[next].every(id => atlas!.textures.has(id));
     if (!covered && scope !== artFor[next] && !(scope === BATTLE_ART && combatScene(next))) {
       clear(content);
@@ -440,9 +452,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       } catch (error) {
         console.error(error);
         if (version === generation) {
-          buttons = [];
-          add('retry', COPY.ui.restart, { x: stage.safe.x + 20, y: stage.bottom - 55, w: stage.safe.w - 40, h: M.btnH },
-            () => void show(next));
+          loadFailed = next;
+          refresh();
           if (visible && paused) app.render();
         }
         return;
@@ -758,19 +769,28 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       const count = battleView?.enemies.length ?? 0;
       if (scene === 'battle' && count >= 6) busyDraws = Math.max(busyDraws, measuredDraws);
       if (scene === 'battle' && count > 0) waveDraws = Math.max(waveDraws, measuredDraws);
-      if (!visible || paused) return;
+      if (!visible || paused) { simBacklog = 0; return; }
+      let simulating = false;
       if (scene === 'battle' && run) {
         if (!run.battle) {
           slowRemaining -= dt * Math.max(1, Math.sqrt(timeScale));
           if (slowRemaining <= 0) void show(afterBattle);
-        } else if (dt && timeScale) {
+        } else if (timeScale) {
           const frozen = battleView && battleView.freeze > 0 && timeScale === 1;
           if (!frozen) {
-            try { run.step(dt * timeScale); } catch (error) { console.error(error); }
+            simulating = true;
+            // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS). The 35 ms cap above is
+            // for presentation only; the simulation catches up at most 0.25 s per frame and carries the rest.
+            const speed = Math.max(1, timeScale);
+            simBacklog = Math.min(speed, simBacklog + Math.max(0, ticker.elapsedMS) / 1000 * timeScale);
+            const slice = Math.min(simBacklog, .25 * speed);
+            simBacklog -= slice;
+            try { run.step(slice); } catch (error) { console.error(error); }
             afterWork();
           }
         }
       }
+      if (!simulating) simBacklog = 0;
       animate(scene === 'battle' && !run?.battle ? dt * .58 : dt);
     }, undefined, 10);
     ready = true;

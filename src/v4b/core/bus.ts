@@ -739,16 +739,25 @@ export class Wheel {
       this.effect('quakeDrum', index, tier, cause, this.stacks('quakeDrum') * 1000);
     }
 
+    let projected = false;
     if ((manual || castKind === 'auto_base') && (ART[art].power > 0 || (manual && slot.honed))) {
       const echoSource = slot.bonusEchoQueue.shift();
-      if (echoSource) this.emit({
-        type: 'onCast', castKind: 'projection', slotIdx: index, art, tier, spentMilli: 0, echoSource,
-      }, { ...cause, chainDepth: cause.chainDepth + 1 });
+      if (echoSource) {
+        projected = true;
+        this.emit({
+          type: 'onCast', castKind: 'projection', slotIdx: index, art, tier, spentMilli: 0, echoSource,
+        }, { ...cause, chainDepth: cause.chainDepth + 1 });
+      }
     }
 
     this.triActive &&= this.hasThreeColors();
     this.ledger.casts.push({
       slotIdx: index, castKind, spentMilli: paid, charges: this.slots.map(item => item.chargeMilli),
+      emberPoolMilli: this.emberPoolMilli,
+    });
+    // Projections cost nothing but are still one of the four audited cast sources.
+    if (projected) this.ledger.casts.push({
+      slotIdx: index, castKind: 'projection', spentMilli: 0, charges: this.slots.map(item => item.chargeMilli),
       emberPoolMilli: this.emberPoolMilli,
     });
     for (const other of volley) {

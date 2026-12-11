@@ -173,8 +173,20 @@ function validSlot(value: unknown, index: number): value is WheelSlot {
     ids(value.bonusEchoQueue, ['incense', 'sword_echo']) && value.bonusEchoQueue.length <= 3;
 }
 
+const ENGINES: readonly unknown[] = [...new Set<unknown>([
+  ...Object.values(ART).map(art => art.engine),
+  ...Object.values(RELIC).flatMap(relic => relic.bridge ? [relic.engine, relic.bridge] : [relic.engine]),
+])];
+
+function validResonance(tag: unknown): tag is Record<string, unknown> {
+  if (!isRecord(tag)) return false;
+  if (tag.id === 'withArt') return oneOf(tag.art, ART_IDS);
+  if (tag.id === 'withBody') return oneOf(tag.body, BODY_IDS);
+  return tag.id === 'bridge' && ENGINES.includes(tag.from) && ENGINES.includes(tag.to);
+}
+
 function validOffer(value: unknown) {
-  if (!isRecord(value) || !Array.isArray(value.resonance)) return false;
+  if (!isRecord(value) || !arrayOf(value.resonance, validResonance)) return false;
   if (value.kind === 'art') return oneOf(value.id, ART_IDS);
   if (value.kind === 'mod') return oneOf(value.id, MOD_IDS);
   return value.kind === 'relic' && oneOf(value.id, RELIC_IDS);
@@ -393,7 +405,8 @@ export class Run {
       },
       offers: [], battleReports: [], frame: 0, commandLog: [], settlement: null,
     };
-    this.checkpoint();
+    // The opening checkpoint is best-effort: a failed write keeps pendingSave for persistBoundary() to retry.
+    try { this.checkpoint(); } catch { /* storage full or unavailable: play on in memory */ }
   }
 
   static resume(storage: Storage) {
@@ -569,9 +582,9 @@ export class Run {
     });
     if (fawn) {
       const relic = this.state.isFirstRunCurated ? 'chainClasp' :
-        pick(this.profile.unlockedRelics, this.state.rngStreams, 'lootStream');
-      if (relic) this.addRelic(relic);
-      else this.changeStones(35);
+        pick(this.profile.unlockedRelics.filter(id => (this.state.relics[id] ?? 0) < (RELIC[id].max ?? Infinity)),
+          this.state.rngStreams, 'lootStream');
+      if (!relic || !this.addRelic(relic)) this.changeStones(35);
     } else {
       this.state.worldState.righteousGuestSwordNextFight = true;
     }

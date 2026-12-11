@@ -859,3 +859,56 @@ test('slowRed counts carried seals and diagnoses omit values that round to zero'
     voidedMilli: 1, timeFullDantianMs: 20, missedLockMs: 10 };
   assert.deepEqual(diagnose([tiny], ['greatsword', 'fire'], []), []);
 });
+
+test('the opening checkpoint tolerates a failing storage write and retries it later', () => {
+  const storage = memory();
+  let full = true;
+  const flaky = { get: key => storage.get(key), remove: key => storage.remove(key),
+    set(key, value) { if (full) throw new Error('QuotaExceededError'); storage.set(key, value); } };
+  const run = new Run(31, { storage: flaky });
+  assert.equal(storage.get(RUN_SAVE_KEY), null);
+  assert.equal(run.state.phase, 'map');
+  full = false;
+  run.persistBoundary();
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.runId, run.state.runId);
+});
+
+test('the fawn shortcut never accepts the choice without paying: a capped relic falls back to 35 stones', () => {
+  const profile = { ...createProfile(), totalRuns: 1, unlockedRelics: ['stoneLion'] };
+  for (const seed of [46, 47, 48]) {
+    const run = new Run(seed, { profile });
+    run.profile.unlockedRelics = ['stoneLion']; // migrate() re-adds first unlocks; keep the capped relic the only candidate
+    run.state.relics = { stoneLion: RELIC.stoneLion.max };
+    run.state.phase = 'map';
+    run.state.actGraph.push({ id: 'n6a_fawn', act: 2, step: 6, kind: 'faction', variation: 0, next: [] });
+    run.state.visibleNodeIds = ['n6a_fawn'];
+    const stones = run.state.spiritStones;
+    assert.ok(choose(run, 'n6a_fawn'));
+    assert.equal(run.state.relics.stoneLion, RELIC.stoneLion.max);
+    assert.equal(run.state.spiritStones, stones + 35);
+  }
+});
+
+test('offer resonance tags are validated on resume: a tag missing its referenced id drops the run, not the profile', () => {
+  const { run } = playFirstRun(9);
+  const log = run.replayRecord();
+  const teahouse = log.commands.find(entry => entry.command.targetNodeId === 'n3_teahouse');
+  log.commands = log.commands.slice(0, teahouse.seq);
+  log.finalFrame = teahouse.frame;
+  let offer = Run.replay(log);
+  if (offer.state.phase !== 'offer') {
+    log.finalFrame = log.commands.pop().frame;
+    offer = Run.replay(log);
+  }
+  assert.equal(offer.state.phase, 'offer');
+  const storage = memory();
+  offer.storage = storage;
+  offer.checkpoint();
+  assert.equal(Run.resume(storage)?.state.phase, 'offer', 'the untouched offer save resumes');
+  const envelope = JSON.parse(storage.get(RUN_SAVE_KEY));
+  const tagged = envelope.run.offers.find(item => item.resonance.length) ?? envelope.run.offers[0];
+  tagged.resonance = [{ id: 'withArt' }];
+  storage.set(RUN_SAVE_KEY, JSON.stringify(envelope));
+  assert.equal(Run.resume(storage), null);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY))?.profile?.totalRuns ?? 0, envelope.profile.totalRuns);
+});

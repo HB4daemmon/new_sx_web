@@ -120,7 +120,10 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
   assert.equal(wheel.pipeMilli, 6000);
   let decks = 0;
   for (let i = 1; i <= 6; i++) {
-    close(battle.pulse(), [3500, 3500, 0, 0, 3000]);
+    const tick = battle.pulse();
+    close(tick, [3500, 3500, 0, 0, 3000]);
+    assert.deepEqual(tick.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]),
+      i % 2 ? [] : [[1, 'auto_base', 0], [1, 'projection', 0]], 'the tick ledger audits projections as their own source');
     assert.deepEqual(charges(wheel), [18_000 - i * 1250, 36_000, i * 1750, 0, 0]);
     assert.deepEqual(wheel.slots[1].bonusEchoQueue, Array(3 - Math.floor(i / 2)).fill('incense'));
     assert.equal(wheel.mainProjectiles, 22 + 3 * Math.floor(i / 2));

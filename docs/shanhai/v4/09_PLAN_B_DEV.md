@@ -95,8 +95,9 @@ src/v4b/
 | P1 确定性内核 | 完成，经两轮 review 修复；70 项单测 |
 | P2 平台适配 + 构建链 | 完成，经一轮 review 修复；微信主包 2.11 MiB |
 | P3 WebGL 渲染与全流程 UI | 完成；网页 `index.html` 为新版，旧 Canvas2D Demo 移至 `legacy.html` |
-| P4 验收 | 73 项单测；微信模拟层、网页入口、整趟 12 节点触摸流程、存档恢复、UI 防误触与长会话 GL 缓冲、三档视口 17 画面截图全部通过 |
+| P4 验收 | 76 项单测；微信模拟层、网页入口、整趟 12 节点触摸流程、存档恢复、UI 防误触与长会话 GL 缓冲、三档视口 17 画面截图全部通过 |
 | 终审 | Codex 额度用尽、astra 下线后，按用户安排由 Claude 负责：两轮独立子代理 review。修复不操作也能通关、法宝袋满丢件（改为拒绝并就地提示）、Pixi 大图形 GL 缓冲泄漏（UI 图形统一强制合批）、存储写入异常卡死、微信产物降到 es2019、调试调速仅 `?debug=1` 可用、启动 seed 只用于首局、只读档案下本会话进度可延续、跨场景连点穿透等 |
+| Astra 终审（2026-12-11，HEAD 66a06b5） | 6 项 P1、2 项 P2 全部修复并补回归：丹田防连点跨战残留、渲染帧切分丢失模拟时间（改为按实际经过时间累积，单帧最多追 0.25 s）、首次存档写入失败无法开局、读档未校验奖励共鸣标签、统计档损坏致战斗停摆、幼鹿路线奇珍满层不给奖励（改发 35 灵石）、逐拍账本漏记 projection、加载失败后视口变化丢失重试键 |
 
 运行：`npm run dev:v4b`（4176）· `npm run test:v4b` · `npm run test:v4b:e2e` · `npm run test:v4b:screens` · `npm run build:wxgame` · `npm run wx:check` · `npm run test:wxgame`。上传体验版：`node scripts/wx-upload.mjs --preview`，凭据见 `tools/wx-ci/README.md`（appid 与私钥只放环境变量或被忽略的 `var/wx-ci/`）。
 

@@ -14,6 +14,11 @@ try {
     await page.route('**/atlas/page-*', route => fail ? route.abort() : route.continue());
     await load();
     await page.waitForFunction(() => window.__v4b?.layout.buttons.some(b => b.id === 'retry'), null, { timeout: 15000 });
+    // A viewport change while the retry is shown must rebuild it, not strand the player on the loading screen.
+    const before = (await read()).layout.height;
+    await page.setViewportSize({ width: 412, height: 700 });
+    await page.waitForFunction(h => window.__v4b.layout.height !== h, before, { timeout: 5000 });
+    assert.ok((await read()).layout.buttons.some(b => b.id === 'retry'), 'retry survives a viewport change');
     fail = false;
     const r = (await read()).layout.buttons.find(b => b.id === 'retry');
     await tap({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
@@ -106,7 +111,33 @@ try {
     assert.equal((await read()).state.phase, 'map');
     await page.close();
   }
-  console.log('V4-B UI guards: loading retry, battle-end gesture, start confirmation, read-only profile, flat GL buffers and storage-failure recovery verified.');
+  // 7. The very first checkpoint failing (quota on a fresh install) must still let the run begin.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load } = d;
+    await load(); await wait('title');
+    await page.evaluate(() => { localStorage.clear(); Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+    await press('start');
+    await page.waitForFunction(() => !['loading', 'title'].includes(window.__v4b.scene), null, { timeout: 5000 });
+    assert.equal((await read()).state.phase, 'map');
+    assert.deepEqual(d.errors, []);
+    await page.close();
+  }
+  // 8. Corrupt presentation stats never stall a valid saved battle.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, open, speed } = d;
+    await load(); await wait('title'); await press('start'); await wait('map');
+    await open('n1_firstFight'); await wait('battle');
+    const runId = await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.runId);
+    await page.evaluate(id => localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, stats: null })), runId);
+    await load(); await wait('title'); await press('continue'); await wait('battle');
+    await speed(24); await wait('map'); await speed(1);
+    assert.ok((await read()).state.stats.kills > 0, 'kills counted from a fresh stats record');
+    assert.deepEqual(d.errors, []);
+    await page.close();
+  }
+  console.log('V4-B UI guards: loading retry (also across resize), battle-end gesture, start confirmation, read-only profile, flat GL buffers, storage-failure recovery (reward and first checkpoint) and corrupt stats verified.');
 } finally {
   await browser.close();
 }
