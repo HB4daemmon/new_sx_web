@@ -72,6 +72,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const mapPanel = new Container();
   let stage = makeStage(platform.viewport());
   let run: Run | null = null;
+  const readOnlyStorage = () => { try { return Run.isProfileReadOnly(platform.storage); } catch { return false; } };
   const safeResume = () => { try { return Run.resume(platform.storage); } catch (error) { console.error(error); return null; } };
   let resumable = safeResume();
   let atlas: SceneAtlas | undefined;
@@ -92,7 +93,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let pointer: Pointer | undefined;
   let paused = false;
   let visible = true;
-  let muted = platform.storage.get(SETTINGS) === '0';
+  let muted = (() => { try { return platform.storage.get(SETTINGS) === '0'; } catch { return false; } })();
   let ready = false;
   let age = 0;
   let lift = 0;
@@ -152,9 +153,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
     if (statsCheckpoint === boundary || (!force && statsAttempted === boundary)) return;
     statsAttempted = boundary;
-    if (!platform.storage.get(RUN_SAVE_KEY)) return;
+    // Publish stats only for a boundary the main save actually holds, tagged with it, so a resume from an older
+    // checkpoint never inherits kills from a later one.
+    if (run.savePending) return;
     try {
-      platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, stats }));
+      if (!platform.storage.get(RUN_SAVE_KEY)) return;
+      platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, boundary, stats }));
       statsCheckpoint = boundary;
     } catch (error) {
       console.warn('stats not saved; retried at the next boundary', error); // presentation data must never wedge play
@@ -185,6 +189,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   });
   platform.onShow(() => {
     visible = true;
+    retrySave();
     pause(true);
   });
 
@@ -212,7 +217,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     seedConsumed = true;
     const seed = query && /^\d{1,10}$/.test(query) ? Number(query) : Math.floor(Math.random() * 2 ** 32);
     const profile = run?.profile ?? resumable?.profile;
-    run = new Run(seed, { profile, storage: platform.storage });
+    try { run = new Run(seed, { profile, storage: platform.storage }); }
+    catch (error) {
+      // Unreadable storage: play from memory and leave whatever is on disk untouched.
+      console.error(error);
+      run = new Run(seed, { profile });
+    }
     stats = emptyStats();
     statsCheckpoint = statsAttempted = '';
     lastVoidedMilli = 0;
@@ -225,19 +235,31 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
 
   function proceed() {
     if (!resumable) return;
+    const inMemory = resumable.savePending; // kept from this session: its stats are still live in memory
     run = resumable;
-    const saved = platform.storage.get(STATS);
-    if (saved) {
-      try {
-        const value = JSON.parse(saved);
-        if (value?.runId === run.state.runId && validStats(value.stats)) stats = value.stats;
-      } catch { /* Statistics are optional presentation data. */ }
-    }
+    if (inMemory) { void show(run.state.phase); return; }
+    stats = emptyStats();
+    try {
+      const saved = platform.storage.get(STATS);
+      const value = saved ? JSON.parse(saved) : null;
+      const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
+      if (value?.runId === run.state.runId && value.boundary === boundary && validStats(value.stats)) stats = value.stats;
+    } catch { /* Statistics are optional presentation data. */ }
     void show(run.state.phase);
   }
 
+  /** Retries a failed boundary write. Returns true when nothing is left unsaved. */
+  function retrySave() {
+    if (!run?.savePending) return true;
+    try { run.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
+    recordStats(true);
+    return !run.savePending;
+  }
+
   function title() {
-    resumable = safeResume();
+    // If the latest boundary never reached storage, the disk holds an older one: keep the in-memory run (and its
+    // profile) instead of resuming from the stale save.
+    resumable = retrySave() ? safeResume() : run;
     run = null;
     void show('title');
   }
@@ -272,9 +294,11 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       label(content, COPY.ui.gameTitle, cx, y + h * .095, { size: 46, kai: true, color: C.gold, outline: true });
       label(content, COPY.ui.subtitle, cx, y + h * .19, { size: 23, kai: true, color: C.paperHi, outline: true });
       const resume = !!resumable && resumable.state.phase !== 'settlement';
-      if (Run.isProfileReadOnly(platform.storage)) {
+      const banner = resumable?.savePending ? COPY.ui.savePending
+        : readOnlyStorage() ? COPY.ui.readOnlyProfile : null;
+      if (banner) {
         panel(content, { x: x + 10, y: stage.bottom - 196, w: w - 20, h: 40 });
-        label(content, COPY.ui.readOnlyProfile, cx, stage.bottom - 186, { size: 13, color: C.warn, wrap: w - 40 });
+        label(content, banner, cx, stage.bottom - 186, { size: 13, color: C.warn, wrap: w - 40 });
       }
       if (resume) add('continue', COPY.ui.continueRun, { x: cx - 109, y: stage.bottom - 140, w: 218, h: M.btnH }, proceed);
       // Starting over would discard the run in progress: ask for a second tap.
@@ -291,7 +315,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       content.addChild(icon);
       buttons.push({ id: 'mute', ...audio, action: () => {
         muted = !muted;
-        platform.storage.set(SETTINGS, muted ? '0' : '1');
+        try { platform.storage.set(SETTINGS, muted ? '0' : '1'); } catch { /* a cosmetic setting */ }
         refresh();
       } });
       return;
@@ -311,6 +335,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
     if (scene === 'settlement') {
       sheet = settlementScreen(content, art, stage, run, stats, add, begin, title);
+      if (run.savePending) label(content, COPY.ui.savePending, cx, y + 4, { size: 12, color: C.warn, wrap: w - 40 });
       return;
     }
     if (scene === 'map') {
@@ -516,8 +541,13 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   function dispatch(command: RunCommand) {
     // Spend time owed from before this input first, so a hit-stop the command raises is paid from later time only.
     if (scene === 'battle' && run?.battle && timeScale && visible && !paused) {
-      try { simBacklog = simulate(simBacklog); } catch (error) { console.error(error); }
+      // Bounded like a render frame; anything older stays queued for the following ticks.
+      const budget = Math.min(simBacklog, Math.round(250_000 * Math.max(1, timeScale)));
+      simBacklog -= budget;
+      try { simBacklog += simulate(budget); } catch (error) { console.error(error); }
     }
+    // Once the battle has ended (slow-motion outro), gestures from the battle scene must not reach the map.
+    if (scene === 'battle' && !run?.battle) return false;
     if (!safeApply(command)) return false;
     afterWork();
     if (command.op === 'choose_node' && scene === 'map' && run?.state.phase === 'map') void show('map');

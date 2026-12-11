@@ -162,7 +162,7 @@ export async function fight(driver, tracking, onFrame) {
   assert.fail(`Battle did not finish: ${JSON.stringify((await read()).state)}`);
 }
 
-export async function journey(driver, { banner = true, escort = false, capture = async () => {} } = {}) {
+export async function journey(driver, { banner = true, escort = false, failFinalSave = false, capture = async () => {} } = {}) {
   const { page, wait, read, press, load, open, drag, tap, speed } = driver;
   const tracking = { red: false, dantian: false, skipped: false, dragged: false };
   await load();
@@ -187,8 +187,18 @@ export async function journey(driver, { banner = true, escort = false, capture =
       assert.equal(state.unlocks.length, 18);
       assert.ok(tracking.red && tracking.dantian && tracking.skipped && tracking.dragged, JSON.stringify(tracking));
       assert.ok(state.busyDrawCalls > 0, 'Measured an actual frame with six or more enemies');
-      await load();
-      await wait('title');
+      if (failFinalSave) {
+        // The settlement never reached storage: the title must not offer the stale tribulation save, and the
+        // next run must start from the in-memory profile (run two draws a lot).
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.currentNodeId), 'n12_tribulation');
+        await press('title');
+        await wait('title');
+        assert.ok(!(await read()).layout.buttons.some(b => b.id === 'continue'), 'no continue into the stale save');
+        await page.evaluate(() => { Storage.prototype.setItem = window.__realSetItem; });
+      } else {
+        await load();
+        await wait('title');
+      }
       await press('start');
       await wait('lot');
       await capture('lot');
@@ -208,6 +218,13 @@ export async function journey(driver, { banner = true, escort = false, capture =
         id === (escort ? 'n6b_escort' : 'n6a_fawn')) ?? state.available[0];
       assert.ok(target);
       const index = Number(target.match(/^n(\d+)/)[1]);
+      if (failFinalSave && index === 12) await page.evaluate(() => {
+        window.__realSetItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (key === 'v4b.expedition' && window.__v4b.scene !== 'map') throw new DOMException('full', 'QuotaExceededError');
+          return window.__realSetItem.call(this, key, value);
+        };
+      });
       assert.equal(index, ++lastStep);
       if (index === 1) {
         await capture('map');

@@ -35,6 +35,8 @@ export interface Copy {
     skip: string; /** template {stones} */ skipHint: string;
     /** Title notice when the saved profile comes from a newer build (this run is not saved). */
     readOnlyProfile: string;
+    /** Shown while the latest progress is only in memory because a storage write failed (retried automatically). */
+    savePending: string;
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; swapLot: string; carryOn: string;

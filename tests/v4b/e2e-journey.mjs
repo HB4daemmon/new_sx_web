@@ -7,6 +7,11 @@ try {
   const driver = await makeDriver(browser);
   const result = await journey(driver);
   assert.deepEqual(driver.errors, []);
+  await driver.page.close();
+  const failing = await makeDriver(browser);
+  await journey(failing, { failFinalSave: true });
+  assert.deepEqual(failing.errors, []);
+  console.log('V4-B journey with a failing settlement save: title keeps the in-memory result; run two draws a lot.');
   console.log(`V4-B pointer journey: 12 nodes, settlement and run-two lot; ${result.busyDrawCalls} peak GL draws with ≥6 enemies (${result.waveDrawCalls} peak in battle).`);
 } finally {
   await browser.close();

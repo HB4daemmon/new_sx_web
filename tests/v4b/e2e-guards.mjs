@@ -130,7 +130,7 @@ try {
     await load(); await wait('title'); await press('start'); await wait('map');
     await open('n1_firstFight'); await wait('battle');
     const runId = await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.runId);
-    await page.evaluate(id => localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, stats: null })), runId);
+    await page.evaluate(id => localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, boundary: `${id}:0`, stats: null })), runId);
     await load(); await wait('title'); await press('continue'); await wait('battle');
     await speed(24); await wait('map'); await speed(1);
     assert.ok((await read()).state.stats.kills > 0, 'kills counted from a fresh stats record');
@@ -144,7 +144,7 @@ try {
       // a 1.5 s frame is caught up over the next zero-length frames, never truncated
       [1500, ...Array(12).fill(0), ...Array(34).fill(100), ...Array(10).fill(0)],
       // fractional milliseconds round cumulatively like core/clock.ts
-      [...Array(245).fill(0).flatMap(() => [1.81, 18.19])]];
+      [...Array(490).fill(0).flatMap(() => [1.81, 8.19])]];
     for (const deltas of cadences) {
       assert.ok(Math.abs(deltas.reduce((a, b) => a + b) - 4900) < 1e-6);
       const d = await makeDriver(browser, { seed: 7 });
@@ -191,6 +191,29 @@ try {
     await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('start'); await page.waitForTimeout(150); await press('start');
     await page.waitForFunction(() => !['loading', 'title'].includes(window.__v4b.scene), null, { timeout: 5000 });
+    assert.equal((await read()).state.phase, 'map');
+    await page.close();
+  }
+  // 11. Storage that becomes unreadable mid-battle (SecurityError on read and write) still hands over after the fight,
+  // and gestures during the post-battle slow motion never reach the map.
+  {
+    const d = await makeDriver(browser, { seed: 7 });
+    const { page, read, wait, press, load, open, speed } = d;
+    await load(); await wait('title'); await press('start'); await wait('map');
+    await open('n1_firstFight'); await wait('battle');
+    await page.evaluate(() => {
+      const deny = () => { throw new DOMException('denied', 'SecurityError'); };
+      Storage.prototype.getItem = deny;
+      Storage.prototype.setItem = deny;
+    });
+    await speed(24);
+    await page.waitForFunction(() => window.__v4b.state.phase !== 'battle', null, { timeout: 90000, polling: 'raf' });
+    await speed(1);
+    const commands = (await read()).state.commandCount;
+    const c = (await read()).layout.dantian;
+    if ((await read()).scene === 'battle' && c) await d.tap(c);
+    assert.equal((await read()).state.commandCount, commands, 'no command lands during the outro');
+    await wait('map');
     assert.equal((await read()).state.phase, 'map');
     await page.close();
   }
