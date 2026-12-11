@@ -115,10 +115,11 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let revealedAt = -1;
   let restTuning = false;
   let stats = emptyStats();
-  let combo = 0;
-  let lastKill = -1000;
-  let statsCheckpoint = '';
-  let statsAttempted = '';
+  const streak = { combo: 0, lastKill: -1000 };
+  /** This session's latest profile: carried across the title screen even when it could not be saved. */
+  let sessionProfile: Run['profile'] | undefined;
+  /** A run kept in memory at the title because its latest boundary is not on disk. */
+  let heldRun: Run | null = null;
   let lastVoidedMilli = 0;
   let frameDraws = 0;
   let measuredDraws = 0;
@@ -146,25 +147,6 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (heavy || sound === 'tooth') platform.vibrate(heavy ? 'medium' : 'light');
   }
 
-  /** Presentation stats are written once per node boundary; a failed write is retried at the next boundary or on
-   *  hide (force), never once per simulation frame. */
-  function recordStats(force = false) {
-    if (!run || run.profileReadOnly) return;
-    const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
-    if (statsCheckpoint === boundary || (!force && statsAttempted === boundary)) return;
-    statsAttempted = boundary;
-    // Publish stats only for a boundary the main save actually holds, tagged with it, so a resume from an older
-    // checkpoint never inherits kills from a later one.
-    if (run.savePending) return;
-    try {
-      if (!platform.storage.get(RUN_SAVE_KEY)) return;
-      platform.storage.set(STATS, JSON.stringify({ runId: run.state.runId, boundary, stats }));
-      statsCheckpoint = boundary;
-    } catch (error) {
-      console.warn('stats not saved; retried at the next boundary', error); // presentation data must never wedge play
-    }
-  }
-
   function pause(next: boolean) {
     pointer = undefined;
     if (next) simBacklog = simResidue = 0;
@@ -181,8 +163,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   platform.onHide(() => {
     visible = false;
     try {
-      try { run?.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
-      recordStats(true);
+      retrySave();
     } finally {
       pause(true);
     }
@@ -216,7 +197,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const query = seedConsumed ? undefined : platform.launchQuery().seed;
     seedConsumed = true;
     const seed = query && /^\d{1,10}$/.test(query) ? Number(query) : Math.floor(Math.random() * 2 ** 32);
-    const profile = run?.profile ?? resumable?.profile;
+    const candidates = [run?.profile, resumable?.profile, sessionProfile].filter(p => !!p);
+    // The newest of this session's copies; the Run constructor also compares it with the disk and keeps the newer.
+    const profile = candidates.sort((a, b) => b!.totalRuns - a!.totalRuns)[0];
     try { run = new Run(seed, { profile, storage: platform.storage }); }
     catch (error) {
       // Unreadable storage: play from memory and leave whatever is on disk untouched.
@@ -224,42 +207,60 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       run = new Run(seed, { profile });
     }
     stats = emptyStats();
-    statsCheckpoint = statsAttempted = '';
+    run.presentation = statsSnapshot; // frozen into every boundary snapshot together with the run state
+    heldRun = null;
     lastVoidedMilli = 0;
-    combo = 0;
-    lastKill = -1000;
+    streak.combo = 0;
+    streak.lastKill = -1000;
     lotRevealed = false;
-    recordStats();
     void show(run.state.phase);
   }
 
   function proceed() {
     if (!resumable) return;
-    const inMemory = resumable.savePending; // kept from this session: its stats are still live in memory
+    const inMemory = resumable === heldRun; // kept from this session: its stats are still live in memory
     run = resumable;
+    heldRun = null;
     if (inMemory) { void show(run.state.phase); return; }
-    stats = emptyStats();
-    try {
-      const saved = platform.storage.get(STATS);
-      const value = saved ? JSON.parse(saved) : null;
-      const boundary = `${run.state.runId}:${run.state.battleReports.length}`;
-      if (value?.runId === run.state.runId && value.boundary === boundary && validStats(value.stats)) stats = value.stats;
-    } catch { /* Statistics are optional presentation data. */ }
+    stats = validStats(run.presentation) ? { ...run.presentation } : legacyStats(run);
+    run.presentation = statsSnapshot;
     void show(run.state.phase);
   }
 
-  /** Retries a failed boundary write. Returns true when nothing is left unsaved. */
+  /** Stats saved by builds before they moved into the run save (a separate key, boundary-tagged or not). */
+  function legacyStats(target: Run) {
+    try {
+      const saved = platform.storage.get(STATS);
+      const value = saved ? JSON.parse(saved) : null;
+      const boundary = `${target.state.runId}:${target.state.battleReports.length}`;
+      if (value?.runId === target.state.runId && (value.boundary === undefined || value.boundary === boundary) &&
+          validStats(value.stats)) return { ...value.stats };
+    } catch { /* Statistics are optional presentation data. */ }
+    return emptyStats();
+  }
+
+  /** Retries the unsaved boundary of whichever run holds one (the live run, or one held at the title).
+   *  Returns true when nothing is left unsaved. */
   function retrySave() {
-    if (!run?.savePending) return true;
-    try { run.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
-    recordStats(true);
-    return !run.savePending;
+    const target = run ?? heldRun;
+    if (!target?.savePending) return true;
+    try { target.persistBoundary(); } catch (error) { console.warn('save retried later', error); }
+    if (target.savePending) return false;
+    if (target === heldRun && scene === 'title') {
+      // Now on disk: resume it from storage like any saved run, and drop the "not saved" banner.
+      heldRun = null;
+      resumable = safeResume();
+      if (ready) refresh();
+    }
+    return true;
   }
 
   function title() {
+    if (run) sessionProfile = run.profile;
     // If the latest boundary never reached storage, the disk holds an older one: keep the in-memory run (and its
     // profile) instead of resuming from the stale save.
-    resumable = retrySave() ? safeResume() : run;
+    heldRun = retrySave() ? null : run;
+    resumable = heldRun ?? safeResume();
     run = null;
     void show('title');
   }
@@ -294,7 +295,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       label(content, COPY.ui.gameTitle, cx, y + h * .095, { size: 46, kai: true, color: C.gold, outline: true });
       label(content, COPY.ui.subtitle, cx, y + h * .19, { size: 23, kai: true, color: C.paperHi, outline: true });
       const resume = !!resumable && resumable.state.phase !== 'settlement';
-      const banner = resumable?.savePending ? COPY.ui.savePending
+      const banner = heldRun?.savePending ? COPY.ui.savePending
         : readOnlyStorage() ? COPY.ui.readOnlyProfile : null;
       if (banner) {
         panel(content, { x: x + 10, y: stage.bottom - 196, w: w - 20, h: 40 });
@@ -327,7 +328,6 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
           run!.drainEvents();
           lotRevealed = true;
           revealedAt = age;
-          recordStats();
           refresh();
         }
       }, () => { if (age - revealedAt > .35) void show('map'); }, lotRevealed);
@@ -559,7 +559,6 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const events = run.drainEvents();
     for (const ledger of run.drainLedgers()) lastVoidedMilli = ledger.voided;
     consume(events);
-    recordStats();
     if (scene === 'battle' && run.state.phase !== 'battle') {
       generation++; // gestures begun in the battle must not commit after it ends
       pointer = undefined;
@@ -571,18 +570,29 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
   }
 
-  function consume(events: RunEvent[]) {
-    if (!run || !events.length) return;
-    const frame = run.state.frame;
+  /** Folds run events into presentation stats; `streak` tracks the running kill combo. */
+  function tally(target: Stats, streak: { combo: number; lastKill: number }, events: readonly RunEvent[], frame: number) {
     for (const event of events) {
       if (event.type === 'kill') {
-        combo = frame - lastKill <= 90 ? combo + 1 : 1;
-        lastKill = frame;
-        stats.kills++;
-        stats.combo = Math.max(stats.combo, combo);
-      } else if (event.type === 'onCast' && event.castKind === 'player_manual') stats.casts++;
-      else if (event.type === 'onProjectileFire' && 'effect' in event && event.effect in COPY.ults) stats.dantian++;
+        streak.combo = frame - streak.lastKill <= 90 ? streak.combo + 1 : 1;
+        streak.lastKill = frame;
+        target.kills++;
+        target.combo = Math.max(target.combo, streak.combo);
+      } else if (event.type === 'onCast' && event.castKind === 'player_manual') target.casts++;
+      else if (event.type === 'onProjectileFire' && 'effect' in event && event.effect in COPY.ults) target.dantian++;
     }
+  }
+
+  /** Stats as of the boundary being saved: what is consumed so far plus the run's not-yet-drained events. */
+  function statsSnapshot() {
+    const copy = { ...stats };
+    if (run) tally(copy, { ...streak }, run.events, run.state.frame);
+    return copy;
+  }
+
+  function consume(events: RunEvent[]) {
+    if (!run || !events.length) return;
+    tally(stats, streak, events, run.state.frame);
     battleView?.events(events);
   }
 

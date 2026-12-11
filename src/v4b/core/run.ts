@@ -133,6 +133,8 @@ interface SaveEnvelope {
   profile: ProfileState;
   initialProfile?: ProfileState;
   run?: RunState;
+  /** Opaque UI data (presentation stats) frozen together with the boundary it belongs to. */
+  presentation?: unknown;
 }
 
 export interface RunOptions { profile?: ProfileState; storage?: Storage; bodyId?: BodyId }
@@ -357,7 +359,14 @@ function readSave(storage: Storage): SaveEnvelope | 'futureProfile' | null {
     }
     return { profile };
   }
-  return { profile, initialProfile, run };
+  return { profile, initialProfile, run, presentation: data.presentation };
+}
+
+/** The profile with more completed runs wins; ties keep `mine` (this session's in-memory copy). */
+function newerProfile(mine: ProfileState | undefined, disk: ProfileState | undefined) {
+  if (!mine) return disk;
+  if (!disk) return mine;
+  return disk.totalRuns > mine.totalRuns ? disk : mine;
 }
 
 export class Run {
@@ -374,13 +383,22 @@ export class Run {
   private pendingSave: string | null = null;
   private battleStartStreams: RngStreams | null = null;
   private storage?: Storage;
+  private detached = false;
+  /** Opaque UI data captured with every boundary snapshot (see SaveEnvelope.presentation); a function is called
+   *  at capture time so the snapshot matches the boundary exactly. */
+  presentation: unknown = undefined;
 
   constructor(seed: number, options: RunOptions = {}) {
     const canonicalSeed = seed >>> 0;
-    const saved = options.storage ? readSave(options.storage) : null;
+    let saved: ReturnType<typeof readSave> = null;
+    // An unreadable storage starts a fresh run; persistBoundary() re-checks the disk before ever writing over it.
+    if (options.storage) try { saved = readSave(options.storage); } catch { saved = null; }
     this.profileReadOnly = saved === 'futureProfile' || isFutureProfile(options.profile);
     if (!this.profileReadOnly) this.storage = options.storage;
-    const profile = options.profile ?? (saved === 'futureProfile' ? undefined : saved?.profile);
+    // Never regress: another session (or a write this session could not read back) may hold more progress.
+    const mine = options.profile && !isFutureProfile(options.profile) ? migrate(options.profile) : undefined;
+    const profile = options.profile && !mine ? options.profile
+      : newerProfile(mine, saved === 'futureProfile' ? undefined : saved?.profile);
     // A newer on-disk profile stays untouched; this session still carries its own in-memory progress between runs.
     this.profile = this.profileReadOnly
       ? (options.profile && !isFutureProfile(options.profile) ? migrate(options.profile) : createProfile())
@@ -416,6 +434,7 @@ export class Run {
     if (saved === 'futureProfile' || !saved?.run || !saved.initialProfile) return null;
     const run = new Run(saved.run.seed, { profile: saved.initialProfile });
     run.attachSave(storage, saved.run, saved.profile, saved.initialProfile);
+    run.presentation = saved.presentation;
     return run;
   }
 
@@ -877,8 +896,28 @@ export class Run {
   /** Retries an interrupted storage write using the captured node-boundary state. */
   persistBoundary() {
     if (!this.storage || this.pendingSave === null) return;
+    if (this.supersededOnDisk()) {
+      // Someone else saved a newer build's profile or more progress meanwhile: keep theirs, play on in memory.
+      this.pendingSave = null;
+      this.storage = undefined;
+      this.detached = true;
+      return;
+    }
     this.storage.set(RUN_SAVE_KEY, this.pendingSave);
     this.pendingSave = null;
+  }
+
+  /** True once this run stopped writing because the disk holds a newer profile than its own. */
+  get saveDetached() {
+    return this.detached;
+  }
+
+  private supersededOnDisk() {
+    let data: Record<string, unknown> | null;
+    try { data = readEnvelope(this.storage!); } catch { return false; }
+    if (!data) return false;
+    if (hasFutureProfile(data)) return true;
+    return isRecord(data.profile) && migrate(data.profile).totalRuns > this.profile.totalRuns;
   }
 
   /** True while a node-boundary snapshot is captured but not yet written (storage full or unavailable). */
@@ -891,7 +930,8 @@ export class Run {
   private checkpoint() {
     if (!this.storage) return;
     const run = this.battleStartStreams ? { ...this.state, rngStreams: this.battleStartStreams } : this.state;
-    const save: SaveEnvelope = { profile: this.profile, initialProfile: this.initialProfile, run };
+    const presentation = typeof this.presentation === 'function' ? (this.presentation as () => unknown)() : this.presentation;
+    const save: SaveEnvelope = { profile: this.profile, initialProfile: this.initialProfile, run, presentation };
     this.pendingSave = JSON.stringify(save);
     try { this.persistBoundary(); } catch { /* retried later */ }
   }

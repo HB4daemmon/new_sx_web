@@ -194,7 +194,16 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await press('title');
         await wait('title');
         assert.ok(!(await read()).layout.buttons.some(b => b.id === 'continue'), 'no continue into the stale save');
+        // Storage recovers while the title is shown: a hide/show round trip retries the held settlement.
         await page.evaluate(() => { Storage.prototype.setItem = window.__realSetItem; });
+        for (const hidden of [true, false]) await page.evaluate(value => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, hidden);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.phase), 'settlement');
+        await load();
+        await wait('title');
+        assert.ok(!(await read()).layout.buttons.some(b => b.id === 'continue'), 'the reload sees the settled run');
       } else {
         await load();
         await wait('title');

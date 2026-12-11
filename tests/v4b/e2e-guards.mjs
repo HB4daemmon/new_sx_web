@@ -130,7 +130,12 @@ try {
     await load(); await wait('title'); await press('start'); await wait('map');
     await open('n1_firstFight'); await wait('battle');
     const runId = await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.runId);
-    await page.evaluate(id => localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, boundary: `${id}:0`, stats: null })), runId);
+    await page.evaluate(id => {
+      const save = JSON.parse(localStorage.getItem('v4b.expedition'));
+      save.presentation = { kills: 'many' };
+      localStorage.setItem('v4b.expedition', JSON.stringify(save));
+      localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, boundary: `${id}:0`, stats: null }));
+    }, runId);
     await load(); await wait('title'); await press('continue'); await wait('battle');
     await speed(24); await wait('map'); await speed(1);
     assert.ok((await read()).state.stats.kills > 0, 'kills counted from a fresh stats record');

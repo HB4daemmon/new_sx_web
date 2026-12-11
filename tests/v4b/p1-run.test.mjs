@@ -938,3 +938,57 @@ test('a failed write on the battle-ending frame still settles the battle and kee
   assert.notEqual(run.state.phase, 'battle');
   assert.equal(run.savePending, true);
 });
+
+test('a new run never regresses the profile: the disk copy with more completed runs wins over a stale session copy', () => {
+  const storage = memory();
+  new Run(51, { storage });
+  const envelope = JSON.parse(storage.get(RUN_SAVE_KEY));
+  envelope.profile.totalRuns = 7;
+  delete envelope.run;
+  storage.set(RUN_SAVE_KEY, JSON.stringify(envelope));
+  const run = new Run(52, { storage, profile: { ...createProfile(), totalRuns: 1 } });
+  assert.equal(run.profile.totalRuns, 7);
+  assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).profile.totalRuns, 7);
+});
+
+test('a pending snapshot is never written over a newer build or more progress saved meanwhile', () => {
+  for (const mutate of [e => { e.profile.schemaVersion = 999; }, e => { e.profile.totalRuns = 9; }]) {
+    const storage = memory();
+    const set = storage.set;
+    let full = true;
+    storage.set = function (key, value) { if (full) throw new Error('QuotaExceededError'); set.call(this, key, value); };
+    const run = new Run(53, { storage });
+    assert.equal(run.savePending, true);
+    full = false;
+    const other = JSON.parse(JSON.stringify({ profile: { ...createProfile(), totalRuns: 3 } }));
+    mutate(other);
+    storage.set(RUN_SAVE_KEY, JSON.stringify(other));
+    const before = storage.get(RUN_SAVE_KEY);
+    run.persistBoundary();
+    assert.equal(storage.get(RUN_SAVE_KEY), before);
+    assert.equal(run.savePending, false);
+    assert.equal(run.saveDetached, true);
+  }
+});
+
+test('an unreadable storage at start still begins a run, and presentation data is frozen with its boundary', () => {
+  const storage = memory();
+  let readable = false;
+  const flaky = { get: key => { if (!readable) throw new Error('SecurityError'); return storage.get(key); },
+    set: (key, value) => storage.set(key, value), remove: key => storage.remove(key) };
+  const run = new Run(54, { storage: flaky });
+  assert.equal(run.state.phase, 'map');
+  readable = true;
+  const stats = { kills: 0 };
+  run.presentation = stats;
+  const failing = storage.set;
+  storage.set = () => { throw new Error('QuotaExceededError'); };
+  assert.ok(choose(run, 'n1_firstFight'));
+  assert.equal(run.savePending, true);
+  stats.kills = 5; // live stats keep moving after the boundary
+  storage.set = failing;
+  run.persistBoundary();
+  const resumed = Run.resume(flaky);
+  assert.equal(resumed.state.phase, 'battle');
+  assert.deepEqual(resumed.presentation, { kills: 0 }, 'the retried snapshot carries the stats of its own boundary');
+});
