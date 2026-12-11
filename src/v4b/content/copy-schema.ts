@@ -1,5 +1,5 @@
 // Player-facing copy schema for V4 方案 B. Written by the orchestrator; copy.ts (Neon) implements `Copy`.
-// Templates use {name} placeholders filled by the UI. Keep every string short enough for a 360-logical-px portrait screen:
+// Templates use {name} placeholders filled by the UI. Keep every string short enough for a 393-logical-px portrait screen:
 // titles ≤ 8 字, card names ≤ 6 字, one-line descriptions ≤ 28 字, bubbles ≤ 18 字.
 import type {
   ArtId, BodyId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
@@ -9,6 +9,8 @@ export interface NamedDesc { name: string; desc: string }
 
 export interface ArtCopy {
   name: string;
+  /** Two characters beneath the wheel icon. */
+  short: string;
   /** One-character verb shown as the big seal on cast: 斩 / 落 / 罩 / 镇 / 定 / 缚 / 吸 ... */
   verb: string;
   /** Tier lines 青瓷 / 哑金 / 朱砂 (Conduit: only [0] is used). */
@@ -42,6 +44,14 @@ export interface Copy {
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; swapLot: string; carryOn: string;
+    tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
+    seal: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
+    tuneHint: string; restore: string; bag: string; bagHint: string;
+    artBook: string; wheelSection: string; dantianSection: string; bodySection: string;
+    manualsSection: string; relicsSection: string; none: string; back: string; resonanceTitle: string;
+    previous: string; next: string;
+    effects: string; effectsStandard: string; effectsSimple: string; settings: string;
+    wave: string; combo: string;
     resonance: Record<ResonanceId, string>; // templates, e.g. withArt: '共鸣·{art}'
     actNames: [string, string, string];
     settlementWin: string; settlementLose: string; /** template {n} */ runNo: string;
@@ -54,7 +64,7 @@ export interface Copy {
   stamps: { combo10: string; combo50: string; breakThrough: string; realmUp: string; ascend: string; broken: string };
   realms: Record<RealmId, string>;
   bodies: Record<BodyId, { name: string; tagline: string; desc: string }>;
-  ults: Record<UltId, NamedDesc>;
+  ults: Record<UltId, NamedDesc & { verb: string }>;
   arts: Record<ArtId, ArtCopy>;
   mods: Record<ModId, NamedDesc>;
   relics: Record<RelicId, NamedDesc & { stack: string }>;

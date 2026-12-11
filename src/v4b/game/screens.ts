@@ -36,6 +36,49 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
   return update;
 }
 
+export function battleHud(root: Container, s: Stage, run: Run, add: AddButton, pause: () => void) {
+  const { x, y, w } = s.safe;
+  const battle = run.battle!;
+  const title = run.currentNode ? COPY.nodes[run.currentNode.id].title : '';
+  const starts = [...new Set(battle.spec.groups.map(group => group.atMs))].sort((a, b) => a - b);
+  const header = w - 73;
+  const plate = ink().roundRect(x, y + 2, header, 30, 7).fill(C.cinnabarDeep)
+    .stroke({ color: C.ink, width: 2.5 });
+  const gate = ink();
+  root.addChild(plate, gate);
+  const wave = label(root, '', x + 10, y + 6, { size: 15, align: 'left', kai: true, color: C.paperHi });
+  const sign = { x: x + w - 68, y: y + 52, w: 68, h: 25 };
+  root.addChild(ink().roundRect(sign.x, sign.y, sign.w, sign.h, 4).fill(C.ink)
+    .stroke({ color: C.goldBtn, width: 1.5 }));
+  label(root, COPY.realms[run.state.realm], sign.x + sign.w / 2, sign.y + 2, { size: 16, kai: true, color: C.gold });
+  const life = label(root, '', x + 8, y + 35, { size: 12, align: 'left', outline: 3 });
+  const stones = label(root, '', x + 3, y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
+  add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
+  let trailing = battle.gateHp / run.state.gateMaxHp;
+  let lastHp = trailing;
+  let delay = 0;
+  const update = (dt = 0) => {
+    const current = Math.max(1, starts.filter(time => time <= battle.elapsedMs).length);
+    wave.text = `${format(COPY.ui.wave, { current, total: starts.length })} · ${title}`;
+    const hp = Math.max(0, Math.ceil(battle.gateHp));
+    const limit = run.state.gateMaxHp;
+    const ratio = Math.min(1, hp / limit);
+    if (ratio < lastHp) delay = .18;
+    delay = Math.max(0, delay - dt);
+    trailing = delay ? Math.max(trailing, ratio) : Math.max(ratio, trailing - dt * .59);
+    lastHp = ratio;
+    const bw = header - 4, by = y + 35;
+    gate.clear().roundRect(x, by, header, 20, 5).fill(C.ink).stroke({ color: '#736145', width: 1.25 });
+    if (trailing > 0) gate.roundRect(x + 2, by + 2, bw * trailing, 16, 4).fill(C.paperHi);
+    if (ratio > 0) gate.roundRect(x + 2, by + 2, bw * ratio, 16, 4)
+      .fill(ratio > .62 ? '#288768' : ratio > .29 ? '#c9942b' : '#c93434');
+    life.text = `${COPY.ui.hp}  ${hp} / ${limit}`;
+    stones.text = `${COPY.ui.stones}  ${run.state.spiritStones + battle.stonesEarned}`;
+  };
+  update();
+  return update;
+}
+
 export const ROW = 91;
 export const ACT = 44;
 export const mapHeight = 12 * ROW + 3 * ACT + 65;
@@ -61,10 +104,7 @@ export function routeMap(
   const mask = ink().roundRect(r.x, r.y, r.w, r.h, 12).fill(C.paper);
   root.addChild(mask);
   scroll.mask = mask;
-  const parchment = image(scroll, atlas, 'bg-map', r.x + r.w / 2, r.y + mapHeight / 2,
-    r.w, mapHeight, true);
-  parchment.width = r.w;
-  parchment.height = mapHeight;
+  image(scroll, atlas, 'bg-map', r.x + r.w / 2, r.y + mapHeight / 2, r.w, mapHeight, true);
   scroll.addChild(ink().rect(r.x, r.y, r.w, mapHeight).fill({ color: C.paper, alpha: .08 }));
   cloudRow(scroll, atlas, run.state.worldState.tribulationClouds,
     { x: r.x + 23, y: r.y + 9, w: r.w - 46, h: 50 });

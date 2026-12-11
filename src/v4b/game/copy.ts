@@ -3,6 +3,7 @@ import type { Run } from '../core/run.js';
 import type { Diagnosis } from '../core/diagnostics.js';
 import { ART, type RelicEngine } from '../core/content.js';
 import type { Offer, Resonance } from '../core/offers.js';
+import { tierOf, type WheelSlot } from '../core/slots.js';
 import type { Form } from '../ui/theme.js';
 
 export { COPY };
@@ -22,7 +23,7 @@ const engine: Record<RelicEngine, string> = {
   sword: COPY.arts.sword.verb, thunder: '雷', overflow: COPY.arts.ladle.verb,
   seal: COPY.stamps.breakThrough[0], market: COPY.ui.stones, blood: COPY.relics.abacus.name[0],
 };
-function resonance(tag: Resonance) {
+export function resonance(tag: Resonance) {
   const template = COPY.ui.resonance[tag.id];
   if (tag.id === 'withArt') return format(template, { art: COPY.arts[tag.art].name });
   if (tag.id === 'withBody') return format(template, { body: COPY.bodies[tag.body].name });
@@ -38,3 +39,14 @@ export function offerFace(offer: Offer) {
 }
 
 export const manualArt = (art: keyof typeof ART | null) => art && ART[art].kind === 'manual';
+
+export function currentTier(slot: WheelSlot) {
+  return Math.max(0, tierOf(slot) - 1);
+}
+
+export function slotEffect(slot: WheelSlot) {
+  if (!slot.art) return COPY.ui.emptySlotDesc;
+  const art = COPY.arts[slot.art];
+  const tier = currentTier(slot);
+  return format(COPY.ui.topEffect, { art: art.name, tier: COPY.ui.tiers[tier], effect: art.tiers[tier] || art.tiers[0] });
+}

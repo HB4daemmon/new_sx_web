@@ -20,6 +20,7 @@ interface WxWindowInfo extends WxWindowSize {
   pixelRatio: number;
   screenTop?: number;
   safeArea?: Rect;
+  benchmarkLevel?: number;
 }
 
 interface InnerAudio {
@@ -35,6 +36,7 @@ export interface WxGameApi {
   createImage(): HTMLImageElement;
   getWindowInfo?(): WxWindowInfo;
   getSystemInfoSync?(): WxWindowInfo;
+  getDeviceInfo?(): { benchmarkLevel?: number };
   onWindowResize?(listener: (size: WxWindowSize) => void): void;
   getMenuButtonBoundingClientRect(): Rect;
   getLaunchOptionsSync(): { query?: Record<string, string> };
@@ -105,6 +107,9 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
   const hide = new Set<() => void>();
   const viewportListeners = new Set<(viewport: Viewport) => void>();
   let geometry = readGeometry();
+  let benchmark = geometry.benchmark;
+  try { benchmark ??= api.getDeviceInfo?.().benchmarkLevel; }
+  catch { /* Older base libraries may not report a benchmark. */ }
   function refreshGeometry(size?: WxWindowSize) {
     if (size && !(size.windowWidth > 0 && size.windowHeight > 0)) return;
     geometry = readGeometry(size);
@@ -128,7 +133,7 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
     }
   });
 
-  function readGeometry(size?: WxWindowSize): { viewport: Viewport; pixelRatio: number } {
+  function readGeometry(size?: WxWindowSize) {
     let info: WxWindowInfo | undefined;
     try { info = api.getWindowInfo?.(); } catch { /* older base libraries can reject this call */ }
     if (!info?.windowWidth || !info.windowHeight) info = api.getSystemInfoSync?.();
@@ -140,6 +145,7 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
       left: rect.left, right: rect.right, top: rect.top - screenTop, bottom: rect.bottom - screenTop,
     });
     return {
+      benchmark: info?.benchmarkLevel,
       pixelRatio: pixelRatio || 1,
       viewport: {
         width, height,
@@ -152,6 +158,7 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
   return {
     canvas,
     get devicePixelRatio() { return geometry.pixelRatio; },
+    lowEnd: benchmark !== undefined && benchmark >= 0 && benchmark < 12,
     viewport: () => geometry.viewport,
     onViewportChange(listener) {
       viewportListeners.add(listener);

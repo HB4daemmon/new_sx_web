@@ -18,13 +18,13 @@ export const contains = (r: Box, p: Point) => p.x >= r.x && p.x <= r.x + r.w && 
 
 export function label(parent: Container, value: string, x: number, y: number, {
   size = 16, color = C.paperHi as string, kai = false, align = 'center' as 'left' | 'center',
-  wrap = 0, outline = false,
+  wrap = 0, outline = false as boolean | number,
 } = {}) {
   const text = new Text({ text: value, style: {
     fontFamily: kai ? FONT_KAI : FONT_SANS, fontSize: size, fill: color, align,
     fontWeight: kai ? 'bold' : 'normal', breakWords: true, wordWrap: wrap > 0,
     wordWrapWidth: wrap || 100, lineHeight: Math.ceil(size * 1.36),
-    stroke: outline ? { color: C.ink, width: 4, join: 'round' } : undefined,
+    stroke: outline ? { color: C.ink, width: typeof outline === 'number' ? outline : 4, join: 'round' } : undefined,
   } });
   text.anchor.set(align === 'left' ? 0 : 0.5, 0);
   text.position.set(x, y);
@@ -181,25 +181,17 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
   shape: Form, icon?: string, selected = false) {
   panel(parent, r, C.paper);
   const cx = r.x + r.w / 2;
-  const g = form(ink(), cx, r.y + 21, 15, shape, C.paperHi, C.nightLine);
+  const g = form(ink(), cx, r.y + 25, 18, shape, C.paperHi, C.nightLine);
   if (selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, M.panelRadius).stroke({ color: C.cinnabarDeep, width: 3 });
   parent.addChild(g);
-  if (icon) image(parent, atlas, icon, cx, r.y + 21, 31, 31);
-  label(parent, copy.name, cx, r.y + 39, { size: 14, kai: true, color: C.ink });
+  if (icon) image(parent, atlas, icon, cx, r.y + 25, 39, 39);
+  label(parent, copy.name, cx, r.y + 47, { size: 14, kai: true, color: C.ink });
   const tagY = r.y + r.h - 17;
-  const available = (copy.tag ? tagY - 2 : r.y + r.h - 5) - (r.y + 58);
-  const body = label(parent, copy.desc, cx, r.y + 58, { size: 12, color: C.ink, wrap: r.w - 10 });
-  while (body.height > available && body.style.fontSize > 10) {
+  const available = Math.min(46, (copy.tag ? tagY - 3 : r.y + r.h - 5) - (r.y + 66));
+  const body = label(parent, copy.desc, cx, r.y + 66, { size: 13, color: C.ink, wrap: r.w - 12 });
+  while (body.height > Math.min(available, 3 * body.style.lineHeight) && body.style.fontSize > 11) {
     body.style.fontSize -= 1;
-    body.style.lineHeight = Math.ceil(body.style.fontSize * 1.32);
-  }
-  if (body.height > available) {
-    // The full rules remain visible in the local bubble when the player selects the card.
-    let short = copy.desc;
-    while (body.height > available && short.length > 1) {
-      short = short.slice(0, -1);
-      body.text = `${short}…`;
-    }
+    body.style.lineHeight = Math.ceil(body.style.fontSize * 1.28);
   }
   if (copy.tag) {
     parent.addChild(ink().roundRect(r.x + 6, tagY - 2, r.w - 12, 16, 4).fill(C.cinnabarDeep));

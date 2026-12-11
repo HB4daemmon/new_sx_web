@@ -32,7 +32,7 @@ await Promise.all([
   copyFile('build/v4b/core/data.js', 'dist-v4b/v4b/core/data.js'),
   cp('assets/v4b', 'dist-v4b/assets/v4b', { recursive: true, filter: source => !source.endsWith('manifest.json') }),
   writeFile('dist-v4b/index.html', entryHtml),
-  writeFile('dist-v4b/legacy.html', entryHtml.replace('src="game.js"', 'src="v4b/ui/main.js"')),
+  writeFile('dist-v4b/legacy.html', entryHtml.replace('<body ', '<body class="legacy" ').replace('src="game.js"', 'src="v4b/ui/main.js"')),
   copyFile('src/v4b/pixi.html', 'dist-v4b/pixi.html'),
   buildAtlas('dist-v4b/atlas'),
   writeTapSound('dist-v4b/assets'),

@@ -25,11 +25,15 @@ export interface LogicalPointer {
 
 export type Unsubscribe = () => void;
 export type LaunchQuery = Readonly<Record<string, string>>;
+export type Sound = 'tap' | 'tooth' | 'hit' | 'seal' | 'ultimate' | 'clear' |
+  'sword' | 'fire' | 'thunder' | 'bell' | 'greatsword' | 'kill' | 'orb';
 export type Vibration = 'light' | 'medium' | 'heavy';
 
 export interface PlatformAdapter {
   canvas: HTMLCanvasElement;
   readonly devicePixelRatio: number;
+  readonly lowEnd?: boolean;
+  sceneBackground?(artId: string): void;
   viewport(): Viewport;
   /** Fired after the viewport dimensions, safe area and pixel ratio have been updated. */
   onViewportChange(listener: (viewport: Viewport) => void): Unsubscribe;
@@ -45,6 +49,7 @@ export interface PlatformAdapter {
     /** Preload a short, bundled sound for playback by path. */
     preloadSfx(path: string): Promise<void>;
     playSfx(path: string): void;
+    playCue?(sound: Sound, heavy: boolean): void;
   };
   vibrate(type: Vibration): void;
   onPointer(logicalSize: () => Size, listener: (pointer: LogicalPointer) => void): Unsubscribe;

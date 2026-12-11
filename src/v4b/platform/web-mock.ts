@@ -1,17 +1,31 @@
+import { Audio } from '../ui/audio.js';
 import { createShortAudio } from './audio.js';
-import { logicalPointer, unavailable, type LogicalPointer, type PlatformAdapter, type Viewport } from './types.js';
+import { logicalPointer, unavailable, type LogicalPointer, type PlatformAdapter, type Sound, type Viewport } from './types.js';
 
-export function createWebPlatform(canvas: HTMLCanvasElement): PlatformAdapter {
+const synthCue: Record<Sound, Parameters<Audio['play']>[0]> = {
+  tap: 'ui', tooth: 'rotate', hit: 'hit', seal: 'cast', ultimate: 'slash', clear: 'win',
+  sword: 'swish', fire: 'fire', thunder: 'thunder', bell: 'bell', greatsword: 'boom', kill: 'kill', orb: 'orb',
+};
+const cueInterval: Partial<Record<Sound, number>> = { thunder: 110, bell: 140, ultimate: 250, greatsword: 210 };
+
+export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElement>('#game')!): PlatformAdapter {
   const viewportListeners = new Set<(viewport: Viewport) => void>();
+  const visual = window.visualViewport;
   const readViewport = ({ width, height, left, top, right, bottom }: DOMRect): Viewport => {
     const style = getComputedStyle(document.body);
     const inset = (edge: string) => parseFloat(style.getPropertyValue(`--safe-${edge}`)) || 0;
     return { width, height, safeArea: {
-      left: Math.max(0, inset('left') - left), top: Math.max(0, inset('top') - top),
+      left: Math.max(0, inset('left') - left), top: Math.max(0, (visual?.offsetTop ?? 0) + inset('top') - top),
       right: width - Math.max(0, right - innerWidth + inset('right')),
-      bottom: height - Math.max(0, bottom - innerHeight + inset('bottom')),
+      bottom: height - Math.max(0, bottom - ((visual?.offsetTop ?? 0) + (visual?.height ?? innerHeight)) + inset('bottom')),
     }, capsule: null };
   };
+  function syncVisibleHeight() {
+    if (!visual || !visual.height) return;
+    document.body.style.setProperty('--viewport-height', `${visual.height}px`);
+    document.body.style.setProperty('--viewport-top', `${visual.offsetTop}px`);
+  }
+  syncVisibleHeight();
   let viewport = readViewport(canvas.getBoundingClientRect());
   let pixelRatio = window.devicePixelRatio || 1;
   function refreshViewport(bounds = canvas.getBoundingClientRect()) {
@@ -24,10 +38,16 @@ export function createWebPlatform(canvas: HTMLCanvasElement): PlatformAdapter {
     pixelRatio = ratio;
     for (const listener of viewportListeners) listener(viewport);
   }
-  window.addEventListener('resize', () => refreshViewport());
+  function onWindowResize() { syncVisibleHeight(); refreshViewport(); }
+  window.addEventListener('resize', onWindowResize);
+  visual?.addEventListener('resize', onWindowResize);
+  visual?.addEventListener('scroll', onWindowResize);
   new ResizeObserver(() => refreshViewport()).observe(canvas);
 
   const launchQuery = () => Object.fromEntries(new URLSearchParams(location.search));
+  const synth = new Audio();
+  const recent = new Map<Sound, number>();
+  let packaged = false;
   const audio = createShortAudio(() => {
     const Constructor = window.AudioContext ?? (window as Window & {
       webkitAudioContext?: typeof AudioContext;
@@ -47,12 +67,14 @@ export function createWebPlatform(canvas: HTMLCanvasElement): PlatformAdapter {
     visible = next;
     if (next) {
       audio.resume();
+      void synth.ctx?.resume().catch(() => {});
       for (const listener of show) listener(launchQuery());
     } else {
       try {
         for (const listener of hide) listener();
       } finally {
         audio.suspend();
+        void synth.ctx?.suspend().catch(() => {});
       }
     }
   };
@@ -63,6 +85,10 @@ export function createWebPlatform(canvas: HTMLCanvasElement): PlatformAdapter {
   return {
     canvas,
     get devicePixelRatio() { return pixelRatio; },
+    sceneBackground(id) {
+      const path = new URL(`assets/v4b/${id}.webp`, document.baseURI).href;
+      document.body.style.setProperty('--scene-image', `url("${path}")`);
+    },
     viewport: () => viewport,
     onViewportChange(listener) {
       viewportListeners.add(listener);
@@ -73,7 +99,25 @@ export function createWebPlatform(canvas: HTMLCanvasElement): PlatformAdapter {
       set: (key, value) => localStorage.setItem(key, value),
       remove: key => localStorage.removeItem(key),
     },
-    audio,
+    audio: {
+      ...audio,
+      preloadSfx(path) { packaged = true; return audio.preloadSfx(path); },
+      unlock() {
+        if (packaged) audio.unlock();
+        else try { synth.unlock(); } catch { /* audio is optional */ }
+      },
+      playCue(sound, heavy) {
+        if (!visible) return;
+        const now = performance.now();
+        if (now - (recent.get(sound) ?? -Infinity) < (cueInterval[sound] ?? 0)) return;
+        recent.set(sound, now);
+        try {
+          synth.unlock();
+          synth.play(synthCue[sound], heavy ? 1.33 : .78);
+          if (sound === 'ultimate') synth.play('boom', 1.2);
+        } catch { /* The game can continue on devices without WebAudio. */ }
+      },
+    },
     vibrate: type => { navigator.vibrate?.({ light: 10, medium: 20, heavy: 35 }[type]); },
     onPointer(logicalSize, listener) {
       const phases = {
