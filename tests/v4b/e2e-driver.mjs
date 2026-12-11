@@ -6,16 +6,16 @@ const mod5 = value => ((value % 5) + 5) % 5;
 const step = Math.PI * 2 / 5;
 const toCenter = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
-export async function makeDriver(browser, { width = 390, height = 844, seed = 7 } = {}) {
+export async function makeDriver(browser, { width = 393, height = 852, seed = 7, dpr = 1 } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true,
-    deviceScaleFactor: 1 });
+    deviceScaleFactor: dpr });
   const session = await page.context().newCDPSession(page);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   const read = () => page.evaluate(() => {
     const { scene, state, layout, paused } = window.__v4b;
-    return { scene, state, layout, paused, hash: state && scene !== 'battle' ? window.__v4b.hash() : null };
+    return { scene, state, layout, paused, pausePage: window.__v4b.pausePage, inspecting: window.__v4b.inspecting, hash: state && scene !== 'battle' ? window.__v4b.hash() : null };
   });
   const speed = value => page.evaluate(value => window.__v4b.setTimeScale(value), value);
   const wait = async name => {
@@ -23,7 +23,7 @@ export async function makeDriver(browser, { width = 390, height = 844, seed = 7 
     return read();
   };
   const load = () => page.goto(new URL(`index.html?seed=${seed}&debug=1`, base).href);
-  const drag = async points => {
+  const drag = async (points, whilePressed) => {
     // Presses inside the post-scene-change grace window are ignored by design; wait it out like a player would.
     await page.waitForFunction(() => window.__v4b.inputReady !== false, null, { timeout: 5000 });
     const { layout } = await read();
@@ -34,7 +34,9 @@ export async function makeDriver(browser, { width = 390, height = 844, seed = 7 
         touchPoints: [{ x: x + p.x * width / layout.width, y: y + p.y * height / layout.height, id: 1 }],
       });
     }
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    try { await whilePressed?.(); } finally {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
   };
   const tap = p => drag([p]);
   const press = async id => {
@@ -81,9 +83,10 @@ export async function makeDriver(browser, { width = 390, height = 844, seed = 7 
     if (!distance) return;
     const turn = (distance > 2 ? 5 - distance : -distance) * step;
     const points = Array.from({ length: Math.ceil(Math.abs(turn) / .22) + 1 });
+    const radius = 87 * (await read()).layout.width / 393;
     await drag(points.map((_, i) => {
       const angle = -Math.PI / 2 + turn * i / (points.length - 1);
-      return { x: center.x + 82 * Math.cos(angle), y: center.y + 82 * Math.sin(angle) };
+      return { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) };
     }));
   };
   return { page, read, speed, wait, load, drag, tap, press, open, advance, rotate, errors };
@@ -91,14 +94,21 @@ export async function makeDriver(browser, { width = 390, height = 844, seed = 7 
 
 export function assertSafe(layout, scene) {
   const { safe, width, height } = layout;
+  const u = Math.min(430, width) / 393;
   const inStage = (r, name) => {
     assert.ok(r.x >= safe.x - .1 && r.y >= safe.y - .1 && r.x + r.w <= safe.x + safe.w + .1 &&
       r.y + r.h <= safe.y + safe.h + .1 && r.x >= 0 && r.y >= 0 && r.x + r.w <= width && r.y + r.h <= height,
     `${scene} ${name} stays inside safe area: ${JSON.stringify({ safe, r })}`);
   };
   for (const button of layout.buttons) {
-    assert.ok(button.h >= 44, `${button.id} has a 44 px touch target`);
+    assert.ok(button.h >= 44 * u - .1, `${button.id} has a 44 px touch target`);
     inStage(button, button.id);
+  }
+  for (const row of layout.tuneRows ?? []) {
+    inStage(row, 'tune list row');
+    for (const slot of layout.slots) {
+      assert.ok(slot.y - slot.radius >= row.y + row.h, 'tune preview slots clear the list');
+    }
   }
   for (const card of layout.cards) inStage(card, 'reward card');
   for (const slot of layout.slots) inStage({ x: slot.x - slot.radius, y: slot.y - slot.radius, w: 2 * slot.radius, h: 2 * slot.radius }, 'wheel slot');
@@ -107,7 +117,7 @@ export function assertSafe(layout, scene) {
   }
 }
 
-export async function fight(driver, tracking, onFrame) {
+export async function fight(driver, tracking, onFrame, onCast) {
   const { read, speed, tap, rotate, advance, page } = driver;
   await speed(0);
   for (let i = 0; i < 300; i++) {
@@ -141,14 +151,16 @@ export async function fight(driver, tracking, onFrame) {
     }
     if (state.ultimate && state.enemies.length >= (tracking.dantian ? 2 : 1)) {
       await tap(layout.dantian);
-      tracking.dantian ||= (await read()).state.stats.dantian > state.stats.dantian;
+      const cast = (await read()).state.stats.dantian > state.stats.dantian;
+      if (cast) { tracking.dantian = true; await onCast?.('sword-rain'); }
     }
     if (red?.ready && !state.pipePending && (state.breakWindow ||
         (!elite && state.enemies.length >= 4) ||
         (elite && !elite.breakUntil && elite.nextActionMs - state.time > 1900))) {
       const before = (await read()).state.stats.casts;
       await tap(red);
-      tracking.red ||= (await read()).state.stats.casts > before;
+      const cast = (await read()).state.stats.casts > before;
+      if (cast) { tracking.red = true; await onCast?.('greatsword'); }
     }
     const hold = red && !red.ready && (elite || ['n4_mountainLord', 'n7_eliteBreak', 'n8_caveKing',
       'n10_heartDemon', 'n12_tribulation'].includes(state.currentNode)) && !cloud;
@@ -162,7 +174,7 @@ export async function fight(driver, tracking, onFrame) {
   assert.fail(`Battle did not finish: ${JSON.stringify((await read()).state)}`);
 }
 
-export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {} } = {}) {
+export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {}, captureEffects = false } = {}) {
   const { page, wait, read, press, load, open, drag, tap, speed } = driver;
   const tracking = { red: false, dantian: false, skipped: false, dragged: false };
   await load();
@@ -171,6 +183,10 @@ export async function journey(driver, { banner = true, escort = false, failFinal
   await press('start');
   let lastStep = 0;
   const screenshotBattles = new Set();
+  const frozenCapture = async name => {
+    await page.evaluate(() => window.__v4b.holdPresentation(true));
+    try { await capture(name); } finally { await page.evaluate(() => window.__v4b.holdPresentation(false)); }
+  };
   for (let visits = 0; visits < 80; visits++) {
     const { scene, state, layout } = await read();
     if (scene === 'loading') {
@@ -224,11 +240,17 @@ export async function journey(driver, { banner = true, escort = false, failFinal
       await press('start');
       await wait('lot');
       await capture('lot');
-      await press('draw');
-      assert.ok((await read()).state.lot);
-      // A carry tap inside the 0.35 s reveal guard is ignored (double-tap protection); prove it, then wait it out.
-      await press('carry');
-      assert.equal((await read()).scene, 'lot', 'An immediate second tap must not skip the revealed lot');
+      await page.waitForFunction(() => window.__v4b.inputReady);
+      await page.evaluate(() => window.__v4b.holdPresentation(true));
+      try {
+        await press('draw');
+        assert.ok((await read()).state.lot);
+        // Pin the reveal clock so worker scheduling can't turn this into a delayed second tap.
+        await press('carry');
+        assert.equal((await read()).scene, 'lot', 'An immediate second tap must not skip the revealed lot');
+      } finally {
+        await page.evaluate(() => window.__v4b.holdPresentation(false));
+      }
       await capture('lot-reveal');
       await page.waitForTimeout(450);
       await press('carry');
@@ -279,15 +301,45 @@ export async function journey(driver, { banner = true, escort = false, failFinal
       const wanted = state.currentNode === 'n1_firstFight' ? 'battle' :
         state.currentNode === 'n10_heartDemon' ? 'heart-demon' :
         state.currentNode === 'n12_tribulation' ? 'tribulation' : null;
-      await fight(driver, tracking, wanted ? async current => {
-        if (screenshotBattles.has(wanted) || current.time < 1400) return;
+      await fight(driver, tracking, async current => {
+        if (captureEffects && current.effects?.killOrbs && !screenshotBattles.has('kill-orbs')) {
+          screenshotBattles.add('kill-orbs');
+          await frozenCapture('kill-orbs');
+        }
+        if (!wanted || screenshotBattles.has(wanted) || current.time < 1400 ||
+            (wanted === 'battle' && captureEffects && current.time < 9000 &&
+              (current.time < 2900 || !current.enemies.length))) return;
         screenshotBattles.add(wanted);
+        if (wanted === 'battle' && captureEffects) await page.waitForTimeout(1800);
         await capture(wanted);
         if (wanted === 'battle') {
+          if (captureEffects) await capture('slot-detail', async take => {
+            const slot = (await read()).layout.slots.find(slot => slot.art === 'greatsword');
+            await drag([slot], async () => {
+              await page.waitForFunction(() => window.__v4b.inspecting);
+              await take();
+            });
+          });
           await press('pause');
           await capture('pause');
+          if (captureEffects) {
+            await press('art-book');
+            await capture('art-book');
+            await press('back');
+            await press('settings');
+            await capture('settings');
+            await press('back');
+          }
           await press('resume');
         }
+      }, captureEffects ? async effect => {
+        if (screenshotBattles.has(effect)) return;
+        await page.waitForFunction(effect => {
+          const fx = window.__v4b.state.effects;
+          return effect === 'sword-rain' ? fx.swordRain && fx.rainAge >= .49 : fx.greatswordAge >= .24;
+        }, effect, { timeout: 3000 });
+        screenshotBattles.add(effect);
+        await frozenCapture(effect);
       } : undefined);
     } else if (scene === 'event') {
       if (state.currentNode === 'n3_teahouse') {
@@ -306,6 +358,13 @@ export async function journey(driver, { banner = true, escort = false, failFinal
     } else if (scene === 'offer') {
       await page.waitForTimeout(310);
       await capture('offer');
+      if (captureEffects) await capture('offer-detail', async take => {
+        const card = toCenter((await read()).layout.cards[0]);
+        await drag([card], async () => {
+          await page.waitForFunction(() => window.__v4b.inspecting);
+          await take();
+        });
+      });
       const current = await read();
       if (!tracking.dragged) {
         const from = toCenter(current.layout.cards[0]);

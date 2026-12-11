@@ -53,9 +53,9 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 
-  async function load({ missingIntl = false, legacyWindow = false, realGame = false } = {}) {
+  async function load({ missingIntl = false, legacyWindow = false, realGame = false, dpr = 2, width = 390, benchmark } = {}) {
     await page.goto(address);
-    const intl = await page.evaluate(({ source, jsonFiles, missingIntl, legacyWindow }) => {
+    const intl = await page.evaluate(({ source, jsonFiles, missingIntl, legacyWindow, dpr, width, benchmark }) => {
       const hooks = new Map();
       const calls = {
         resume: 0, suspend: 0, webContexts: 0, webPlays: 0, decodes: 0, audioReads: 0,
@@ -80,8 +80,8 @@ try {
         set Intl(value) { globalThis.Intl = value; },
       };
       let viewport = {
-        windowWidth: 390, windowHeight: 844, pixelRatio: 2,
-        safeArea: { left: 0, top: 38, right: 390, bottom: 810 },
+        windowWidth: width, windowHeight: 844, pixelRatio: dpr,
+        safeArea: { left: 0, top: 38, right: width, bottom: 810 },
       };
       const wx = {
         createCanvas() {
@@ -109,6 +109,7 @@ try {
         createImage: () => new Image(),
         getWindowInfo: legacyWindow ? undefined : () => { calls.windowReads++; return viewport; },
         getSystemInfoSync: () => { calls.legacyReads++; return viewport; },
+        getDeviceInfo: () => ({ benchmarkLevel: benchmark }),
         getMenuButtonBoundingClientRect: () => ({ left: 303, top: 44, right: 381, bottom: 76 }),
         getLaunchOptionsSync: () => ({ query: { seed: 'first' } }),
         setInnerAudioOption: options => { calls.options = options; },
@@ -204,7 +205,7 @@ try {
         calls,
       };
       return { intlAbsent, intlPresent: typeof Intl === 'object', intlPreserved: Intl === originalIntl };
-    }, { source: realGame ? game : demo.text, jsonFiles, missingIntl, legacyWindow });
+    }, { source: realGame ? game : demo.text, jsonFiles, missingIntl, legacyWindow, dpr, width, benchmark });
     assert.deepEqual(intl, { intlAbsent: missingIntl, intlPresent: true, intlPreserved: !missingIntl });
     await page.waitForFunction(() => window.wxTest.state(), null, { timeout: 10000 });
   }
@@ -285,7 +286,7 @@ try {
   assert.deepEqual(records, Array.from({ length: 4 }, () => ({
     uploaded: index.pages.length, released: index.pages.length, framesReleased: true, sourcesReleased: true,
   })), 'each scene releases every atlas page, frame and GPU texture');
-  await load({ realGame: true, missingIntl: true });
+  await load({ realGame: true, missingIntl: true, dpr: 3, benchmark: 20 });
   const wait = scene => page.waitForFunction(scene => window.wxTest.game()?.scene === scene, scene);
   // Presses inside the post-scene-change grace window are ignored by design; wait it out like a player would.
   const ready = () => page.waitForFunction(() => window.wxTest.game()?.inputReady !== false);
@@ -296,6 +297,7 @@ try {
     t.tap(r.x + r.w / 2, r.y + r.h / 2);
   }, id); };
   await wait('title');
+  assert.equal(await page.evaluate(() => window.wxTest.game().layout.resolution), 3);
   await press('start');
   await wait('map');
   assert.ok(await page.evaluate(() => window.wxTest.game().layout.safe.y >= 76 * 360 / 390));
@@ -324,6 +326,12 @@ try {
   await press('resume');
   await page.waitForFunction(() => window.wxTest.game().state.time > 180);
   assert.equal(await page.evaluate(() => window.wxTest.game().paused), false);
+  await load({ realGame: true, dpr: 3, width: 800, benchmark: 8 });
+  await wait('title');
+  const wide = await page.evaluate(() => window.wxTest.game().layout);
+  assert.equal(wide.resolution, 2, 'low benchmark caps HiDPI at 2×');
+  assert.equal(wide.width, 800);
+  assert.ok(wide.safe.x > 185 && wide.safe.x + wide.safe.w < 615, 'wide wx window centers the 430 px stage');
   assert.deepEqual(errors, [], 'wx runtime emitted no page or console errors');
   console.log('V4-B wx shim: real game title → map → battle via touches, capsule-safe HUD, synchronous storage and pause; WebGL 1 pixels, audio and atlas release verified.');
 } finally {
