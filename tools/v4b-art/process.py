@@ -14,7 +14,7 @@ old = {r['id']: r for r in json.load(open(man_path))['assets']} if os.path.exist
 rows = []
 for name in sorted(os.listdir(raw)):
     id = name[:-4]
-    if not name.endswith('.png') or id in SKIP:
+    if not name.endswith('.png') or id in SKIP or id.startswith('ic-'):  # vector icons use node tools/v4b-art/icons.mjs
         continue
     src = os.path.join(raw, name)
     im = Image.open(src)

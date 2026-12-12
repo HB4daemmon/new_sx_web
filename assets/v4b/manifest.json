@@ -133,89 +133,100 @@
    "id": "ic-bell",
    "file": "assets/v4b/ic-bell.webp",
    "w": 256,
-   "h": 247,
-   "sourceSha256": "715d9c467c599e394601104ecb69d171dd09e7b33836aae8e8306df367821694",
-   "bytes": 26620
+   "h": 256,
+   "sourceSha256": "899aa6d261d1d7ee9ef20cea89437f119fc6bc6ec9b715b58b8aaeb8d07dbab8",
+   "bytes": 9368,
+   "source": "tools/v4b-art/icons/ic-bell.svg"
   },
   {
    "id": "ic-censer",
    "file": "assets/v4b/ic-censer.webp",
-   "w": 205,
+   "w": 256,
    "h": 256,
-   "sourceSha256": "eceedf1a764eb4e881b047843ca2a25680a755dcf7063ad21894ebf34dba3c21",
-   "bytes": 26684
+   "sourceSha256": "869f68c47a314a69f3f96c2c2306e0ef3c21deb80f099f4ad727fc67ba52ba97",
+   "bytes": 8464,
+   "source": "tools/v4b-art/icons/ic-censer.svg"
   },
   {
    "id": "ic-dantian",
    "file": "assets/v4b/ic-dantian.webp",
    "w": 256,
-   "h": 210,
-   "sourceSha256": "91642fee78ba23e4196af8dc62a6804b8271f871153d37196b86f0e55c7e1a57",
-   "bytes": 18868
+   "h": 256,
+   "sourceSha256": "eafd6727ae6bef74da5312e9210c47400c45235c3726a007f97bdc3e8ce69b0a",
+   "bytes": 10698,
+   "source": "tools/v4b-art/icons/ic-dantian.svg"
   },
   {
    "id": "ic-fire",
    "file": "assets/v4b/ic-fire.webp",
-   "w": 223,
+   "w": 256,
    "h": 256,
-   "sourceSha256": "72fb9eac564aa533273481953b3970718b8f90c29fcdea756155781b3f0675da",
-   "bytes": 26322
+   "sourceSha256": "fd3088bc2fa29c564380a2106bb413814330b0744797befa90e9806aca14febf",
+   "bytes": 10448,
+   "source": "tools/v4b-art/icons/ic-fire.svg"
   },
   {
    "id": "ic-greatsword",
    "file": "assets/v4b/ic-greatsword.webp",
    "w": 256,
-   "h": 234,
-   "sourceSha256": "ae94ba1693f9189b5f07105882a21c8619b5f737c8088ee16aa2263bd5ef1ee5",
-   "bytes": 25414
+   "h": 256,
+   "sourceSha256": "69bc830d50014a49e8064d7dc983a55736f5c2c58beae651f1746b056242b9dc",
+   "bytes": 11686,
+   "source": "tools/v4b-art/icons/ic-greatsword.svg"
   },
   {
    "id": "ic-ladle",
    "file": "assets/v4b/ic-ladle.webp",
    "w": 256,
-   "h": 195,
-   "sourceSha256": "e4f71b69c13d9c5ba70cf14e1aea649f93c8c4f79ac506522f2156e89079b9c9",
-   "bytes": 19212
+   "h": 256,
+   "sourceSha256": "7ddc337e66c049f91c17505d6e04cdc8e2f6a9f24e0ed10b5f83647cb26edd15",
+   "bytes": 9020,
+   "source": "tools/v4b-art/icons/ic-ladle.svg"
   },
   {
    "id": "ic-pearl",
    "file": "assets/v4b/ic-pearl.webp",
    "w": 256,
-   "h": 232,
-   "sourceSha256": "fcd920166927e3614c28e1f6d77ae479b3b33d4be0624dff7382429945ac2bad",
-   "bytes": 19518
+   "h": 256,
+   "sourceSha256": "e26c09676184293b0f0e81924cee69c6efcfeac10263af0c9f1b0841e2a424c2",
+   "bytes": 9292,
+   "source": "tools/v4b-art/icons/ic-pearl.svg"
   },
   {
    "id": "ic-pipe",
    "file": "assets/v4b/ic-pipe.webp",
    "w": 256,
-   "h": 216,
-   "sourceSha256": "c2c6560081f077450134a7cb6e991eb5eaf8a91439595921a98cab90cd8debad",
-   "bytes": 25030
+   "h": 256,
+   "sourceSha256": "336bbbca46d96f64af39b955645d6dc0c51fda5f7541a18436f64a79ffc05b7d",
+   "bytes": 5162,
+   "source": "tools/v4b-art/icons/ic-pipe.svg"
   },
   {
    "id": "ic-stamp",
    "file": "assets/v4b/ic-stamp.webp",
    "w": 256,
-   "h": 212,
-   "sourceSha256": "a5d754255e588be492bed9b9207a918853386ff2cbc9bcb9f37a9cf98b0afaaa",
-   "bytes": 27688
+   "h": 256,
+   "sourceSha256": "6948200efcbeba24f1429145fd098feaddf98e5f173eb265559bad20639bfe72",
+   "bytes": 7686,
+   "source": "tools/v4b-art/icons/ic-stamp.svg"
   },
   {
    "id": "ic-sword",
    "file": "assets/v4b/ic-sword.webp",
    "w": 256,
-   "h": 190,
-   "sourceSha256": "571b8c3f11cc2ddaa3b875c021a27bd6661885a36b23701b1f2b28cdc2d47666",
-   "bytes": 25378
+   "h": 256,
+   "sourceSha256": "437df9ee3d89efa5231c2bb50a91314065aaa4d9156e71c2bdf165fab2c794fc",
+   "bytes": 8184,
+   "source": "tools/v4b-art/icons/ic-sword.svg"
   },
   {
    "id": "ic-thunder",
    "file": "assets/v4b/ic-thunder.webp",
-   "w": 197,
+   "w": 256,
    "h": 256,
-   "sourceSha256": "8a24c382cd5fc3780ba5d17a9b029e046d287b076d19107fd5c6b4b1590705a5",
-   "bytes": 14894
+   "sourceSha256": "11bd5b83643ad431ae9aac5d589272bcfa9e3e1cd64d5b81e4f50adbc64a8813",
+   "bytes": 10296,
+   "source": "tools/v4b-art/icons/ic-thunder.svg"
   },
   {
    "id": "rl-abacus",
