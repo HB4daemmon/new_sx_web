@@ -7,6 +7,15 @@ const browser = await launch();
 try {
   const d = await makeDriver(browser, { width: 393, height: 659, dpr: 3 });
   const { page, read, wait, load, press, tap, drag, rotate, advance, speed, open } = d;
+  // Exercise the native-label path with real touch events. A browser test cannot verify a physical tick.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'vibrate', { value: undefined });
+    Object.defineProperty(HTMLInputElement.prototype, 'switch', { value: true });
+    window.switchTaps = 0;
+    document.addEventListener('change', e => {
+      if (e.isTrusted && e.target.matches('input[switch]')) window.switchTaps++;
+    });
+  });
   await load();
   await wait('title');
   assert.equal((await read()).layout.resolution, 3);
@@ -80,7 +89,9 @@ try {
   assert.equal(next.state.commandCount, battle.state.commandCount);
   assert.equal(next.state.top, battle.state.top);
   assert.equal(next.state.stats.casts, battle.state.stats.casts);
+  assert.equal(await page.evaluate(() => window.switchTaps), 0, 'drag and inspect never toggle a switch');
   await tap(ready);
+  await page.waitForFunction(() => window.switchTaps === 1, null, { timeout: 2000 });
   assert.equal((await read()).state.stats.casts, battle.state.stats.casts + 1, 'short tap still releases');
   const empty = (await read()).layout.slots.find(slot => !slot.art);
   await drag([empty], () => page.waitForFunction(() => window.__v4b.inspecting));
@@ -103,6 +114,7 @@ try {
   await press('back');
   await press('resume');
   assert.equal(await page.evaluate(() => window.__v4b.hash()), pausedHash);
+  assert.equal(await page.evaluate(() => window.switchTaps), 1, 'only a successful release arms one trusted click');
   assert.deepEqual(d.errors, []);
   console.log('V4-B polish: HiDPI setting, staged tap/drag swap and restore, held red seal, and scrollable pause codex verified.');
 } finally {
