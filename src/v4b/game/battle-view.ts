@@ -5,6 +5,7 @@ import type { SlotIndex } from '../core/slots.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import { blade, flashMark, ImpactField, lightning, shockwave, spriteEffect, type ImpactKind } from '../render/effects.js';
+import { ParticleBudget, Sigils, SpellCircles } from '../render/sigils.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
 import { C, M } from '../ui/theme.js';
@@ -47,6 +48,9 @@ export class BattleView {
   private readonly lights: Lights;
   private readonly rainLights: Lights;
   private readonly shade = batch();
+  private readonly budget = new ParticleBudget();
+  private readonly circles: SpellCircles;
+  private readonly rainSigils: Sigils;
   private readonly bars = batch();
   private readonly rain = batch();
   private readonly rainGlow = batch();
@@ -106,20 +110,22 @@ export class BattleView {
     this.background = image(this.world, atlas, ['bg-dusk', 'bg-cave', 'bg-peak'][act - 1], 0, 0, 1, 1, true);
     this.clouds = cloudRow(this.cloudLayer, atlas, run.battle?.clouds.length ?? 0, { x: 0, y: 0, w: 360, h: 48 });
     this.hero = image(this.world, atlas, 'hero', 0, 0, 69, 112);
-    this.lights = new Lights(atlas, 20);
+    this.circles = new SpellCircles(atlas);
+    this.rainSigils = new Sigils(atlas, 3);
+    this.lights = new Lights(atlas, 24);
     this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.mobs, this.ink, this.shades, this.shade, this.lights.root, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.mobs, this.ink, this.shades, this.shade, this.circles.sigils.root, this.lights.root, this.glow, this.magic);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 23, kai: true, color: C.gold, outline: 3 });
       text.visible = false;
       return { text, age: 1, x: 0, y: 0 };
     });
-    this.wheel = new WheelView(atlas);
+    this.wheel = new WheelView(atlas, this.budget);
     this.root.addChild(this.world, this.wheel.root, this.effectsLayer);
     this.wheel.attachFlow(this.beadLayer);
     this.rainGlow.blendMode = 'add';
-    this.effectsLayer.addChild(this.bars, this.rainLights.root, this.rainGlow, this.rain);
+    this.effectsLayer.addChild(this.bars, this.rainSigils.root, this.rainLights.root, this.rainGlow, this.rain);
     this.cut = image(this.effectsLayer, atlas, 'hero-cut', 0, 0, 355, 245);
     this.comboText = label(this.root, '', 0, 0, { size: 33, kai: true, color: C.gold, outline: 5 });
     this.comboText.anchor.set(1, .5);
@@ -168,12 +174,16 @@ export class BattleView {
     this.freeze = Math.max(this.freeze, .064);
   }
 
-  private castArt(art: keyof typeof COPY.arts, p: Point, heavy: boolean, tier: number) {
+  private castArt(art: keyof typeof COPY.arts, p: Point, heavy: boolean, tier: number, sealed: boolean) {
     const [kind, color] = IMPACT[art] ?? ['ring', C.gold];
     if (art === 'thunder') this.lightningFlash = true;
     const size = heavy ? 108 : (art === 'bell' ? 73 : 48) + tier * 9;
+    if (art === 'sword' || art === 'bell' || art === 'fire' || art === 'greatsword' || art === 'thunder' || heavy) {
+      const radius = art === 'sword' ? 78 : 1.21 * size;
+      this.circles.open(p.x, p.y, radius, color, art === 'greatsword' ? .14 : .065, sealed);
+    }
     if (art === 'sword') {
-      this.effects.burst(p, 22, 'ring', JADE, false, this.simple);
+      this.effects.burst(p, 40, 'ring', JADE, false, this.simple);
     } else if (art === 'fire' || art === 'bell' || art === 'thunder' || art === 'greatsword' || art === 'pearl' || heavy) {
       this.effects.burst(p, size, kind, color, heavy, this.simple);
     }
@@ -286,7 +296,7 @@ export class BattleView {
           const target = contact?.type === 'hit' ? contact : beat?.primary();
           const p = target ? project(L, target.lane, target.z) : { x: L.cx, y: L.lineY - 35 };
           const point = event.art === 'bell' || event.art === 'sword' ? { x: L.cx, y: L.lineY - 43 } : p;
-          this.castArt(event.art, point, loud, event.tier);
+          this.castArt(event.art, point, loud, event.tier, event.castKind === 'player_manual');
           if (loud) {
             this.freeze = Math.max(this.freeze, .08);
             this.flash = .20;
@@ -368,7 +378,7 @@ export class BattleView {
     this.hero.x -= 4 * kick;
     this.lights.clear();
     this.shade.clear();
-    const shadow = Math.max(0, 1 - this.sealAge / .46, 1 - this.cutAge / .2);
+    const shadow = Math.max(0, 1 - this.sealAge / .46, 1 - this.cutAge / .2, (1 - this.cutAge) * .44);
     if (shadow > 0) this.shade.rect(-18, -18, stage.width + 36, L.lineY + 46).fill({ color: '#060510', alpha: .74 * shadow });
     if (beat && active) {
       const wheel = beat.wheel;
@@ -383,14 +393,20 @@ export class BattleView {
       this.danTotal = wheel.dantianTotalMilli;
       this.danReady = wheel.canUseUltimate;
     }
+    // Reserve moving beads/orbs even if their first draw is delayed. Burst events precede draw().
+    const blades = this.rainActive && this.cutAge <= 1.09 ? (this.simple ? 12 : 27) : 0;
+    this.budget.reset(this.effects.activeParticles + this.orbs.length + this.beads.length + blades);
+    const glow = this.glow.clear();
+    const fx = this.magic.clear();
+    this.circles.draw(dt, this.simple, fx, glow, this.lights, this.budget);
+    this.cinematic(stage);
     const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
     const g = this.ink.clear();
-    const fx = this.magic.clear();
-    const glow = this.glow.clear();
     const shadows = this.shadows.clear();
     const color = this.simple ? C.ink : '#1e1330';
     if (active && !this.simple) {
-      for (let i = 0; i < 8; i++) {
+      const motes = this.budget.take(8);
+      for (let i = 0; i < motes; i++) {
         const x = (i * 97 + this.clock * (14 + i * 3)) % (stage.width + 30) - 15;
         const y = stage.safe.y + (i * 151 + this.clock * 22) % (L.lineY - stage.safe.y + 25);
         fx.ellipse(x, y, 3.1, 1.5).fill({ color: '#f9866b', alpha: .44 });
@@ -559,7 +575,6 @@ export class BattleView {
           .quadraticCurveTo(x + side * 16, y - 37, x, y).fill({ color: C.cinnabar, alpha: 1 - t });
       }
     }
-    this.cinematic(stage);
     this.comboText.visible = this.combo > 1 && this.cutAge >= .84;
     if (this.comboText.visible) {
       this.comboText.text = format(COPY.ui.combo, { n: this.combo });
@@ -613,7 +628,7 @@ export class BattleView {
         const a = Math.sin(u * Math.PI);
         const tx = from.x + dx * u ** 2.5 + bend * a, ty = from.y + dy * u ** 2.5 - lift * a;
         g.moveTo(px, py).lineTo(tx, ty).stroke({ color, width: (7 - j) * 1.25, alpha: alpha * (7 - j) / 8, cap: 'round' });
-        if (j % 2 === 0) g.circle(tx + 7 * arc, ty - 4, 1.35).fill({ color: C.paperHi, alpha: alpha * .8 });
+        if (j % 2 === 0 && this.budget.take(1)) g.circle(tx + 7 * arc, ty - 4, 1.35).fill({ color: C.paperHi, alpha: alpha * .8 });
         px = tx; py = ty;
       }
     }
@@ -623,6 +638,7 @@ export class BattleView {
 
   private cinematic(stage: Stage) {
     this.rainLights.clear();
+    this.rainSigils.clear();
     const bars = this.bars.clear();
     const rain = this.rain.clear();
     const glow = this.rainGlow.clear();
@@ -653,7 +669,24 @@ export class BattleView {
     this.cut.rotation = -.04;
     this.cut.alpha = alpha;
     if (!this.rainActive) return;
-    const count = this.simple ? 14 : 24;
+    if (!this.simple) {
+      const fade = Math.min(1, life * 4, (1 - life) * 3.5);
+      const base = L.lineY - (L.lineY - L.horizonY) * .28;
+      const r = 172 * (1 - (1 - Math.min(1, life * 3)) ** 3);
+      this.rainSigils.show(L.cx, base, r, .46, life, JADE, fade);
+      this.rainSigils.show(L.cx, base, r * .63, .46, -life * 2, C.gold, fade * .92);
+      this.rainSigils.show(L.cx, cy, 146, 1, -life, C.gold, .48 * alpha);
+      this.rainLights.add(L.cx, base, r * 1.22, 63, '#3dceab', fade * .59);
+      const dust = this.budget.take(50);
+      for (let j = 0; j < dust; j++) {
+        const a = j * 2.4 + life, u = (life * 1.9 + j * .381) % 1;
+        const x = L.cx + Math.cos(a) * r * .91;
+        const y = base + Math.sin(a) * r * .43 - u * u * (62 + j % 9 * 12);
+        glow.moveTo(x, y).lineTo(x + 3 * u, y - 2 - u * 13)
+          .stroke({ color: j % 2 ? C.gold : JADE, width: 1.55, alpha: fade * Math.sin(u * Math.PI) });
+      }
+    }
+    const count = this.simple ? 12 : 27;
     for (let i = 0; i < count; i++) {
       const offset = .045 + (i % 8) * .042 + Math.floor(i / 8) * .112;
       const t = (life - offset) / (.21 + (i % 3) * .035);
@@ -670,7 +703,8 @@ export class BattleView {
         if (!this.simple) this.rainLights.add(x, y, 58, 37, JADE, 1 - hit);
         flashMark(rain, x, y, 19 * (1 - hit) + 3, C.paperHi, 1 - hit);
         shockwave(rain, x, y, 7 + hit * 35, .29, JADE, 1 - hit);
-        if (!this.simple) for (let j = 0; j < 4; j++) {
+        const shards = this.simple ? 0 : this.budget.take(8);
+        for (let j = 0; j < shards; j++) {
           const dx = Math.cos(i + j * 2.4) * 39, dy = -12 - (i + 11 * j) % 29;
           rain.moveTo(x + dx * hit, y + dy * hit).lineTo(x + dx * hit * .63, y + dy * hit * .63)
             .stroke({ color: j % 2 ? C.gold : C.paperHi, width: 2, alpha: 1 - hit });
@@ -696,8 +730,9 @@ export class BattleView {
     blade(g, glow, x, y, direction, 32 + (1 - t) * 27, shot.pierce ? 7 : 5, color, .98, !this.simple);
     if (this.simple || !showTrail || color !== JADE) return;
     const length = Math.min(120, Math.hypot(dx, dy));
-    for (let i = 0; i < 7; i++) {
-      const u = (t * 2 + i / 7) % 1;
+    const sparks = this.budget.take(11);
+    for (let i = 0; i < sparks; i++) {
+      const u = (t * 2 + i / sparks) % 1;
       const trailX = x - Math.cos(direction) * length * u + Math.sin(i * 7 + shot.uid) * 13;
       const trailY = y - Math.sin(direction) * length * u;
       flashMark(g, trailX, trailY, 3.8 * (1 - u), i % 2 ? color : C.paperHi, 1 - u);

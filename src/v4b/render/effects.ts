@@ -42,20 +42,24 @@ export function spriteEffect({ ice = 0, grey = 0 } = {}) {
 
 export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost';
 type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
-type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: ImpactKind; spin: number };
+type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: ImpactKind; ray: boolean; spin: number };
 
 // Circular pools recycle the oldest particles in dense waves with no per-frame object churn.
 export class ImpactField {
   private readonly impacts: Impact[] = Array.from({ length: 32 }, () =>
     ({ x: 0, y: 0, age: 1, life: 0, size: 0, kind: 'ring', color: C.paperHi, seed: 0 }));
-  private readonly particles: Particle[] = Array.from({ length: 112 }, () =>
-    ({ x: 0, y: 0, age: 1, life: 0, vx: 0, vy: 0, size: 0, color: C.ink, kind: 'ring', spin: 0 }));
+  private readonly particles: Particle[] = Array.from({ length: 156 }, () =>
+    ({ x: 0, y: 0, age: 1, life: 0, vx: 0, vy: 0, size: 0, color: C.ink, kind: 'ring', ray: false, spin: 0 }));
   private nextImpact = 0;
   private nextParticle = 0;
   private sequence = 0;
 
   get activeImpacts() { return this.impacts.filter(point => point.age < point.life).length; }
-  get activeParticles() { return this.particles.filter(point => point.age < point.life).length; }
+  get activeParticles() {
+    let active = 0;
+    for (const p of this.particles) if (p.age < p.life) active++;
+    return active;
+  }
 
   newestAge(kind: ImpactKind) {
     let age = Infinity;
@@ -73,24 +77,25 @@ export class ImpactField {
       life: kind === 'greatsword' ? .59 : kind === 'lightning' ? .35 : kind === 'bell' ? .57 :
         kind === 'fire' ? .42 : kind === 'slash' ? .30 : big ? .48 : .21 });
     if (simple) return;
-    const count = big ? 39 : kind === 'ring' ? 5 : size > 38 ? 27 : 9;
+    const count = big ? 68 : kind === 'ring' ? 8 : size > 38 ? 48 : 17;
     const delay = kind === 'greatsword' ? .14 : kind === 'ring' || kind === 'slash' ? 0 : .065;
     for (let i = 0; i < count; i++) {
       const particle = this.particles[this.nextParticle];
       this.nextParticle = (this.nextParticle + 1) % this.particles.length;
       const a = seed + i * 2.399;
-      const speed = (big ? 540 : 400) * (.39 + (i % 7) * .13);
-      const rock = kind === 'greatsword' && i % 3 !== 0;
-      const fire = kind === 'fire';
-      const bell = kind === 'bell';
-      const tint = rock ? (i % 2 ? C.ink : '#92715d') : i % 3 ? color : C.paperHi;
+      const ray = i % 4 === 0;
+      const speed = (big ? 590 : 455) * (.39 + (i % 7) * .13) * (ray ? 1.55 : 1);
+      const rock = kind === 'greatsword' && i % 3 !== 0 && !ray;
+      const fire = kind === 'fire' && !ray;
+      const bell = kind === 'bell' && !ray;
+      const tint = ray ? '#fff7d4' : rock ? (i % 2 ? C.ink : '#92715d') : i % 3 ? color : C.paperHi;
       const offset = bell ? size * .8 : fire ? size * .51 : 0;
-      Object.assign(particle, { x: p.x + Math.cos(a) * offset, y: p.y + Math.sin(a) * offset * (bell ? .24 : .78), age: -delay - (i % 4) * .009,
+      Object.assign(particle, { x: p.x + Math.cos(a) * offset, y: p.y + Math.sin(a) * offset * (bell ? .24 : .78), age: -delay - (i % 4) * .017,
         life: (rock ? .5 : fire ? .43 : bell ? .35 : .18) + i % 5 * .038,
         vx: Math.cos(a) * speed * (fire ? .65 : 1),
         vy: fire ? -speed * 1.12 : rock ? -speed * .88 : Math.sin(a) * speed * (bell ? .26 : 1),
-        size: (rock ? 3.2 : big ? 1.25 : .9) + (i % 4) * .66, color: tint, spin: a,
-        kind: rock ? 'greatsword' : kind === 'greatsword' ? 'ring' : kind });
+        size: (rock ? 3.2 : big ? 1.25 : .9) + (i % 4) * .66, color: tint, ray, spin: a,
+        kind: ray ? 'ring' : rock ? 'greatsword' : kind === 'greatsword' ? 'ring' : kind });
     }
   }
 
@@ -208,7 +213,11 @@ export class ImpactField {
           .fill({ color: p.color, alpha });
         if (Math.sin(p.spin) > .62) flashMark(g, x, y, size * 1.6, C.paperHi, alpha);
       } else {
-        const length = .049 * Math.exp(-drag * t);
+        const length = .059 * Math.exp(-drag * t);
+        if (p.ray) {
+          glow.moveTo(x, y).lineTo(x - p.vx * length * 1.5, y - p.vy * length * 1.5)
+            .stroke({ color: '#ffb84e', alpha: .27 * alpha, width: size * 2 });
+        }
         const sx = p.vy * .0037, sy = -p.vx * .0037;
         g.poly([x + sx, y + sy, x + p.vx * .008, y + p.vy * .008, x - sx, y - sy,
           x - p.vx * length, y - p.vy * length], true).fill({ color: p.color, alpha });

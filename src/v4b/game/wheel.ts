@@ -1,6 +1,7 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Run } from '../core/run.js';
 import { SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS, type SlotIndex, type WheelSlot } from '../core/slots.js';
+import { ParticleBudget, Sigils } from '../render/sigils.js';
 import { Lights } from '../render/lights.js';
 import { flashMark } from '../render/effects.js';
 import { SLOT_STEP } from '../ui/layout.js';
@@ -30,6 +31,7 @@ export class WheelView {
   private readonly stream = ink();
   private readonly frame = ink();
   private readonly lights: Lights;
+  private readonly sigils: Sigils;
   private readonly shine = ink();
   private readonly charge = ink();
   private readonly titlePlate = ink();
@@ -48,9 +50,10 @@ export class WheelView {
   private frameFlash = 0;
   private titleWidth = 0;
 
-  constructor(private readonly atlas: Art) {
-    this.lights = new Lights(atlas, 10);
-    this.root.addChild(this.gear, this.stream, this.lights.root, this.frame, this.shine);
+  constructor(private readonly atlas: Art, private readonly budget = new ParticleBudget()) {
+    this.lights = new Lights(atlas, 14);
+    this.sigils = new Sigils(atlas, 9);
+    this.root.addChild(this.gear, this.stream, this.lights.root, this.sigils.root, this.frame, this.shine);
     this.frame.regularPoly(0, 0, 47, 8, Math.PI / 8).fill(C.goldBtn).stroke({ color: C.ink, width: 3 })
       .regularPoly(0, 0, 43, 8, Math.PI / 8).stroke({ color: C.gold, width: 1.5 });
     this.shine.regularPoly(0, 0, 47, 8, Math.PI / 8).stroke({ color: C.paperHi, width: 3.5 });
@@ -127,6 +130,7 @@ export class WheelView {
     this.shine.scale.set(1 + this.frameFlash * .064);
     this.stream.clear();
     this.lights.clear();
+    this.sigils.clear();
     if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple);
 
     const geometry = slots.map(slot => {
@@ -172,6 +176,14 @@ export class WheelView {
       if (slot.art && !options.simple && (full || item.rise < .33)) {
         this.lights.add(p.x, p.y, 82, 82, TIER[tier], item.rise < .33 ? 1 : .6 + .18 * breathe);
       }
+      if (!options.simple && slot.art && item.rise < .47) {
+        const t = item.rise / .47;
+        this.sigils.show(p.x, p.y, 46 + 23 * t, 1, t * .9, TIER[tier], 1 - t * t);
+      }
+      if (!options.simple && item.broken < .42) {
+        const t = item.broken / .42;
+        this.sigils.show(p.x, p.y, 49 + 46 * t, 1, -t * .95, '#ff573d', 1 - t * t);
+      }
       if (slot.art && full) {
         aura.regularPoly(0, 0, 43, 8, .38).fill('#501723').stroke({ color: '#d8ac67', width: 1.5 });
         if (!options.simple) {
@@ -183,15 +195,17 @@ export class WheelView {
         const t = item.rise / .36;
         const radius = r + 15 * (1 - (1 - t) ** 3);
         aura.circle(0, 0, radius).stroke({ color: t < .18 ? C.paperHi : TIER[tier], width: 5 - t * 4, alpha: 1 - t });
-        if (!options.simple) for (let i = 0; i < 8; i++) {
-          const a = i * TAU / 8 + t * .45;
+        const points = options.simple ? 0 : this.budget.take(17);
+        for (let i = 0; i < points; i++) {
+          const a = i * TAU / points + t * .45;
           const d = radius + t * (6 + i % 3 * 8);
-          flashMark(sparks, d * Math.cos(a), d * Math.sin(a), (1 - t) * 7, i % 2 ? C.paperHi : C.gold);
+          flashMark(sparks, d * Math.cos(a), d * Math.sin(a), (1 - t) * (3 + i % 5), i % 2 ? C.paperHi : C.gold);
         }
       }
       if (item.broken < .38 && !options.simple) {
         const t = item.broken / .38;
-        for (let i = 0; i < 6; i++) {
+        const scraps = this.budget.take(13);
+        for (let i = 0; i < scraps; i++) {
           const a = i * 2.4, d = 9 + (1 - (1 - t) ** 3) * (25 + i * 3);
           sparks.regularPoly(-29 + Math.cos(a) * d, -25 + Math.sin(a) * d + t * t * 26, 6 - t * 4, 4, a + t * 8)
             .fill({ color: C.cinnabar, alpha: 1 - t }).stroke({ color: C.gold, width: 1, alpha: 1 - t });
@@ -287,6 +301,14 @@ export class WheelView {
     const absorb = Math.sin(Math.PI * Math.min(1, this.danPulse / .28));
     const pulse = ready ? .08 * beat : .06 * ratio * Math.sin(seconds * (3 + ratio * 4));
     if (!simple) this.lights.add(x, y, 66, 66, '#ff9c38', ready ? .96 : ratio * .58);
+    if (!simple && ratio > 0) {
+      this.sigils.show(x, y, 41 + ratio * 8, 1, seconds * .75, C.gold, ready ? .98 : ratio * .54);
+      if (ready) this.sigils.show(x, y, 68 + beat * 5, 1, -seconds * .56, '#ffb53b', .68 + beat * .25);
+    }
+    if (!simple && this.releaseAge < .56) {
+      const u = this.releaseAge / .56;
+      this.sigils.show(x, y, 43 + u * 129, 1, u * 1.5, C.gold, 1 - u);
+    }
     if (ready) {
       const t = seconds * 1.1 % 1;
       g.regularPoly(x, y, r + 8, 6, seconds * .65).fill('#4b2520').stroke({ color: C.gold, width: 1.5 })
@@ -304,10 +326,11 @@ export class WheelView {
       draw(1, '#645273');
       if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : '#ffc746');
     }
-    if (!simple && ratio > 0) for (let i = 0; i < 3 + ratio * 5; i++) {
+    const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(4 + ratio * 14)) : 0;
+    for (let i = 0; i < sparks; i++) {
       const u = (i * .381 + seconds * (.65 + ratio * .55)) % 1;
       const a = i * 2.4 + u * 1.8;
-      const radius = 23 + 19 * (1 - u);
+      const radius = 23 + (ready ? 45 : 25) * (1 - u);
       flashMark(g, x + Math.cos(a) * radius, y + Math.sin(a) * radius, 4 * Math.sin(u * Math.PI), C.gold);
     }
     if (this.releaseAge > .11 && this.releaseAge < .5) {
@@ -343,7 +366,7 @@ export class WheelView {
         g.moveTo(x, y - 21).bezierCurveTo(cx, cy - 18, dx, dy + 20, endX, endY)
           .stroke({ color: '#74ebc2', width: 1.4, alpha: .58 });
       }
-      const count = simple ? 2 : 4;
+      const count = this.budget.take(simple ? 2 : 5);
       for (let i = 0; i < count; i++) {
         const phase = ((i + beat + lane * .35) / count) % 1;
         const t = phase * (.36 + .64 * phase), q = 1 - t;
@@ -358,7 +381,13 @@ export class WheelView {
             .quadraticCurveTo((tx + px) / 2, (ty + py) / 2 + 12, px, py)
             .fill({ color: '#91ffe0', alpha: .78 });
           flashMark(g, px, py, 5 + t * 3, C.paperHi);
-          g.circle(tx, ty - 8, 1.5).fill('#a8ffd6').circle(tx + 7, ty + 8, 1.2).fill(C.paperHi);
+          this.lights.add(px, py, 25, 19, '#6ff8cf', .5 + t * .45);
+          const motes = this.budget.take(3);
+          for (let j = 0; j < motes; j++) {
+            const a = seconds * 6 + i * 4 + j * 2;
+            const d = (1 - t) * 10 + 4;
+            g.circle(tx + j * 4, ty + Math.sin(a) * d, 1 + j * .34).fill(j % 2 ? '#a8ffd6' : C.paperHi);
+          }
         }
         g.circle(px, py, 1.7 + 2 * t).fill(C.paperHi);
       }
