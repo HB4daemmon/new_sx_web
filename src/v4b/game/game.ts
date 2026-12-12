@@ -42,14 +42,15 @@ const backgroundForAct = ['bg-dusk', 'bg-cave', 'bg-peak'] as const;
 const STATS = 'v4b.presentation-stats';
 const SOUND_FILE = 'assets/tap.wav';
 const CUES: Record<Sound, string> = {
-  tap: '0,0.095', tooth: '0.5,0.538', hit: '1,1.135',
-  seal: '1.5,1.745', ultimate: '2,2.46', clear: '2.5,2.83',
-  sword: '3,3.12', fire: '3.5,3.8', thunder: '4,4.42', bell: '4.5,4.92',
-  greatsword: '5,5.48', kill: '5.5,5.65', orb: '6,6.10',
-  tier1: '6.5,6.75', tier2: '7,7.25', tier3: '7.5,7.82', ready: '8,8.3', bead: '8.5,8.57',
+  tap: '0,0.095', tooth: '0.105,0.143', hit: '0.153,0.288', seal: '0.298,0.543',
+  ultimate: '0.553,1.013', clear: '1.023,1.353', sword: '1.363,1.483', fire: '1.493,1.793',
+  thunder: '1.803,2.223', bell: '2.233,2.653', greatsword: '2.663,3.143', kill: '3.153,3.303',
+  orb: '3.313,3.413', tier1: '3.423,3.673', tier2: '3.683,3.933', tier3: '3.943,4.263',
+  ready: '4.273,4.573', bead: '4.583,4.653', wall: '4.663,4.923', drum: '4.933,5.223',
+  clank: '5.233,5.353',
 };
 const SOUND_GAP: Partial<Record<Sound, number>> = {
-  hit: 45, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 105, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
+  wall: 160, clank: 70, hit: 35, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 105, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
 };
 const WHEEL_ART = ['fx-light', 'fx-sigil', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
@@ -128,6 +129,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let holdPresentation = false;
   const soundAt = new Map<Sound, number>();
   let vibrationAt = -Infinity;
+  let vibrationMs = 0;
   let mapOffset = 0;
   let mapGoal = 0;
   let routeArea: Box | undefined;
@@ -177,17 +179,18 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     for (const child of layer.removeChildren()) if (child !== mapPanel) child.destroy({ children: true });
   };
 
-  function play(sound: Sound, heavy = false) {
+  function play(sound: Sound, heavy = false, ms = sound === 'tooth' ? 10 : 0) {
     const now = performance.now();
     if (!muted && now - (soundAt.get(sound) ?? -Infinity) >= (SOUND_GAP[sound] ?? 0)) {
       soundAt.set(sound, now);
       if (platform.audio.playCue) platform.audio.playCue(sound, heavy);
       else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`);
     }
-    const light = sound === 'tooth' || sound === 'tier1' || sound === 'tier2' || sound === 'orb';
-    if ((heavy || light) && now - vibrationAt >= (heavy ? 95 : sound === 'orb' ? 330 : 40)) {
+    // Do not let a weaker cue truncate a stronger vibration in the same volley.
+    if (ms && (ms === 25 || ms === 40 || ms > vibrationMs || now - vibrationAt >= Math.max(ms, vibrationMs, 35))) {
       vibrationAt = now;
-      platform.vibrate(heavy ? 'medium' : 'light');
+      vibrationMs = ms;
+      platform.vibrate(ms <= 25 ? 'light' : ms < 80 ? 'medium' : 'heavy', ms);
     }
   }
 

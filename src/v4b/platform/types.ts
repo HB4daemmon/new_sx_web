@@ -26,7 +26,7 @@ export interface LogicalPointer {
 export type Unsubscribe = () => void;
 export type LaunchQuery = Readonly<Record<string, string>>;
 export type Sound = 'tap' | 'tooth' | 'hit' | 'seal' | 'ultimate' | 'clear' |
-  'sword' | 'fire' | 'thunder' | 'bell' | 'greatsword' | 'kill' | 'orb' | 'tier1' | 'tier2' | 'tier3' | 'ready' | 'bead';
+  'sword' | 'fire' | 'thunder' | 'bell' | 'greatsword' | 'kill' | 'orb' | 'tier1' | 'tier2' | 'tier3' | 'ready' | 'bead' | 'wall' | 'drum' | 'clank';
 export type Vibration = 'light' | 'medium' | 'heavy';
 
 export interface PlatformAdapter {
@@ -51,7 +51,7 @@ export interface PlatformAdapter {
     playSfx(path: string): void;
     playCue?(sound: Sound, heavy: boolean): void;
   };
-  vibrate(type: Vibration): void;
+  vibrate(type: Vibration, milliseconds?: number): void;
   onPointer(logicalSize: () => Size, listener: (pointer: LogicalPointer) => void): Unsubscribe;
   /** Save synchronously inside the listener. */
   onHide(listener: () => void): Unsubscribe;

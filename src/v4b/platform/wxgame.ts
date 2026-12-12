@@ -174,7 +174,7 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
       remove: key => api.removeStorageSync(key),
     },
     audio,
-    vibrate: type => api.vibrateShort({ type }),
+    vibrate(type) { try { api.vibrateShort?.({ type }); } catch { /* Device has no haptics. */ } },
     onPointer(logicalSize, listener) {
       const phases = [
         ['down', 'onTouchStart', 'offTouchStart'],

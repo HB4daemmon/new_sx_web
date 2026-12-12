@@ -1,3 +1,4 @@
+import { webHaptics } from './web-haptics.js';
 import { Audio } from '../ui/audio.js';
 import { createShortAudio } from './audio.js';
 import { logicalPointer, unavailable, type LogicalPointer, type PlatformAdapter, type Sound, type Viewport } from './types.js';
@@ -5,7 +6,7 @@ import { logicalPointer, unavailable, type LogicalPointer, type PlatformAdapter,
 const synthCue: Record<Sound, Parameters<Audio['play']>[0]> = {
   tap: 'ui', tooth: 'rotate', hit: 'hit', seal: 'cast', ultimate: 'slash', clear: 'win',
   sword: 'swish', fire: 'fire', thunder: 'thunder', bell: 'bell', greatsword: 'boom', kill: 'kill', orb: 'orb',
-  tier1: 'tier', tier2: 'tier', tier3: 'tier', ready: 'ready', bead: 'bead',
+  tier1: 'tier', tier2: 'tier', tier3: 'tier', ready: 'ready', bead: 'bead', wall: 'wall', drum: 'drum', clank: 'clank',
 };
 const cueInterval: Partial<Record<Sound, number>> = { thunder: 110, bell: 140, ultimate: 250, greatsword: 210 };
 
@@ -47,6 +48,7 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
 
   const launchQuery = () => Object.fromEntries(new URLSearchParams(location.search));
   const synth = new Audio();
+  const haptics = webHaptics(canvas);
   const recent = new Map<Sound, number>();
   let packaged = false;
   const audio = createShortAudio(() => {
@@ -119,8 +121,9 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
         } catch { /* The game can continue on devices without WebAudio. */ }
       },
     },
-    vibrate: type => { navigator.vibrate?.({ light: 10, medium: 20, heavy: 35 }[type]); },
+    vibrate: haptics.vibrate,
     onPointer(logicalSize, listener) {
+      haptics.attach();
       const phases = {
         pointerdown: 'down', pointermove: 'move', pointerup: 'up', pointercancel: 'cancel',
       } as const;
@@ -129,13 +132,14 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
         if (phase === 'down') canvas.setPointerCapture(event.pointerId);
         const bounds = canvas.getBoundingClientRect();
         if (viewport.width && viewport.height) {
-          listener(logicalPointer(phase, event.pointerId,
-            event.clientX - bounds.left, event.clientY - bounds.top, viewport, logicalSize()));
+          haptics.pointer(event, () => listener(logicalPointer(phase, event.pointerId,
+            event.clientX - bounds.left, event.clientY - bounds.top, viewport, logicalSize())));
         }
       };
       const events = Object.keys(phases) as (keyof typeof phases)[];
       for (const event of events) canvas.addEventListener(event, onPointer);
       return () => {
+        haptics.dispose();
         for (const event of events) canvas.removeEventListener(event, onPointer);
       };
     },

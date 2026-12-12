@@ -91,7 +91,7 @@ export async function buildAtlas(destination, format = 'webp') {
   await writeFile(path.join(destination, 'index.json'), JSON.stringify({ pages: sheets }));
 }
 
-// Synthesized mono cues in fixed half-second regions of the packaged WAV.
+// Synthesized mono cues packed consecutively with a short guard interval of the packaged WAV.
 const tones = [
   { seconds: .095, pitch: 740, sweep: -2200, bright: 0 },
   { seconds: .038, pitch: 1120, sweep: -8100, bright: .15 },
@@ -111,12 +111,15 @@ const tones = [
   { seconds: .32, pitch: 1175, sweep: 0, bright: .22 },
   { seconds: .30, pitch: 784, sweep: 0, bright: .18, second: 1175 },
   { seconds: .07, pitch: 1500, sweep: 2800, bright: .08, volume: .32 },
+  { seconds: .26, pitch: 90, sweep: -92, bright: .2, noise: .54 },
+  { seconds: .29, pitch: 120, sweep: -139, bright: .22, noise: .14 },
+  { seconds: .12, pitch: 1650, sweep: -615, bright: .3 },
 ];
 
 export async function writeTapSound(outputDir) {
   const rate = 16000;
-  const stride = rate / 2;
-  const samples = stride * (tones.length - 1) + Math.ceil(rate * tones.at(-1).seconds);
+  const gap = Math.round(rate * .01);
+  const samples = tones.reduce((n, tone) => n + Math.round(rate * tone.seconds) + gap, 0);
   const bytes = Buffer.alloc(44 + samples * 2);
   bytes.write('RIFF', 0);
   bytes.writeUInt32LE(bytes.length - 8, 4);
@@ -131,8 +134,9 @@ export async function writeTapSound(outputDir) {
   bytes.write('data', 36);
   bytes.writeUInt32LE(samples * 2, 40);
   let noise = 351071;
-  for (const [index, tone] of tones.entries()) {
-    const length = Math.ceil(rate * tone.seconds);
+  let start = 0;
+  for (const tone of tones) {
+    const length = Math.round(rate * tone.seconds);
     for (let i = 0; i < length; i++) {
       const split = tone.second ? Math.round(rate * .08) : length;
       const second = i >= split;
@@ -142,8 +146,9 @@ export async function writeTapSound(outputDir) {
       noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0;
       const grit = (noise / 2 ** 31 - 1) * (tone.noise ?? 0) * (1 - i / length);
       const signal = Math.sin(position * Math.PI * 2) + tone.bright * Math.sin(position * Math.PI * 4.8) + grit;
-      bytes.writeInt16LE(Math.round(signal * envelope * 7800 * (tone.volume ?? 1)), 44 + (index * stride + i) * 2);
+      bytes.writeInt16LE(Math.round(signal * envelope * 7800 * (tone.volume ?? 1)), 44 + (start + i) * 2);
     }
+    start += length + gap;
   }
   await mkdir(outputDir, { recursive: true });
   await writeFile(path.join(outputDir, 'tap.wav'), bytes);
