@@ -123,6 +123,15 @@
    "source": "tools/v4b-art/icons/fx-light.svg"
   },
   {
+   "id": "fx-sigil",
+   "file": "assets/v4b/fx-sigil.webp",
+   "w": 512,
+   "h": 512,
+   "sourceSha256": "5e3c8bf0890c578b1144b8f0ef63ffad055fe3cea9ce9c608d3d4d20ad803303",
+   "bytes": 47916,
+   "source": "tools/v4b-art/icons/fx-sigil.svg"
+  },
+  {
    "id": "hero",
    "file": "assets/v4b/hero.webp",
    "w": 450,
