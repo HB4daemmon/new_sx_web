@@ -6,11 +6,17 @@ import sharp from 'sharp';
 const assets = new URL('../../assets/v4b/', import.meta.url);
 const index = new URL('manifest.json', assets);
 const manifest = JSON.parse(await readFile(index, 'utf8'));
-for (const entry of manifest.assets.filter(asset => asset.id.startsWith('ic-'))) {
+const light = 'fx-light';
+if (!manifest.assets.some(asset => asset.id === light)) {
+  manifest.assets.push({ id: light, file: 'assets/v4b/fx-light.webp' });
+  manifest.assets.sort((a, b) => a.id.localeCompare(b.id));
+}
+for (const entry of manifest.assets.filter(asset => asset.id.startsWith('ic-') || asset.id === light)) {
+  const size = entry.id === light ? 128 : 256;
   const svg = await readFile(new URL(`icons/${entry.id}.svg`, import.meta.url));
-  const data = await sharp(svg, { density: 384 }).resize(256, 256).webp({ lossless: true }).toBuffer();
+  const data = await sharp(svg, { density: 384 }).resize(size, size).webp({ lossless: true }).toBuffer();
   await writeFile(new URL(`${entry.id}.webp`, assets), data);
-  Object.assign(entry, { w: 256, h: 256, sourceSha256: createHash('sha256').update(svg).digest('hex'),
+  Object.assign(entry, { w: size, h: size, sourceSha256: createHash('sha256').update(svg).digest('hex'),
     bytes: data.length, source: `tools/v4b-art/icons/${entry.id}.svg` });
 }
 await writeFile(index, JSON.stringify(manifest, null, 1));

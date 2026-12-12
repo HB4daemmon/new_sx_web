@@ -5,8 +5,9 @@ import type { SlotIndex } from '../core/slots.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import { blade, flashMark, ImpactField, lightning, shockwave, spriteEffect, type ImpactKind } from '../render/effects.js';
+import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
-import { C, M, TIER } from '../ui/theme.js';
+import { C, M } from '../ui/theme.js';
 import { cloudRow, corners, image, label, sealStamp, type Art, type Box, type Point } from './components/index.js';
 import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
@@ -20,6 +21,7 @@ const SIZE: Record<Enemy['kind'], number> = {
 };
 const JADE = '#70edbc';
 const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string]>> = {
+  sword: ['slash', JADE], splitSword: ['slash', JADE],
   thunder: ['lightning', '#d2a5ff'], lightning: ['lightning', '#d2a5ff'], zixiao: ['lightning', '#d2a5ff'],
   arcRing: ['lightning', '#d2a5ff'], thunderArc: ['lightning', '#d2a5ff'], greatsword: ['greatsword', '#ffcf6a'], fire: ['fire', '#ff9c58'],
   bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], guiyuan: ['ring', '#9affd6'],
@@ -42,6 +44,9 @@ export class BattleView {
   private readonly effectsLayer = new Container();
   private readonly magic = batch();
   private readonly glow = batch();
+  private readonly lights: Lights;
+  private readonly rainLights: Lights;
+  private readonly shade = batch();
   private readonly bars = batch();
   private readonly rain = batch();
   private readonly rainGlow = batch();
@@ -67,6 +72,8 @@ export class BattleView {
   private nextOrb = 0;
   private nextNumber = 0;
   private lightningFlash = false;
+  private sealAge = 1;
+  private sealIndex: SlotIndex = 0;
   private rainActive = false;
   private simple = false;
   private readonly beads: Bead[] = Array.from({ length: 24 }, () =>
@@ -74,7 +81,7 @@ export class BattleView {
   private nextBead = 0;
   private danTotal = 0;
   private danReady = false;
-  private seal?: { node: Container; age: number; value: string };
+  private seal?: { node: Container; age: number; value: string; ultimate: boolean };
   private help = '';
   private comboPulse = 0;
   private cutAge = 2;
@@ -99,17 +106,20 @@ export class BattleView {
     this.background = image(this.world, atlas, ['bg-dusk', 'bg-cave', 'bg-peak'][act - 1], 0, 0, 1, 1, true);
     this.clouds = cloudRow(this.cloudLayer, atlas, run.battle?.clouds.length ?? 0, { x: 0, y: 0, w: 360, h: 48 });
     this.hero = image(this.world, atlas, 'hero', 0, 0, 69, 112);
+    this.lights = new Lights(atlas, 20);
+    this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.mobs, this.ink, this.shades, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.mobs, this.ink, this.shades, this.shade, this.lights.root, this.glow, this.magic);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 23, kai: true, color: C.gold, outline: 3 });
       text.visible = false;
       return { text, age: 1, x: 0, y: 0 };
     });
     this.wheel = new WheelView(atlas);
-    this.root.addChild(this.world, this.wheel.root, this.beadLayer, this.effectsLayer);
+    this.root.addChild(this.world, this.wheel.root, this.effectsLayer);
+    this.wheel.attachFlow(this.beadLayer);
     this.rainGlow.blendMode = 'add';
-    this.effectsLayer.addChild(this.bars, this.rainGlow, this.rain);
+    this.effectsLayer.addChild(this.bars, this.rainLights.root, this.rainGlow, this.rain);
     this.cut = image(this.effectsLayer, atlas, 'hero-cut', 0, 0, 355, 245);
     this.comboText = label(this.root, '', 0, 0, { size: 33, kai: true, color: C.gold, outline: 5 });
     this.comboText.anchor.set(1, .5);
@@ -138,27 +148,34 @@ export class BattleView {
 
   setEffects(simple: boolean) { this.simple = simple; }
 
-  private stamp(value: string, size: number) {
+  private stamp(value: string, size: number, ultimate = false) {
+    if (!ultimate && this.seal?.ultimate && this.cutAge < .7) return;
     this.seal?.node.destroy({ children: true });
     const node = sealStamp(value, size);
+    node.tint = '#e9ce9d';
     this.effectsLayer.addChild(node);
     node.rotation = -.11;
-    this.seal = { node, age: 0, value };
+    this.seal = { node, age: 0, value, ultimate };
   }
 
   private impact(p: Point, large = false, color: string = C.paperHi, kind: ImpactKind = 'ring') {
     this.effects.burst(p, large ? 89 : 26, kind, color, large, this.simple);
-    if (large) {
-      this.trauma = Math.min(1, this.trauma + .52);
-      this.freeze = Math.max(this.freeze, .064);
-    }
+    if (large) this.heavyHit();
   }
 
-  private castArt(art: keyof typeof COPY.arts, p: Point, heavy: boolean) {
+  private heavyHit() {
+    this.trauma = Math.min(1, this.trauma + .52);
+    this.freeze = Math.max(this.freeze, .064);
+  }
+
+  private castArt(art: keyof typeof COPY.arts, p: Point, heavy: boolean, tier: number) {
     const [kind, color] = IMPACT[art] ?? ['ring', C.gold];
     if (art === 'thunder') this.lightningFlash = true;
-    if (art === 'fire' || art === 'bell' || art === 'greatsword' || art === 'pearl' || heavy) {
-      this.effects.burst(p, heavy ? 105 : art === 'bell' ? 65 : 43, kind, color, heavy, this.simple);
+    const size = heavy ? 108 : (art === 'bell' ? 73 : 48) + tier * 9;
+    if (art === 'sword') {
+      this.effects.burst(p, 22, 'ring', JADE, false, this.simple);
+    } else if (art === 'fire' || art === 'bell' || art === 'thunder' || art === 'greatsword' || art === 'pearl' || heavy) {
+      this.effects.burst(p, size, kind, color, heavy, this.simple);
     }
     switch (art) {
       case 'fire': case 'bell': case 'thunder': case 'greatsword': case 'sword':
@@ -173,6 +190,7 @@ export class BattleView {
     if (!this.stage) return;
     const L = this.stage.layout;
     const beat = this.run.battle ?? this.original;
+    let mainContact: RunEvent | undefined;
     for (const event of events) {
       switch (event.type) {
         case 'hit': {
@@ -188,7 +206,13 @@ export class BattleView {
           const p = project(L, event.lane, event.z);
           const at = { x: p.x, y: p.y - Math.max(13, (vis?.sprite.height ?? 30) * .46) };
           const [kind, color] = IMPACT[event.src] ?? ['ring', event.armorBroken ? C.gold : C.paperHi];
-          this.impact(at, loud, color, kind === 'lightning' || kind === 'fire' ? kind : 'ring');
+          // The main cast already has its own silhouette. Keep splash hits small, even on a critical.
+          if (event !== mainContact) {
+            const shape = kind === 'slash' || kind === 'lightning' || kind === 'fire' ? kind : 'ring';
+            const size = loud && shape === 'ring' ? 47 : loud ? 58 : 26;
+            this.effects.burst(at, size, shape, color, loud, this.simple);
+          }
+          if (loud) this.heavyHit();
           if (kind === 'lightning') this.lightningFlash = true;
           if (loud) {
             this.play('hit', true);
@@ -246,20 +270,27 @@ export class BattleView {
         case 'onCast': {
           this.recoil = .13;
           const loud = event.castKind === 'player_manual' || event.castKind === 'free_cast';
-          if (event.castKind === 'player_manual') this.wheel.unseal(event.slotIdx);
+          if (event.castKind === 'player_manual') {
+            this.wheel.unseal(event.slotIdx);
+            this.sealAge = 0;
+            this.sealIndex = event.slotIdx;
+            this.play('seal');
+          }
           if (loud || (event.tier === 3 && !this.stampCooldown)) {
-            this.stamp(COPY.arts[event.art].verb, loud ? 110 : 66);
+            this.stamp(COPY.arts[event.art].verb, loud ? 73 : 48);
             this.stampCooldown = 1.4;
           }
-          const target = beat?.enemies.find(e => e.uid === beat.lockId) ?? beat?.enemies[(beat?.enemies.length ?? 0) - 1];
+          // Instant attacks may already have removed their victim from the live list.
+          const contact = events.find(e => e.type === 'hit' && e.src === event.art);
+          mainContact = event.art === 'thunder' || event.art === 'fire' || event.art === 'greatsword' ? contact : undefined;
+          const target = contact?.type === 'hit' ? contact : beat?.primary();
           const p = target ? project(L, target.lane, target.z) : { x: L.cx, y: L.lineY - 35 };
-          const screenPoint = event.art === 'bell' ? { x: L.cx, y: L.lineY } : p;
-          this.castArt(event.art, screenPoint, loud);
+          const point = event.art === 'bell' || event.art === 'sword' ? { x: L.cx, y: L.lineY - 43 } : p;
+          this.castArt(event.art, point, loud, event.tier);
           if (loud) {
             this.freeze = Math.max(this.freeze, .08);
             this.flash = .20;
             this.trauma = Math.min(1, this.trauma + .8);
-            if (event.art !== 'greatsword') this.impact(p, true, TIER[event.tier]);
           }
           break;
         }
@@ -270,13 +301,13 @@ export class BattleView {
             this.cutAge = 0;
             this.rainActive = key === 'guiyuan';
             this.flash = .28;
-            this.stamp(COPY.ults[key].verb, 120);
+            this.stamp(COPY.ults[key].verb, 85, true);
             this.impact({ x: L.cx, y: L.lineY - 36 }, true, C.gold);
-            this.play('ultimate', true);
+            this.play('seal');
           }
           break;
         case 'break':
-          this.stamp(COPY.stamps.breakThrough, 100);
+          this.stamp(COPY.stamps.breakThrough, 66);
           this.trauma = .9;
           break;
         case 'wall':
@@ -306,7 +337,15 @@ export class BattleView {
       dt *= .5;
     }
     this.clock += dt;
+    if (this.cutAge < .11 && this.cutAge + dt >= .11) {
+      this.play('ultimate', true);
+      this.trauma = Math.min(1, this.trauma + .55);
+    }
     this.cutAge += dt;
+    if (this.sealAge < .14 && this.sealAge + dt >= .14) {
+      this.trauma = Math.min(1, this.trauma + .48);
+    }
+    this.sealAge += dt;
     this.trauma = Math.max(0, this.trauma - dt * 2.7);
     this.stampCooldown = Math.max(0, this.stampCooldown - dt);
     this.flash = Math.max(0, this.flash - dt * 2.9);
@@ -316,6 +355,7 @@ export class BattleView {
     if (!this.comboClock) this.combo = 0;
     const L = stage.layout;
     const beat = this.run.battle;
+    this.background.tint = active ? '#a6acbd' : '#ffffff';
     this.background.position.set(stage.width / 2, stage.height / 2);
     this.background.scale.set(Math.max((stage.width + 30) / this.background.texture.width,
       (stage.height + 30) / this.background.texture.height));
@@ -323,6 +363,13 @@ export class BattleView {
     this.world.position.set(Math.sin(this.clock * 211) * shake, Math.cos(this.clock * 173) * shake);
     this.hero.position.set(L.heroX + Math.sin(this.clock * 2) * 1.8, L.heroY - lift + Math.sin(this.clock * 3) * 3 + this.recoil * 37);
     this.hero.alpha = 1;
+    const kick = Math.sin(this.recoil / .13 * Math.PI);
+    this.hero.rotation = -.11 * kick;
+    this.hero.x -= 4 * kick;
+    this.lights.clear();
+    this.shade.clear();
+    const shadow = Math.max(0, 1 - this.sealAge / .46, 1 - this.cutAge / .2);
+    if (shadow > 0) this.shade.rect(-18, -18, stage.width + 36, L.lineY + 46).fill({ color: '#060510', alpha: .74 * shadow });
     if (beat && active) {
       const wheel = beat.wheel;
       if (wheel.dantianTotalMilli > this.danTotal) {
@@ -449,11 +496,12 @@ export class BattleView {
       sprite.alpha = isActive ? 1 : .78;
       sprite.visible = !!beat && (!!telegraph || beat.wheel.puzzleLockActive || this.clock < 4);
     });
-    for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs);
-    this.effects.draw(fx, glow, dt, L.horizonY, this.simple);
+    let trails = 0;
+    for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
+    this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights);
     if (this.flash || this.lightningFlash) {
       fx.rect(-18, -18, stage.width + 36, stage.height + 36)
-        .fill({ color: C.paperHi, alpha: this.lightningFlash ? .66 : this.flash * .75 });
+        .fill({ color: C.paperHi, alpha: this.lightningFlash ? .28 : this.flash * .75 });
       if (dt) this.lightningFlash = false;
     }
     for (const number of this.numbers) {
@@ -499,21 +547,37 @@ export class BattleView {
       this.drawSpirit(from, to, t, r, bead.received ? C.goldBtn : C.mist, Math.sign(to.x - from.x) * 12,
         18, bead.received ? 1 : 1 - t);
     }
+    if (this.sealAge < .38) {
+      const from = geometry.slots[this.sealIndex];
+      const t = this.sealAge / .38;
+      const length = 54 + 68 * (1 - (1 - t) ** 3);
+      if (!this.simple) this.lights.add(from.x, from.y - 47, 87, 93, '#f02b18', .88 * (1 - t));
+      for (const side of [-1, 1]) {
+        const x = from.x + side * (24 + t * 22);
+        const y = from.y - 14;
+        this.beadLayer.moveTo(x, y).quadraticCurveTo(x + side * 33, y - 33, x + side * 8, y - length)
+          .quadraticCurveTo(x + side * 16, y - 37, x, y).fill({ color: C.cinnabar, alpha: 1 - t });
+      }
+    }
     this.cinematic(stage);
-    this.comboText.visible = this.combo > 1;
+    this.comboText.visible = this.combo > 1 && this.cutAge >= .84;
     if (this.comboText.visible) {
       this.comboText.text = format(COPY.ui.combo, { n: this.combo });
-      this.comboText.position.set(stage.safe.x + stage.safe.w - 5, L.horizonY + 55 - this.comboPulse * 9);
+      this.comboText.position.set(stage.safe.x + stage.safe.w - 5, L.horizonY + 20 - this.comboPulse * 9);
       this.comboText.scale.set(1 + this.comboPulse * .29);
       this.comboText.alpha = Math.min(1, this.comboClock * 5);
     }
     if (this.seal) {
       this.seal.age += dt;
-      const t = Math.min(1, this.seal.age / M.stampIn);
-      this.seal.node.position.set(L.cx + this.world.x, stage.safe.y + stage.safe.h * (this.cut.visible ? .50 : .36) + this.world.y);
-      this.seal.node.scale.set(1 + (M.stampScale - 1) * (1 - t) ** 2);
-      this.seal.node.alpha = Math.max(0, Math.min(1, (1.03 - this.seal.age) * 4));
-      if (!this.seal.node.alpha) {
+      const { node, age, ultimate } = this.seal;
+      const time = age - (ultimate ? .11 : 0);
+      const t = Math.min(1, Math.max(0, time / M.stampIn));
+      node.visible = time >= 0;
+      const origin = ultimate ? L.cx + 85 : stage.safe.x + 75;
+      node.position.set(origin + this.world.x, stage.safe.y + stage.safe.h * (ultimate ? .45 : .32) + this.world.y);
+      node.scale.set(1 + (M.stampScale - 1) * (1 - t) ** 2);
+      node.alpha = Math.max(0, Math.min(1, ((ultimate ? .62 : .54) - time) * 5));
+      if (!node.alpha) {
         this.seal.node.destroy({ children: true });
         this.seal = undefined;
       }
@@ -528,6 +592,7 @@ export class BattleView {
       wheel.slots.some(slot => wheel.canRelease(slot.index)) ? hints.manual :
       this.run.currentNode?.step === 1 ? (this.clock < 10 ? hints.rotate : this.clock < 17 ? hints.sanxiuDraw : '') :
       this.run.currentNode?.id === 'n2b_bannerHunt' && this.clock < 11 ? hints.lock : '';
+    this.hint.visible = this.cutAge >= .84;
     this.hint.text = this.help;
     this.hint.position.set(L.cx, L.wheelY - 181);
     return geometry;
@@ -540,32 +605,34 @@ export class BattleView {
     const x = from.x + dx * t ** 2.5 + bend * arc, y = from.y + dy * t ** 2.5 - lift * arc;
     const r = size * (.5 + .55 * Math.sin(.44 + t * Math.PI));
     if (!this.simple) {
+      this.lights.add(x, y, r * 7.5, r * 7.5, color, alpha);
       // Sample the actual path in reverse so the tail stretches with velocity.
       let px = x, py = y;
-      for (let j = 1; j <= 5; j++) {
-        const u = Math.max(0, t - j * .029);
+      for (let j = 1; j <= 6; j++) {
+        const u = Math.max(0, t - j * .038);
         const a = Math.sin(u * Math.PI);
         const tx = from.x + dx * u ** 2.5 + bend * a, ty = from.y + dy * u ** 2.5 - lift * a;
-        g.moveTo(px, py).lineTo(tx, ty).stroke({ color, width: (6 - j) * 1.35, alpha: alpha * (6 - j) / 7, cap: 'round' });
-        if (j % 2 === 0) g.circle(tx + 4 * arc, ty - 4, 1.6).fill({ color: C.paperHi, alpha: alpha * .8 });
+        g.moveTo(px, py).lineTo(tx, ty).stroke({ color, width: (7 - j) * 1.25, alpha: alpha * (7 - j) / 8, cap: 'round' });
+        if (j % 2 === 0) g.circle(tx + 7 * arc, ty - 4, 1.35).fill({ color: C.paperHi, alpha: alpha * .8 });
         px = tx; py = ty;
       }
     }
-    g.circle(x, y, r + 1.5).fill({ color: C.ink, alpha })
-      .circle(x, y, r).fill({ color, alpha });
-    flashMark(g, x, y, r * 1.1, C.paperHi, alpha);
+    g.circle(x, y, r).fill({ color, alpha }).circle(x, y, r * .62).fill({ color: C.paperHi, alpha });
+    flashMark(g, x, y, r * 1.68, C.paperHi, alpha);
   }
 
   private cinematic(stage: Stage) {
+    this.rainLights.clear();
     const bars = this.bars.clear();
     const rain = this.rain.clear();
     const glow = this.rainGlow.clear();
-    this.cut.visible = this.cutAge < .86;
+    this.cut.visible = this.cutAge >= .11 && this.cutAge < .77;
     if (!this.cut.visible && (!this.rainActive || this.cutAge > 1.09)) return;
     const L = stage.layout;
-    const life = this.cutAge;
+    const life = this.cutAge - .11;
+    if (life < 0) return;
     const enter = Math.min(1, life / .13);
-    const leave = Math.max(0, (life - .56) / .30);
+    const leave = Math.max(0, (life - .42) / .24);
     const alpha = Math.min(1, enter * 3) * (1 - Math.min(1, leave));
     const cy = stage.safe.y + stage.safe.h * .34;
     const band = 102 + 8 * enter;
@@ -576,7 +643,7 @@ export class BattleView {
         .moveTo(0, cy - band).lineTo(stage.width, cy - band)
         .moveTo(0, cy + band).lineTo(stage.width, cy + band).stroke({ color: '#c19158', alpha: alpha * .78, width: 2 });
       if (!this.simple) for (let i = 0; i < 10; i++) {
-        const x = (i * 57 - life * (380 + i * 17)) % stage.width;
+        const x = (stage.width + i * 57 - life * (380 + i * 17)) % stage.width;
         const y = cy - 87 + i * 18;
         bars.poly([x - 65, y + 2, x + 37, y, x + 90, y - 3, x + 23, y - 2], true)
           .fill({ color: '#dbaa68', alpha: alpha * .52 });
@@ -588,24 +655,31 @@ export class BattleView {
     if (!this.rainActive) return;
     const count = this.simple ? 14 : 24;
     for (let i = 0; i < count; i++) {
-      const offset = .13 + (i % 8) * .052 + Math.floor(i / 8) * .072;
+      const offset = .045 + (i % 8) * .042 + Math.floor(i / 8) * .112;
       const t = (life - offset) / (.21 + (i % 3) * .035);
       if (t < 0 || t > 1.39) continue;
       const x = 10 + (i * 137.508) % (stage.width - 20);
-      const y = L.horizonY + 38 + ((i * 79) % 97 / 100) * (L.lineY - L.horizonY + 44);
+      const y = L.horizonY + 25 + ((i * 79) % 97 / 100) * (L.lineY - L.horizonY - 30);
       if (t < 1) {
         const distance = (1 - t ** 1.56) * (y + 85);
+        if (!this.simple) this.rainLights.add(x + distance * .32 + 9, y - distance - 27, 19, 123, JADE, .72, .31);
         blade(rain, glow, x + distance * .32, y - distance, Math.PI * .60,
           55 + (i % 4) * 12, 4 + i % 3, i % 4 ? '#7af0bb' : '#ffcea0', .94, !this.simple);
       } else {
         const hit = (t - 1) / .39;
+        if (!this.simple) this.rainLights.add(x, y, 58, 37, JADE, 1 - hit);
         flashMark(rain, x, y, 19 * (1 - hit) + 3, C.paperHi, 1 - hit);
         shockwave(rain, x, y, 7 + hit * 35, .29, JADE, 1 - hit);
+        if (!this.simple) for (let j = 0; j < 4; j++) {
+          const dx = Math.cos(i + j * 2.4) * 39, dy = -12 - (i + 11 * j) % 29;
+          rain.moveTo(x + dx * hit, y + dy * hit).lineTo(x + dx * hit * .63, y + dy * hit * .63)
+            .stroke({ color: j % 2 ? C.gold : C.paperHi, width: 2, alpha: 1 - hit });
+        }
       }
     }
   }
 
-  private projectile(g: ReturnType<typeof batch>, glow: ReturnType<typeof batch>, stage: Stage, shot: Projectile, time: number) {
+  private projectile(g: ReturnType<typeof batch>, glow: ReturnType<typeof batch>, stage: Stage, shot: Projectile, time: number, showTrail: boolean) {
     const p = project(stage.layout, shot.lane, shot.z);
     const t = Math.min(1, Math.max(0, (time - shot.bornMs) / Math.max(1, shot.arriveMs - shot.bornMs)));
     if (shot.thunder) {
@@ -614,9 +688,20 @@ export class BattleView {
     }
     const from = project(stage.layout, shot.fromLane, shot.fromZ);
     const dx = p.x - from.x, dy = p.y - from.y;
-    const direction = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx) : -Math.PI / 2;
     const color = shot.src === 'sword' || shot.src === 'splitSword' ? JADE : C.gold;
-    blade(g, glow, p.x, p.y - 16, direction, 17 + (1 - t) * 24, shot.pierce ? 6 : 3.5, color, .95, !this.simple);
+    const fan = color === JADE ? (shot.uid % 3 - 1) * Math.sin(Math.PI * t) * 31 : 0;
+    const direction = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx + fan * .37) : -Math.PI / 2;
+    const x = p.x + fan, y = p.y - 16;
+    if (!this.simple) this.lights.add(x - 22 * Math.cos(direction), y - 22 * Math.sin(direction), 85, 24, color, .86, direction);
+    blade(g, glow, x, y, direction, 32 + (1 - t) * 27, shot.pierce ? 7 : 5, color, .98, !this.simple);
+    if (this.simple || !showTrail || color !== JADE) return;
+    const length = Math.min(120, Math.hypot(dx, dy));
+    for (let i = 0; i < 7; i++) {
+      const u = (t * 2 + i / 7) % 1;
+      const trailX = x - Math.cos(direction) * length * u + Math.sin(i * 7 + shot.uid) * 13;
+      const trailY = y - Math.sin(direction) * length * u;
+      flashMark(g, trailX, trailY, 3.8 * (1 - u), i % 2 ? color : C.paperHi, 1 - u);
+    }
   }
 
   destroy() {

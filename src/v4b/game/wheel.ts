@@ -1,6 +1,7 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Run } from '../core/run.js';
 import { SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS, type SlotIndex, type WheelSlot } from '../core/slots.js';
+import { Lights } from '../render/lights.js';
 import { flashMark } from '../render/effects.js';
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, TIER } from '../ui/theme.js';
@@ -9,8 +10,8 @@ import { ink, image, label, sealStamp, tierRing, type Art, type Point } from './
 import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
-const JADE = '#34765e';
-const JADE_LIGHT = '#6ecbae';
+const JADE = '#213537';
+const JADE_LIGHT = '#988367';
 const TAU = Math.PI * 2;
 const TOP_SCALE = 1.12;
 
@@ -28,6 +29,7 @@ export class WheelView {
   private readonly gear = ink();
   private readonly stream = ink();
   private readonly frame = ink();
+  private readonly lights: Lights;
   private readonly shine = ink();
   private readonly charge = ink();
   private readonly titlePlate = ink();
@@ -47,7 +49,8 @@ export class WheelView {
   private titleWidth = 0;
 
   constructor(private readonly atlas: Art) {
-    this.root.addChild(this.gear, this.stream, this.frame, this.shine);
+    this.lights = new Lights(atlas, 10);
+    this.root.addChild(this.gear, this.stream, this.lights.root, this.frame, this.shine);
     this.frame.regularPoly(0, 0, 47, 8, Math.PI / 8).fill(C.goldBtn).stroke({ color: C.ink, width: 3 })
       .regularPoly(0, 0, 43, 8, Math.PI / 8).stroke({ color: C.gold, width: 1.5 });
     this.shine.regularPoly(0, 0, 47, 8, Math.PI / 8).stroke({ color: C.paperHi, width: 3.5 });
@@ -60,9 +63,9 @@ export class WheelView {
       icon.anchor.set(.5);
       icon.y = -6;
       const name = label(root, '', 0, 12, { size: 13, kai: true, outline: 2 });
-      const level = label(root, '', 30, -26, { size: 16, kai: true });
-      level.anchor.y = .5;
       const sparks = root.addChild(ink());
+      const level = label(root, '', 30, -26, { size: 16, kai: true, outline: 2 });
+      level.anchor.y = .5;
       const seal = root.addChild(sealStamp(COPY.ui.seal, 22));
       seal.rotation = -.29;
       seal.position.set(-31, -27);
@@ -73,6 +76,10 @@ export class WheelView {
     this.invoke = label(this.root, '', 0, 0, { size: 17, kai: true, outline: 3 });
     this.root.addChild(this.titlePlate);
     this.title = label(this.root, '', 0, 0, { size: 13, kai: true, color: C.paperHi });
+  }
+
+  attachFlow(layer: ReturnType<typeof ink>) {
+    this.root.addChildAt(layer, this.root.getChildIndex(this.titlePlate));
   }
 
   receive(index: SlotIndex, natural = false) {
@@ -119,6 +126,7 @@ export class WheelView {
     this.shine.alpha = this.frameFlash;
     this.shine.scale.set(1 + this.frameFlash * .064);
     this.stream.clear();
+    this.lights.clear();
     if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple);
 
     const geometry = slots.map(slot => {
@@ -156,14 +164,16 @@ export class WheelView {
         this.drawPlate(item.plate.clear(), r, slot, selected);
         item.level.visible = !!slot.art;
         item.level.text = String(tier);
-        item.level.style.fill = tier === 1 || tier === 2 ? C.ink : C.paperHi;
       }
       const aura = item.aura.clear(), sparks = item.sparks.clear();
       const breathe = Math.sin(seconds * 5 + slot.index);
       item.icon.scale.set(item.iconScale * (1 + pop + (full ? .025 * breathe : 0)));
       item.icon.y = -6 + (full ? breathe * 1.3 : 0);
+      if (slot.art && !options.simple && (full || item.rise < .33)) {
+        this.lights.add(p.x, p.y, 82, 82, TIER[tier], item.rise < .33 ? 1 : .6 + .18 * breathe);
+      }
       if (slot.art && full) {
-        aura.star(0, 0, 8, 45 + breathe * 1.6, 35, .12).fill(C.goldBtn).stroke({ color: C.ink, width: 2 });
+        aura.regularPoly(0, 0, 43, 8, .38).fill('#501723').stroke({ color: '#d8ac67', width: 1.5 });
         if (!options.simple) {
           const a = seconds * 2.5 + slot.index;
           flashMark(sparks, 36 * Math.cos(a), 36 * Math.sin(a), 5 + breathe * 2, C.paperHi);
@@ -173,15 +183,15 @@ export class WheelView {
         const t = item.rise / .36;
         const radius = r + 15 * (1 - (1 - t) ** 3);
         aura.circle(0, 0, radius).stroke({ color: t < .18 ? C.paperHi : TIER[tier], width: 5 - t * 4, alpha: 1 - t });
-        if (!options.simple) for (let i = 0; i < 10; i++) {
-          const a = i * TAU / 10 + t * .45;
+        if (!options.simple) for (let i = 0; i < 8; i++) {
+          const a = i * TAU / 8 + t * .45;
           const d = radius + t * (6 + i % 3 * 8);
           flashMark(sparks, d * Math.cos(a), d * Math.sin(a), (1 - t) * 7, i % 2 ? C.paperHi : C.gold);
         }
       }
       if (item.broken < .38 && !options.simple) {
         const t = item.broken / .38;
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < 6; i++) {
           const a = i * 2.4, d = 9 + (1 - (1 - t) ** 3) * (25 + i * 3);
           sparks.regularPoly(-29 + Math.cos(a) * d, -25 + Math.sin(a) * d + t * t * 26, 6 - t * 4, 4, a + t * 8)
             .fill({ color: C.cinnabar, alpha: 1 - t }).stroke({ color: C.gold, width: 1, alpha: 1 - t });
@@ -227,13 +237,15 @@ export class WheelView {
   private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean) {
     if (slot.art) {
       g.circle(0, 3, r + 1).fill(C.ink)
-        .circle(0, 0, r).fill(C.paper).stroke({ color: C.ink, width: 3 })
-        .circle(0, 0, r - 7).stroke({ color: '#cabda3', width: 1 });
+        .circle(0, 0, r).fill('#282733').stroke({ color: C.ink, width: 3 })
+        .circle(0, 0, r - 7).stroke({ color: '#a38c6a', width: 1 })
+        .circle(0, 0, r - 9).fill('#47414a');
       if (slot.mod) g.regularPoly(0, 0, r - 6, 8, Math.PI / 8).stroke({ color: '#aaa084', width: 1 });
       const tier = tierOf(slot);
       tierRing(g, 0, 0, r - 3.5, slot.chargeMilli / tierStep(slot));
-      g.roundRect(-18, 13, 36, 17, 7).fill(C.ink)
-        .circle(30, -26, 11).fill(TIER[tier]).stroke({ color: C.ink, width: 2.5 });
+      g.poly([-21, 14, 21, 14, 16, 29, -16, 29], true).fill(C.ink)
+        .regularPoly(30, -26, 13, 6).fill(C.ink).stroke({ color: C.ink, width: 3 })
+        .regularPoly(30, -26, 11, 6).fill(tier === 3 ? C.cinnabarDeep : '#211c28').stroke({ color: tier ? TIER[tier] : '#968877', width: 1.8 });
     } else {
       g.circle(0, 0, r - 1).fill({ color: C.paper, alpha: .17 });
       for (let i = 0; i < 14; i++) {
@@ -274,14 +286,16 @@ export class WheelView {
     const squeeze = Math.sin(Math.PI * Math.min(1, this.releaseAge / .22));
     const absorb = Math.sin(Math.PI * Math.min(1, this.danPulse / .28));
     const pulse = ready ? .08 * beat : .06 * ratio * Math.sin(seconds * (3 + ratio * 4));
+    if (!simple) this.lights.add(x, y, 66, 66, '#ff9c38', ready ? .96 : ratio * .58);
     if (ready) {
       const t = seconds * 1.1 % 1;
-      g.star(x, y, 8, r + 8 + beat * 3, r, seconds * .65).fill(C.goldBtn).stroke({ color: C.ink, width: 2 });
+      g.regularPoly(x, y, r + 8, 6, seconds * .65).fill('#4b2520').stroke({ color: C.gold, width: 1.5 })
+        .regularPoly(x, y, r + 8, 6, -seconds * .65).stroke({ color: C.goldBtn, width: 1.5 });
       g.circle(x, y, r + 4 + 13 * t).stroke({ color: C.gold, alpha: 1 - t, width: 3 - t * 2 });
     }
     g.circle(x, y + 2, r + 2).fill(C.ink)
       .circle(x, y, r).fill(ready ? '#ffcb58' : C.ink).stroke({ color: C.ink, width: 2 })
-      .circle(x, y, r - 6).fill(ready ? C.paperHi : '#40304c');
+      .circle(x, y, r - 6).fill(ready ? '#753423' : '#2a2334');
     for (let i = 0; i < 12; i++) {
       const a = TAU * (i / 12 - .25) + .042;
       const radius = r - 3;
@@ -312,7 +326,7 @@ export class WheelView {
 
   private drawFlow(stage: Stage, frame: Point, seconds: number, double: boolean, simple: boolean) {
     const g = this.stream;
-    const beat = Math.min(1, this.pulseAge / .25);
+    const beat = Math.min(1, this.pulseAge * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
     for (const side of [-1, 1]) for (let lane = 0; lane < (double ? 2 : 1); lane++) {
       const x = side < 0 ? -10 : stage.width + 10;
       const y = frame.y - 145 + lane * 28;
@@ -322,8 +336,9 @@ export class WheelView {
       const ribbon = (width: number, color: string, alpha: number) => g.moveTo(x, y)
         .bezierCurveTo(cx, cy, dx, dy, endX, endY).stroke({ color, width, alpha });
       ribbon(lane ? 6 : 10, C.ink, .68);
-      ribbon(lane ? 3 : 6, '#27bb91', .84);
+      ribbon(lane ? 2 : 4, '#36978b', .84);
       if (!simple) {
+        this.lights.add(endX, endY, 46, 38, '#58ebcf', .82 * (1 - beat));
         ribbon(1.5, '#afffe1', .78);
         g.moveTo(x, y - 21).bezierCurveTo(cx, cy - 18, dx, dy + 20, endX, endY)
           .stroke({ color: '#74ebc2', width: 1.4, alpha: .58 });

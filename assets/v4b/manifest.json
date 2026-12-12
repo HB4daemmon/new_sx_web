@@ -114,6 +114,15 @@
    "bytes": 11136
   },
   {
+   "id": "fx-light",
+   "file": "assets/v4b/fx-light.webp",
+   "w": 128,
+   "h": 128,
+   "sourceSha256": "f7ffb29d0fbcff291b479b053dd86e3e05bd2f901d0a37d4511a768287b18027",
+   "bytes": 2034,
+   "source": "tools/v4b-art/icons/fx-light.svg"
+  },
+  {
    "id": "hero",
    "file": "assets/v4b/hero.webp",
    "w": 450,
