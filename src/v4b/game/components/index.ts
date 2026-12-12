@@ -45,23 +45,41 @@ export function image(parent: Container, atlas: Art, id: string, x: number, y: n
 
 export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
   const { x, y, w, h } = r;
+  const paper = inside === C.paper;
   const art = ink()
-    .roundRect(x, y + M.hardShadow, w, h, M.panelRadius).fill(C.ink)
-    .roundRect(x, y, w, h, M.panelRadius).fill(C.ink)
-    .roundRect(x + M.panelInset, y + M.panelInset, w - 4, h - 4, M.panelRadius - 2).fill(inside);
+    .roundRect(x, y + 3, w, h, 9).fill({ color: C.ink, alpha: .65 })
+    .roundRect(x, y, w, h, 9).fill(paper ? '#f7edd6' : inside === C.nightIn ? '#211e2c' : inside)
+    .stroke({ color: paper ? '#a37a46' : '#947553', width: 1.2 })
+    .roundRect(x + 3, y + 3, w - 6, h - 6, 6).stroke({ color: paper ? '#b9915d' : C.gold, alpha: .24, width: 1 });
   parent.addChild(art);
   return art;
 }
 
 export function button(parent: Container, r: Box, value: string, primary: boolean) {
   const { x, y, w, h } = r;
-  parent.addChild(ink()
-    .roundRect(x, y + M.hardShadow, w, h, M.btnRadius).fill(C.ink)
-    .roundRect(x, y, w, h, M.btnRadius).fill(primary ? C.cinnabarDeep : C.mist)
-    .roundRect(x, y, w, h, M.btnRadius).stroke({ color: C.ink, width: 2 }));
+  const wide = w >= 150;
+  const g = ink().roundRect(x, y + 3, w, h, 7).fill(primary ? '#621d21' : C.ink)
+    .roundRect(x, y, w, h, 7).fill(primary ? '#ad3026' : '#302939')
+    .stroke({ color: primary ? '#ffc37e' : '#ad9068', width: 1.3 });
+  if (wide) {
+    g.roundRect(x + 4, y + 4, w - 8, h - 8, 4).stroke({ color: C.gold, width: 1, alpha: primary ? .45 : .18 });
+    for (const side of [-1, 1]) g.regularPoly(x + w / 2 + side * (w / 2 - 17), y + h / 2, 3.5, 4).fill(C.gold);
+  }
+  parent.addChild(g);
   const twoLines = value.includes('\n');
-  label(parent, value, x + w / 2, y + (h - (twoLines ? 36 : 23)) / 2,
-    { size: twoLines ? 13 : 17, color: primary ? C.paperHi : C.ink, kai: true });
+  const size = twoLines ? 13 : wide ? (h >= 50 ? 21 : 18) : Math.min(16, Math.floor((w - 8) / value.length));
+  const title = label(parent, value, x + w / 2, y + h / 2, { size, color: primary ? C.paperHi : C.gold, kai: true });
+  title.anchor.y = .5;
+}
+
+/** A small rule flanking a heading, with clear space reserved for the type. */
+export function rule(parent: Container, cx: number, y: number, gap: number, span: number) {
+  const g = ink();
+  for (const side of [-1, 1]) {
+    g.moveTo(cx + side * gap, y).lineTo(cx + side * span, y).stroke({ color: C.gold, width: 1, alpha: .68 });
+    g.regularPoly(cx + side * gap, y, 3, 4).fill(C.gold);
+  }
+  parent.addChild(g);
 }
 
 export function bubble(parent: Container, r: Box, value: string) {
@@ -192,6 +210,7 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
   if (selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, M.panelRadius).stroke({ color: C.cinnabarDeep, width: 3 });
   parent.addChild(g);
   if (icon) image(parent, atlas, icon, cx, r.y + 25, 39, 39);
+  else label(parent, copy.name[0], cx, r.y + 11, { size: 20, kai: true, color: C.cinnabarDeep });
   label(parent, copy.name, cx, r.y + 47, { size: 14, kai: true, color: C.ink });
   const tagY = r.y + r.h - 17;
   const available = Math.min(46, (copy.tag ? tagY - 3 : r.y + r.h - 5) - (r.y + 66));

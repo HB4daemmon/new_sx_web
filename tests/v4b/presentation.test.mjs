@@ -90,3 +90,26 @@ test('contact, sound, vibration and stop share one clock for all sword tiers and
     DOMAdapter.set(adapter);
   }
 });
+
+test('ordinary volleys stay readable and repeated heavy contacts do not stack camera shake', () => {
+  const adapter = DOMAdapter.get();
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
+  try {
+    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } }, () => {});
+    view.stage = { layout: makeLayout(780) };
+    const hit = { type: 'hit', src: 'sword', damage: 32, lane: 1, z: .55, uid: 1 };
+    view.events(Array(8).fill(hit));
+    assert.equal(view.numbers.filter(n => n.age === 0).length, 1);
+    assert.equal(view.freeze, 0);
+    view.events(Array(8).fill({ ...hit, damage: 230 }));
+    assert.equal(view.numbers.filter(n => n.age === 0 && n.heavy).length, 1);
+    assert.equal(view.trauma, .39);
+    assert.equal(view.freeze, .09);
+    view.setEffects(true);
+    view.events([{ ...hit, z: .1 }]);
+    assert.equal(view.numbers.filter(n => n.age === 0).length, 2);
+    view.destroy();
+  } finally {
+    DOMAdapter.set(adapter);
+  }
+});

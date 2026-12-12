@@ -66,6 +66,7 @@ export class Audio {
       case 'swish': this.noise('bandpass', 2400 * pitch, 900, 1.4, 0.16 * p, 0.005, 0.09); break;
       case 'slash': this.noise('bandpass', 3800, 600, 0.9, 0.4 * p, 0.004, 0.16); this.tone('sawtooth', 900, 120, 0.08 * p, 0.003, 0.12); break;
       case 'hit':
+        if (p > 1.2) this.tone('triangle', 145, 46, .23, .002, .135);
         this.tone('sine', 190 * pitch, 60, 0.32 * p, 0.002, 0.09);
         this.noise('highpass', 3000, 1800, 0.7, 0.16 * p, 0.001, 0.035);
         break;

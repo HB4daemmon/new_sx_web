@@ -157,11 +157,12 @@ export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readon
       { kai: true, size: i === 0 ? 10 : 14, color: i === 0 ? C.paperHi : C.ink });
     if (i === 0) label(row, words.openingSlot, x + 38, 19 + pad, { size: 12, kai: true });
     if (slot.art) image(row, art, `ic-${slot.art}`, x + 94, 22 + pad, 36, 36);
-    else label(row, words.emptySlot, x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
+    else label(row, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
     const name = slot.art ? COPY.arts[slot.art].name : words.emptySlot;
     const nameLabel = label(row, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
-    row.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
-    const mod = label(row, slot.mod ? COPY.mods[slot.mod].name : equipTarget ?? words.noMod, 0, 6 + pad,
+    if (slot.art) row.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
+    const modName = slot.mod ? COPY.mods[slot.mod].name : slot.art ? equipTarget ?? words.noMod : '';
+    const mod = label(row, modName, 0, 6 + pad,
       { size: 12, color: '#716058' });
     mod.anchor.x = 1;
     mod.x = x + w - 12;

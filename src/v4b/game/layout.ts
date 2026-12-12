@@ -21,7 +21,7 @@ export function makeStage(view: Viewport) {
   const wheelY = bottom - 112;
   const layout: Layout = {
     H: height, cx: (left + right) / 2, wheelY, gearR: 56, toothR: 61, ringR: 79, slotR: 36, danR: 30,
-    lineY: wheelY - 177, horizonY: top + (bottom - top) * .22, s0: .23, laneGap: 112,
+    lineY: wheelY - 177, horizonY: top + (bottom - top) * .22, s0: .405, laneGap: 112,
     heroX: left + 35, heroY: wheelY - 28, bg: { x: 0, y: 0, w: DESIGN_WIDTH, h: height },
   };
   return { width: DESIGN_WIDTH, height, safe, bottom, layout, u, logicalWidth, logicalHeight, inset };

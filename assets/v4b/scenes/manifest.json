@@ -1,0 +1,134 @@
+{
+  "model": "gpt-image-2.6",
+  "title": "Ma Shan Zheng (assets/fonts/MaShanZheng-OFL.txt)",
+  "files": [
+    {
+      "id": "bg-cover",
+      "src": "cover",
+      "width": 864,
+      "height": 1296,
+      "size": 392624,
+      "sourceSha256": "80f072c4932644708f3c06b57cdc7d7392af4eb4ff0287642c947c33961eb61e"
+    },
+    {
+      "id": "bg-dusk",
+      "src": "bridge",
+      "width": 800,
+      "height": 1200,
+      "size": 168240,
+      "sourceSha256": "c8e4d712b45a35abb7b4c24e3df5fff981f29c873f05f4cab5765310e00a46ec"
+    },
+    {
+      "id": "bg-peak",
+      "src": "peak",
+      "width": 800,
+      "height": 1200,
+      "size": 124874,
+      "sourceSha256": "6e47557baa635e6ad0402993064141389fea6cf985b7e7a57b7a980edd3b51a9"
+    },
+    {
+      "id": "bg-cave",
+      "src": "cave",
+      "width": 800,
+      "height": 1200,
+      "size": 185904,
+      "sourceSha256": "d9b90c159480c2160620619929270074d9746af586dc59645c3afd146fd15e03"
+    },
+    {
+      "id": "bg-map",
+      "src": "scroll",
+      "width": 840,
+      "height": 1260,
+      "size": 352182,
+      "sourceSha256": "aaa48422a6d3c04f0a0331db66e58afce21a7f7f9b77638fd7f69e4fd382564c"
+    },
+    {
+      "id": "title-ink",
+      "src": "ma-shan-zheng-v3",
+      "width": 810,
+      "height": 244,
+      "size": 49718,
+      "sourceSha256": "2473e8f440733773d58108b4c102be35e96f30cbd346775236f4e507ee0a268c"
+    },
+    {
+      "id": "story-tea",
+      "src": "stories",
+      "width": 760,
+      "height": 367,
+      "size": 143232,
+      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+    },
+    {
+      "id": "story-deer",
+      "src": "stories",
+      "width": 760,
+      "height": 350,
+      "size": 139592,
+      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+    },
+    {
+      "id": "story-rest",
+      "src": "stories",
+      "width": 760,
+      "height": 390,
+      "size": 140272,
+      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+    },
+    {
+      "id": "hero-cut",
+      "src": "climax",
+      "width": 910,
+      "height": 208,
+      "size": 63170,
+      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+    },
+    {
+      "id": "end-victory",
+      "src": "climax",
+      "width": 820,
+      "height": 168,
+      "size": 64674,
+      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+    },
+    {
+      "id": "end-defeat",
+      "src": "climax",
+      "width": 820,
+      "height": 178,
+      "size": 71394,
+      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+    },
+    {
+      "id": "hero",
+      "src": "player",
+      "width": 360,
+      "height": 266,
+      "size": 49454,
+      "sourceSha256": "88b9eda62a526fc06f69bf95ed36945ac5fe77a0e6db1802fba887d3f522a186"
+    },
+    {
+      "id": "prize",
+      "src": "rewards",
+      "width": 720,
+      "height": 348,
+      "size": 114586,
+      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+    },
+    {
+      "id": "realm-jade",
+      "src": "rewards",
+      "width": 720,
+      "height": 348,
+      "size": 123754,
+      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+    },
+    {
+      "id": "realm-gold",
+      "src": "rewards",
+      "width": 720,
+      "height": 348,
+      "size": 130212,
+      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+    }
+  ]
+}

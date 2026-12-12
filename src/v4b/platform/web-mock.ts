@@ -89,7 +89,7 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
     canvas,
     get devicePixelRatio() { return pixelRatio; },
     sceneBackground(id) {
-      const path = new URL(`assets/v4b/${id}.webp`, document.baseURI).href;
+      const path = new URL(`assets/v4b/scenes/${id}.webp`, document.baseURI).href;
       document.body.style.setProperty('--scene-image', `url("${path}")`);
     },
     viewport: () => viewport,

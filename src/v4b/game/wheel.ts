@@ -10,8 +10,8 @@ import { ink, image, label, sealStamp, tierRing, type Art, type Point } from './
 import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
-const JADE = '#213537';
-const JADE_LIGHT = '#988367';
+const JADE = '#15474a';
+const JADE_LIGHT = '#cfa669';
 const TAU = Math.PI * 2;
 const TOP_SCALE = 1.12;
 
@@ -150,7 +150,7 @@ export class WheelView {
         item.art = slot.art;
         if (slot.art) {
           item.icon.texture = this.atlas.get(`ic-${slot.art}`)!;
-          item.iconScale = 44 / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
+          item.iconScale = 42 / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
         }
         item.name.text = slot.art ? COPY.arts[slot.art].short : COPY.ui.emptySlot;
         item.name.position.y = slot.art ? 12 : -8;
@@ -222,7 +222,7 @@ export class WheelView {
       }
       this.title.position.set(L.cx, frame.y - 75);
       this.titlePlate.roundRect(L.cx - width / 2, frame.y - 79, width, 24, 8)
-        .fill({ color: C.ink, alpha: .89 }).stroke({ color: JADE, width: 1 });
+        .fill({ color: '#101d25', alpha: .95 }).stroke({ color: JADE_LIGHT, width: 1, alpha: .72 });
     }
     return { angle, center: { x: L.cx, y }, frame, slots: geometry };
   }
@@ -232,7 +232,9 @@ export class WheelView {
       g.circle(0, 3, r + 1).fill(C.ink)
         .circle(0, 0, r).fill('#282733').stroke({ color: C.ink, width: 3 })
         .circle(0, 0, r - 7).stroke({ color: '#a38c6a', width: 1 })
-        .circle(0, 0, r - 9).fill('#47414a');
+        .circle(0, 0, r - 9).fill('#b8864d')
+        .circle(0, -1, r - 10).fill('#edd5a1')
+        .ellipse(0, -9, r - 13, 15).fill('#fff2d4');
       if (slot.mod) g.regularPoly(0, 0, r - 6, 8, Math.PI / 8).stroke({ color: '#aaa084', width: 1 });
       const tier = tierOf(slot);
       tierRing(g, 0, 0, r - 3.5, slot.chargeMilli / tierStep(slot));
@@ -240,7 +242,8 @@ export class WheelView {
         .regularPoly(30, -26, 13, 6).fill(C.ink).stroke({ color: C.ink, width: 3 })
         .regularPoly(30, -26, 11, 6).fill(tier === 3 ? C.cinnabarDeep : '#211c28').stroke({ color: tier ? TIER[tier] : '#968877', width: 1.8 });
     } else {
-      g.circle(0, 0, r - 1).fill({ color: C.paper, alpha: .17 });
+      g.circle(0, 0, r - 2).fill({ color: '#11242a', alpha: .89 })
+        .circle(0, 0, r - 7).stroke({ color: JADE_LIGHT, width: 1, alpha: .4 });
       for (let i = 0; i < 14; i++) {
         const start = TAU * i / 14;
         g.moveTo(Math.cos(start) * r, Math.sin(start) * r).arc(0, 0, r, start, start + .25)
@@ -257,7 +260,9 @@ export class WheelView {
       points.push(r * Math.cos(a), r * Math.sin(a));
     }
     this.gear.circle(0, 0, 109).fill({ color: C.ink, alpha: .81 })
-      .circle(0, 0, 105).stroke({ color: JADE, width: 2.5 })
+      .circle(0, 0, 106).stroke({ color: JADE_LIGHT, width: 2 })
+      .circle(0, 0, 101).stroke({ color: JADE, width: 6 })
+      .circle(0, 0, 97).stroke({ color: JADE_LIGHT, width: 1, alpha: .7 })
       .circle(0, 0, L.ringR).stroke({ color: JADE_LIGHT, width: 1.5, alpha: .57 })
       .poly(points, true).fill(JADE).stroke({ color: C.ink, width: 4, join: 'miter' })
       .circle(0, 0, L.gearR - 7).stroke({ color: JADE_LIGHT, width: 1.5 });
@@ -266,7 +271,8 @@ export class WheelView {
       const x = Math.cos(a), y = Math.sin(a);
       this.gear.moveTo(x * 34, y * 34).lineTo(x * L.ringR, y * L.ringR).stroke({ color: JADE, width: 8 });
       const b = a + SLOT_STEP / 2;
-      this.gear.circle(92 * Math.cos(b), 92 * Math.sin(b), 4).fill(JADE_LIGHT);
+      this.gear.regularPoly(90 * Math.cos(b), 90 * Math.sin(b), 6, 4, b).fill(JADE_LIGHT)
+        .regularPoly(90 * Math.cos(b), 90 * Math.sin(b), 3, 4, b).fill('#5ac6a8');
     }
   }
 

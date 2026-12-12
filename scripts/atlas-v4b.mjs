@@ -13,11 +13,20 @@ const padding = 8;
 const powerOfTwo = size => 2 ** Math.ceil(Math.log2(size));
 
 export async function buildAtlas(destination, format = 'webp') {
-  const names = (await readdir(source)).filter(name => name.endsWith('.webp')).sort();
-  if (!names.length) throw new Error('No V4-B sprites found');
-  const sprites = await Promise.all(names.map(async name => {
-    const file = path.join(source, name);
-    const { width, height, pages } = await sharp(file).metadata();
+  // The Canvas demo keeps the original backgrounds. Pixi and WeChat share the new scene set.
+  const files = new Map();
+  for (const directory of [source, path.join(source, 'scenes')]) {
+    for (const name of (await readdir(directory)).sort()) {
+      if (name.endsWith('.webp')) files.set(name, path.join(directory, name));
+    }
+  }
+  const sprites = await Promise.all([...files].map(async ([name, file]) => {
+    const meta = await sharp(file).metadata();
+    const pages = meta.pages;
+    // Preserve full resolution for interactive icons. Only downsample large paintings in the offline package.
+    const limit = format !== 'png' ? Infinity : name.startsWith('bg-') ? 396 : 416;
+    const width = Math.min(meta.width, limit);
+    const height = Math.round(meta.height * width / meta.width);
     if (!width || !height || pages > 1 || Math.max(width, height) + 2 * padding > maxSize) {
       throw new Error(`Still image with room for padding required: ${name} (${width}×${height})`);
     }
@@ -66,7 +75,7 @@ export async function buildAtlas(destination, format = 'webp') {
       trimmed: false,
     }]));
     const images = await Promise.all(page.placements.map(async sprite => {
-      const input = await sharp(sprite.file).ensureAlpha()
+      const input = await sharp(sprite.file).resize(sprite.width, sprite.height).ensureAlpha()
         .extend({ top: padding, bottom: padding, left: padding, right: padding, extendWith: 'copy' })
         .png().toBuffer();
       return { input, left: sprite.x, top: sprite.y };

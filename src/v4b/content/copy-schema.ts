@@ -43,7 +43,7 @@ export interface Copy {
     saveDetached: string;
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
-    pickOne: string; drawLot: string; swapLot: string; carryOn: string;
+    pickOne: string; drawLot: string; lotTitle: string; lotHint: string; mapHint: string; offerHint: string; equipHint: string; relicHint: string; swapLot: string; carryOn: string;
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
