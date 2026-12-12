@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Graphics, Texture } from 'pixi.js';
+import { DOMAdapter, Graphics, Texture } from 'pixi.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { slotEffect } from '../../build/v4b/game/copy.js';
-import { ImpactField } from '../../build/v4b/render/effects.js';
-import { ParticleBudget, SpellCircles } from '../../build/v4b/render/sigils.js';
-import { Lights } from '../../build/v4b/render/lights.js';
+import { BattleView } from '../../build/v4b/game/battle-view.js';
+import { makeLayout } from '../../build/v4b/ui/layout.js';
+import { ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
 
 test('top label shows completed tier and progress within the next tier, including capacity mods', () => {
   for (const mod of [null, 'abyss', 'shallow']) {
@@ -36,23 +36,57 @@ test('dense casts recycle effects, settle completely and omit debris in reduced 
   }
 });
 
-test('two projected sigils share the frame budget and disappear on expiry or reduced effects', () => {
-  const atlas = new Map([['fx-sigil', Texture.WHITE], ['fx-light', Texture.WHITE]]);
-  const circles = new SpellCircles(atlas);
-  const lights = new Lights(atlas, 4), glow = new Graphics(), budget = new ParticleBudget();
-  for (let x = 0; x < 10; x++) circles.open(x, 200, 90, '#ffeeaa', .065, true);
-  const visible = () => circles.sigils.root.children.filter(plane => plane.visible);
-  budget.reset(250);
-  circles.draw(.1, false, glow, glow, lights, budget);
-  assert.deepEqual(visible().map(plane => plane.x), [8, 8, 9, 9]);
+test('particle reservations cap pooled and procedural particles together', () => {
+  const budget = new ParticleBudget();
+  budget.reset(156 + 18 + 24 + 27);
+  assert.equal(budget.take(36), 36);
+  assert.equal(budget.take(100), 39);
   assert.equal(budget.take(1), 0);
-  budget.reset(198);
-  circles.draw(.1, true, glow, glow, lights, budget);
-  assert.equal(visible().length, 0);
-  assert.equal(budget.take(300), 102);
-  circles.draw(.6, false, glow, glow, lights, budget);
-  assert.equal(visible().length, 0);
-  circles.sigils.root.destroy({ children: true });
-  lights.root.destroy({ children: true });
-  glow.destroy();
+});
+
+test('a full heavy sword emits 28 shards, 22 dust and 12 sparks, without a ground sigil', () => {
+  const field = new ImpactField();
+  field.burst({ x: 100, y: 200 }, 190, 'greatsword', '#fff', true, false);
+  assert.equal(field.activeParticles, 62);
+});
+
+test('contact, sound, vibration and stop share one clock for all sword tiers and the ultimate', () => {
+  const adapter = DOMAdapter.get();
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
+  try {
+    const cues = [];
+    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } },
+      (sound, _heavy, ms) => cues.push([sound, ms]));
+    view.stage = { layout: makeLayout(780) };
+    for (const tier of [1, 2, 3]) {
+      view.freeze = 0;
+      cues.length = 0;
+      view.events([{ type: 'onCast', art: 'greatsword', tier, castKind: 'player_manual', slotIdx: 0 },
+        { type: 'hit', src: 'greatsword', damage: 180, lane: 1, z: .5, uid: 1, armorBroken: true }]);
+      view.advanceFeedback(259999);
+      assert.deepEqual(cues, [['seal', 25]]);
+      assert.equal(view.freeze, 0);
+      assert.equal(view.nextBeat, 1);
+      view.advanceFeedback(1);
+      assert.deepEqual(cues[1], ['greatsword', 30 + tier * 25]);
+      assert.equal(view.freeze, [0, .08, .12, .2][tier]);
+      assert.equal(view.diagnostics.impactCount, tier);
+    }
+    view.freeze = 0;
+    cues.length = 0;
+    view.events([{ type: 'onProjectileFire', effect: 'guiyuan' }]);
+    assert.equal(view.freeze, .55);
+    view.freeze = 0;
+    view.advanceFeedback(90000);
+    assert.equal(view.nextBeat, 460000);
+    view.advanceFeedback(459999);
+    assert.deepEqual(cues, [['seal', 40], ['drum', 60]]);
+    view.advanceFeedback(1);
+    assert.equal(view.freeze, .16);
+    assert.deepEqual(cues.at(-1), ['ultimate', 140]);
+    assert.equal(view.nextBeat, Infinity);
+    view.destroy();
+  } finally {
+    DOMAdapter.set(adapter);
+  }
 });

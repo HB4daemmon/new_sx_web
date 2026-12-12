@@ -6,7 +6,7 @@ import sharp from 'sharp';
 const assets = new URL('../../assets/v4b/', import.meta.url);
 const index = new URL('manifest.json', assets);
 const manifest = JSON.parse(await readFile(index, 'utf8'));
-const masks = new Map([['fx-light', 128], ['fx-sigil', 512]]);
+const masks = new Map([['fx-light', 128]]);
 for (const id of masks.keys()) {
   if (!manifest.assets.some(asset => asset.id === id)) manifest.assets.push({ id, file: `assets/v4b/${id}.webp` });
 }

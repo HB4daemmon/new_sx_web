@@ -40,19 +40,40 @@ export function spriteEffect({ ice = 0, grey = 0 } = {}) {
 }
 
 
+/** Persistent pools are counted first. All procedural motes share the remaining frame budget. */
+export class ParticleBudget {
+  static readonly limit = 300;
+  private left = 0;
+
+  reset(reserved: number) { this.left = Math.max(0, ParticleBudget.limit - reserved); }
+  take(count: number) {
+    const granted = Math.min(this.left, count);
+    this.left -= granted;
+    return granted;
+  }
+}
+
 export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost';
 type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
-type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: ImpactKind; ray: boolean; spin: number };
+type Material = 'spark' | 'ink' | 'shard' | 'dust' | 'ember';
+type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: Material; spin: number };
 
 // Circular pools recycle the oldest particles in dense waves with no per-frame object churn.
 export class ImpactField {
   private readonly impacts: Impact[] = Array.from({ length: 32 }, () =>
     ({ x: 0, y: 0, age: 1, life: 0, size: 0, kind: 'ring', color: C.paperHi, seed: 0 }));
   private readonly particles: Particle[] = Array.from({ length: 156 }, () =>
-    ({ x: 0, y: 0, age: 1, life: 0, vx: 0, vy: 0, size: 0, color: C.ink, kind: 'ring', ray: false, spin: 0 }));
+    ({ x: 0, y: 0, age: 1, life: 0, vx: 0, vy: 0, size: 0, color: C.ink, kind: 'spark', spin: 0 }));
   private nextImpact = 0;
   private nextParticle = 0;
   private sequence = 0;
+  private seed = 0x1577ba5e;
+
+  // A separate stream for presentation. Speed, angle and lifetime must not share a phase.
+  private random() {
+    this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
+    return this.seed / 0x100000000;
+  }
 
   get activeImpacts() { return this.impacts.filter(point => point.age < point.life).length; }
   get activeParticles() {
@@ -74,28 +95,39 @@ export class ImpactField {
     this.nextImpact = (this.nextImpact + 1) % this.impacts.length;
     const seed = this.sequence++ * 1.618;
     Object.assign(impact, { x: p.x, y: p.y, size, kind, color, seed, age: 0,
-      life: kind === 'greatsword' ? .59 : kind === 'lightning' ? .35 : kind === 'bell' ? .57 :
-        kind === 'fire' ? .42 : kind === 'slash' ? .30 : big ? .48 : .21 });
+      life: kind === 'greatsword' ? .36 : kind === 'lightning' ? .22 : kind === 'bell' ? .45 :
+        kind === 'fire' ? .32 : kind === 'slash' ? .2 : big ? .3 : .21 });
     if (simple) return;
-    const count = big ? 68 : kind === 'ring' ? 8 : size > 38 ? 48 : 17;
-    const delay = kind === 'greatsword' ? .14 : kind === 'ring' || kind === 'slash' ? 0 : .065;
+    if (kind === 'greatsword') {
+      const k = Math.max(1, Math.min(3, Math.round((size - 70) / 40)));
+      this.scatter(p, 'shard', 10 + 6 * k, '#857786', 300 + 60 * k, 5 + k);
+      this.scatter(p, 'dust', 10 + 4 * k, '#c9bfae', 160, 6);
+      this.scatter(p, 'spark', 12, '#fff', 420, 3.5);
+    } else if (kind === 'fire') {
+      this.scatter(p, 'ember', 16, '#ffab32', 220, 4);
+    } else if (kind === 'lightning') {
+      this.scatter(p, 'spark', 10, '#fff6b0', 300, 3);
+    }
+  }
+
+  scatter(p: Point, kind: Material, count: number, color: string, speed: number, size: number) {
     for (let i = 0; i < count; i++) {
-      const particle = this.particles[this.nextParticle];
+      const part = this.particles[this.nextParticle];
       this.nextParticle = (this.nextParticle + 1) % this.particles.length;
-      const a = seed + i * 2.399;
-      const ray = i % 4 === 0;
-      const speed = (big ? 590 : 455) * (.39 + (i % 7) * .13) * (ray ? 1.55 : 1);
-      const rock = kind === 'greatsword' && i % 3 !== 0 && !ray;
-      const fire = kind === 'fire' && !ray;
-      const bell = kind === 'bell' && !ray;
-      const tint = ray ? '#fff7d4' : rock ? (i % 2 ? C.ink : '#92715d') : i % 3 ? color : C.paperHi;
-      const offset = bell ? size * .8 : fire ? size * .51 : 0;
-      Object.assign(particle, { x: p.x + Math.cos(a) * offset, y: p.y + Math.sin(a) * offset * (bell ? .24 : .78), age: -delay - (i % 4) * .017,
-        life: (rock ? .5 : fire ? .43 : bell ? .35 : .18) + i % 5 * .038,
-        vx: Math.cos(a) * speed * (fire ? .65 : 1),
-        vy: fire ? -speed * 1.12 : rock ? -speed * .88 : Math.sin(a) * speed * (bell ? .26 : 1),
-        size: (rock ? 3.2 : big ? 1.25 : .9) + (i % 4) * .66, color: tint, ray, spin: a,
-        kind: ray ? 'ring' : rock ? 'greatsword' : kind === 'greatsword' ? 'ring' : kind });
+      const a = this.random() * Math.PI * 2;
+      const v = speed * (.4 + this.random() * .7);
+      const up = kind === 'ink' || kind === 'shard' || kind === 'dust';
+      const u = this.random();
+      part.x = p.x;
+      part.y = p.y;
+      part.age = 0;
+      part.kind = kind;
+      part.color = color;
+      part.life = kind === 'spark' ? .12 + u * .16 : kind === 'ink' ? .35 + .35 * u : .4 + .5 * u;
+      part.vx = Math.cos(a) * v;
+      part.vy = kind === 'ember' ? -v : Math.sin(a) * v - (up ? speed * .5 : 0);
+      part.size = size * (.6 + .8 * this.random());
+      part.spin = this.random() * Math.PI * 2;
     }
   }
 
@@ -114,7 +146,7 @@ export class ImpactField {
         lights?.add(x, y, size * 1.36, 8 + size * .06, C.paperHi, light);
       }
       if (kind === 'slash') {
-        const r = (51 + size * .49) * (.7 + .3 * expand);
+        const r = (29 + size * .24) * (.7 + .3 * expand);
         const side = Math.sin(seed) > 0 ? 1 : -1;
         const edge = side * r;
         const cy = y + (expand - .6) * r * .54;
@@ -125,12 +157,13 @@ export class ImpactField {
             .quadraticCurveTo(x - edge * .21, cy - r * .85 + width * r, x - edge, cy + r * .55)
             .fill({ color: tint, alpha: opacity });
         if (!simple) arc(glow, 1.1 * alpha, color, .35 * alpha);
+        arc(g, .82 * alpha, C.ink, alpha);
         arc(g, .62 * alpha, '#36ae96', alpha);
         lights?.add(x, cy - r * .23, r * 1.42, 29, '#55f9e8', light, -side * .52);
         arc(g, .32 * alpha, '#fffff1', alpha);
         flashMark(g, x + edge * (2 * expand - 1), cy - r * .41, 13 * alpha, C.paperHi);
       } else if (kind === 'lightning') {
-        const power = t < .18 ? t * 2 : t < .43 ? 1 : t < .55 ? .22 : alpha * 1.8;
+        const power = t > .35 && t < .5 ? .1 : 1 - .6 * t;
         const top = Math.max(78, Math.min(horizon - 62, y - 106));
         const origin = x + Math.sin(seed + 1) * 68;
         if (t < .2) shockwave(g, x, y, 34 * (1 - t * 4), .35, color, .95);
@@ -142,31 +175,18 @@ export class ImpactField {
           shockwave(g, x, y, 65 * expand, .27, color, alpha);
         }
       } else if (kind === 'greatsword') {
-        const fall = Math.min(1, impact.age / .14);
-        const hitY = y - (1 - fall ** 3) * 197;
-        const strength = Math.min(1, alpha * 2);
-        if (fall < 1) shockwave(g, x, y, 18 + 39 * (1 - fall), .28, color, fall);
-        const bx = x - (y - hitY) * .18;
-        greatsword(g, bx, hitY, strength, simple);
-        lights?.add(bx - 21, hitY - 130, 52, 225, '#f7a446', strength * .69, -.18);
-        if (fall >= 1) lights?.add(x, y, 174, 55, '#ffba48', strength);
-        if (fall >= 1) {
-          const u = (impact.age - .14) / .45;
-          shockwave(g, x, y, 12 + size * (1 - (1 - u) ** 3), .24, color, 1 - u);
-          if (!simple) for (let i = 0; i < 7; i++) {
-            const a = i * 2.399, dx = Math.cos(a) * size * Math.min(1, u * 7), dy = Math.sin(a) * 32;
-            g.moveTo(x, y).lineTo(x + dx * .5, y + dy * .35).lineTo(x + dx * .57 - 8, y + dy * .62)
-              .lineTo(x + dx, y + dy).stroke({ color, alpha: (1 - u) ** 2, width: 3 - u * 2 });
-          }
-          flashMark(g, x, y, 38 * (1 - u) ** 3, C.paperHi, 1 - u);
-        }
+        greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
+        lights?.add(x, y, 105, 42, '#ffba48', alpha);
+        shockwave(g, x, y, 10 + (size - 10) * expand, .45, C.paperHi, alpha, 10);
+        if (!simple) shockwave(g, x, y, 6 + size * .66 * expand, .45, C.gold, alpha, 6);
+        flashMark(g, x, y, 39 * alpha ** 3, C.paperHi, alpha);
       } else if (kind === 'fire') {
-        const rise = Math.min(1, Math.max(0, (t - .12) * 4));
+        const rise = Math.min(1, .45 + t * 4);
         const h = size * (.11 + 1.58 * rise) * Math.min(1, alpha * 2);
         const r = size * (.26 + expand * .42);
         lights?.add(x, y - h * .42, 2 * r, h * 1.12, '#ff581d', light * 1.7);
-        shockwave(g, x, y, r * 1.22, .17, '#ee8539', alpha);
-        const strands = simple ? 3 : 9;
+
+        const strands = simple ? 3 : 5;
         for (let i = 0; i < strands; i++) {
           const u = i / (strands - 1) - .5;
           const height = h * (1 - Math.abs(u)) * (.82 + .23 * Math.cos(i * 5 + t * 16));
@@ -180,10 +200,8 @@ export class ImpactField {
         const base = y - 18 * Math.max(0, 1 - t * 6);
         bell(g, x, base, r, color, alpha, simple);
         lights?.add(x, base - r * .24, r * 1.7, r * 1.35, '#53d7c6', light);
-        for (let i = 0; i < (simple ? 1 : 3); i++) {
-          const wave = t - .14 - i * .14;
-          if (wave >= 0) shockwave(g, x, y - wave * 84, size * (.8 + wave * 1.85), .21, i === 1 ? C.paperHi : color, alpha);
-        }
+        shockwave(g, x, y, 30 + (size >= 100 ? 390 : size * 2.5) * expand, .32, color, alpha, 12);
+        if (!simple) shockwave(g, x, y, 10 + (size >= 100 ? 290 : 110) * expand, .32, C.paperHi, alpha, 6);
       } else {
         shockwave(g, x, y, 5 + size * expand, kind === 'frost' ? .78 : .42, color, alpha);
         if (size > 52) shockwave(g, x, y, 8 + size * expand * .73, .4, C.paperHi, alpha * .65);
@@ -194,33 +212,33 @@ export class ImpactField {
       if (p.age >= p.life) continue;
       p.age += dt;
       if (simple || p.age < 0 || p.age >= p.life) continue;
-      // Evaluate the ballistic path from age, including staggered emission, even after a long render frame.
-      const t = p.age, rock = p.kind === 'greatsword', flame = p.kind === 'fire';
-      const drag = rock ? 1.3 : flame ? 2.1 : 3.6;
-      const travel = (1 - Math.exp(-drag * t)) / drag;
-      const x = p.x + p.vx * travel + (flame ? Math.sin(p.spin + 18 * t) * 6 : 0);
-      const y = p.y + p.vy * travel + (rock ? 354 : flame ? -86 : 0) * t * t;
-      const alpha = Math.min(1, (1 - t / p.life) * 2);
-      const size = p.size * (.3 + .7 * alpha);
-      if (rock) {
-        const dx = size * Math.cos(p.spin + t * 11), dy = size * Math.sin(p.spin + t * 11);
-        g.poly([x + dx, y + dy, x - dy, y + dx, x - 2 * dx, y - 2 * dy, x + dy, y - dx], true)
-          .fill({ color: p.color, alpha }).stroke({ color: C.ink, width: 1, alpha });
-        g.moveTo(x + dx, y + dy).lineTo(x - dy, y + dx).stroke({ color: C.gold, width: 1, alpha });
-      } else if (flame || p.kind === 'bell') {
-        const dx = p.vx * .025, dy = p.vy * .025;
-        g.poly([x, y, x + size * .6, y + size, x - dx, y - dy, x - size * .63, y], true)
-          .fill({ color: p.color, alpha });
-        if (Math.sin(p.spin) > .62) flashMark(g, x, y, size * 1.6, C.paperHi, alpha);
+      // Evaluate drag and gravity from age so the path survives uneven render cadence.
+      const spark = p.kind === 'spark', t = p.age, k = t / p.life;
+      const drag = spark ? 5 : 1.5, dy = drag * .3;
+      const gravity = spark ? 0 : p.kind === 'ember' ? -60 : 700;
+      const travel = (1 - Math.exp(-dy * t)) / dy;
+      const x = p.x + p.vx * (1 - Math.exp(-drag * t)) / drag;
+      const y = p.y + p.vy * travel + (gravity / dy) * (t - travel);
+      const alpha = Math.min(1, (1 - k) / .3);
+      const size = p.size;
+      if (spark) {
+        const sx = x - p.vx * Math.exp(-drag * t) * .045;
+        const sy = y - p.vy * Math.exp(-dy * t) * .045;
+        g.moveTo(sx, sy).lineTo(x, y).stroke({ color: C.ink, width: size + 2, alpha, cap: 'square' })
+          .moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size, alpha });
+      } else if (p.kind === 'shard') {
+        const angle = p.spin + 12 * Math.sin(p.spin) * t;
+        const dx = size * Math.cos(angle), sy = size * Math.sin(angle);
+        g.poly([x - dx + sy * .6, y - sy - dx * .6, x + dx, y + sy, x - sy, y + dx], true)
+          .fill({ color: p.color, alpha }).stroke({ color: C.ink, width: 1.5, alpha });
+      } else if (p.kind === 'ember') {
+        g.rect(x, y, size, size).fill({ color: p.color, alpha });
       } else {
-        const length = .059 * Math.exp(-drag * t);
-        if (p.ray) {
-          glow.moveTo(x, y).lineTo(x - p.vx * length * 1.5, y - p.vy * length * 1.5)
-            .stroke({ color: '#ffb84e', alpha: .27 * alpha, width: size * 2 });
-        }
-        const sx = p.vy * .0037, sy = -p.vx * .0037;
-        g.poly([x + sx, y + sy, x + p.vx * .008, y + p.vy * .008, x - sx, y - sy,
-          x - p.vx * length, y - p.vy * length], true).fill({ color: p.color, alpha });
+        const r = size * (1 - .5 * k);
+        if (p.kind === 'ink') {
+          g.circle(x, y, r + 1.5).fill({ color: C.ink, alpha })
+            .circle(x - .2 * r, y - .2 * r, r * .55).fill({ color: p.color, alpha });
+        } else g.circle(x, y, r).fill({ color: p.color, alpha: alpha * .72 });
       }
     }
   }
@@ -232,9 +250,9 @@ export function flashMark(g: Graphics, x: number, y: number, r: number, color: s
     .fill({ color, alpha });
 }
 
-export function shockwave(g: Graphics, x: number, y: number, r: number, flatten: number, color: string, alpha: number) {
-  g.ellipse(x, y, r, r * flatten).stroke({ color: C.ink, width: 4 * alpha + .7, alpha: .44 * alpha })
-    .ellipse(x, y, r, r * flatten).stroke({ color, width: 1.8 * alpha + .65, alpha });
+export function shockwave(g: Graphics, x: number, y: number, r: number, flatten: number, color: string, alpha: number, weight = 4) {
+  g.ellipse(x, y, r, r * flatten).stroke({ color: C.ink, width: weight * alpha + 1, alpha: .8 * alpha })
+    .ellipse(x, y, r, r * flatten).stroke({ color, width: Math.max(.5, weight * alpha - 2), alpha });
 }
 
 export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: number, length: number, width: number,
@@ -261,7 +279,7 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
 }
 
 /** The weight is in the long, near-black spine. A thin hot bevel outlasts the flare. */
-function greatsword(g: Graphics, x: number, y: number, alpha: number, simple: boolean) {
+export function greatsword(g: Graphics, x: number, y: number, alpha: number, simple: boolean) {
   const h = 196, bx = x - h * .18, by = y - h;
   g.poly([x, y, x - 18, y - 29, bx - 14, by, bx + 14, by, x + 7, y - 36], true)
     .fill({ color: '#281d26', alpha }).stroke({ color: '#ffe9ac', width: 1.7, alpha })

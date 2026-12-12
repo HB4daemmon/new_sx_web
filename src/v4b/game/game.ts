@@ -52,7 +52,7 @@ const CUES: Record<Sound, string> = {
 const SOUND_GAP: Partial<Record<Sound, number>> = {
   wall: 160, clank: 70, hit: 35, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 105, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
 };
-const WHEEL_ART = ['fx-light', 'fx-sigil', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
+const WHEEL_ART = ['fx-light', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
 const BATTLE_ART = [
   ...WHEEL_ART, ...RELIC_ART, ...ENEMY_IDS.map(id => `en-${id.toLowerCase()}`),
@@ -724,7 +724,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       pointer = undefined;
       clear(hover);
       afterBattle = events.some(event => event.type === 'realm') ? 'realm' : run.state.phase;
-      slowRemaining = .46;
+      slowRemaining = .94;
     } else if (scene === 'tune' ? run.state.phase === 'map' && restTuning : run.state.phase !== scene) {
       void show(run.state.phase);
     }
@@ -769,6 +769,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (scene === 'battle' || scene === 'offer' || scene === 'realm') {
       const target = scene === 'offer' ? rewardLift(stage) : 0;
       lift = target + (lift - target) * Math.exp(-dt * 4 / T.liftWheel);
+      if (timeScale !== 1 || !run.battle) battleView?.advanceFeedback(Math.round(dt * 1e6));
       wheel = battleView?.draw(stage, dt, lift, drag, scene === 'battle', swaps.length ? stagedSlots : undefined);
     } else if (scene === 'tune' && tune) {
       const moving = new Map<SlotIndex, Point>();
@@ -1074,14 +1075,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     takeStall();
     while (run?.battle) {
       if (simStall > 0) {
-        const pay = Math.min(simStall, budget);
+        const pay = Math.min(simStall, budget, battleView?.nextBeat ?? Infinity);
         simStall -= pay;
         budget -= pay;
-        if (simStall > 0) break;
+        battleView?.advanceFeedback(pay);
+        takeStall();
+        if (!budget) break;
         continue;
       }
       if (budget < FRAME_MICROS) break;
       budget -= FRAME_MICROS;
+      if (timeScale === 1) battleView?.advanceFeedback(FRAME_MICROS);
       try { run.advanceFrames(1); } catch (error) { console.error(error); }
       afterWork();
       takeStall();

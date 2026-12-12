@@ -99,6 +99,8 @@ export const COPY: Copy = {
   },
 
   stamps: {
+    clear: '清',
+    defeat: '伏诛',
     combo10: '十连斩',
     combo50: '五十连斩',
     breakThrough: '破！',
