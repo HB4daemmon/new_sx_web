@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { C, FONT_KAI, FONT_SANS, M, TIER, TIER_DARK, type Form } from '../../ui/theme.js';
+import { C, FONT_KAI, FONT_SANS, M, TIER, type Form } from '../../ui/theme.js';
 
 /**
  * Every UI Graphics is forced into the batcher. Pixi 8.12 (and 8.23) gives "auto" graphics with ≥400 vertices
@@ -153,17 +153,24 @@ export function cloudRow(parent: Container, atlas: Art, count: number, area: Box
 }
 
 export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTiers: number) {
+  const sector = Math.PI * 2 / 3;
+  const full = chargeTiers >= 3;
+  g.circle(x, y, r).stroke({ color: C.ink, width: 9 });
   for (let i = 0; i < 3; i++) {
-    const a = i * Math.PI * 2 / 3 - Math.PI / 2 + .1;
-    const span = Math.PI * 2 / 3 - .2;
-    g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r).arc(x, y, r, a, a + span)
-      .stroke({ color: TIER_DARK[i + 1], width: 3 });
+    const start = i * sector - Math.PI / 2 + .06;
     const progress = Math.min(1, chargeTiers - i);
-    if (progress > 0) {
-      g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r).arc(x, y, r, a, a + span * progress)
-        .stroke({ color: TIER[i + 1], width: 3, alpha: progress === 1 ? 1 : .65 });
-    }
+    const arc = (fraction: number, color: string) => {
+      const end = start + (sector - .12) * fraction;
+      g.moveTo(x + r * Math.cos(start), y + r * Math.sin(start)).arc(x, y, r, start, end)
+        .stroke({ color, width: 5.5 });
+      return end;
+    };
+    if (!full) arc(1, '#484054');
+    if (progress <= 0) continue;
+    const end = arc(progress, full ? TIER[3] : TIER[i + 1]);
+    if (progress < 1) g.circle(x + r * Math.cos(end), y + r * Math.sin(end), 3).fill(C.paperHi);
   }
+  if (full) g.circle(x, y, r + 4).stroke({ color: C.gold, width: 2 });
 }
 
 export function sealStamp(value: string, size: number) {

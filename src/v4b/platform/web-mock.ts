@@ -5,6 +5,7 @@ import { logicalPointer, unavailable, type LogicalPointer, type PlatformAdapter,
 const synthCue: Record<Sound, Parameters<Audio['play']>[0]> = {
   tap: 'ui', tooth: 'rotate', hit: 'hit', seal: 'cast', ultimate: 'slash', clear: 'win',
   sword: 'swish', fire: 'fire', thunder: 'thunder', bell: 'bell', greatsword: 'boom', kill: 'kill', orb: 'orb',
+  tier1: 'tier', tier2: 'tier', tier3: 'tier', ready: 'ready', bead: 'bead',
 };
 const cueInterval: Partial<Record<Sound, number>> = { thunder: 110, bell: 140, ultimate: 250, greatsword: 210 };
 
@@ -113,7 +114,7 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
         recent.set(sound, now);
         try {
           synth.unlock();
-          synth.play(synthCue[sound], heavy ? 1.33 : .78);
+          synth.play(synthCue[sound], heavy ? 1.33 : .78, sound === 'tier3' ? 3 : sound === 'tier2' ? 2 : 1);
           if (sound === 'ultimate') synth.play('boom', 1.2);
         } catch { /* The game can continue on devices without WebAudio. */ }
       },

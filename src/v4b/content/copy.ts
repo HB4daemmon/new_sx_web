@@ -36,6 +36,8 @@ export const COPY: Copy = {
     emptySlotDesc: '空槽可在战后装入法宝。',
     singleTier: '沿用青瓷效果',
     seal: '封',
+    charging: '蓄灵',
+    nextTier: '{tier} · 进阶{percent}%',
     topEffect: '{art} · {tier}：{effect}',
     slotNumber: '槽 {n}',
     openingSlot: '迎劫起手',

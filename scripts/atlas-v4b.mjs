@@ -106,6 +106,11 @@ const tones = [
   { seconds: .48, pitch: 125, sweep: -86, bright: .51, noise: .59 },
   { seconds: .15, pitch: 498, sweep: -830, bright: .42, noise: .31 },
   { seconds: .10, pitch: 762, sweep: 690, bright: .16 },
+  { seconds: .25, pitch: 660, sweep: 0, bright: .16 },
+  { seconds: .25, pitch: 880, sweep: 0, bright: .16 },
+  { seconds: .32, pitch: 1175, sweep: 0, bright: .22 },
+  { seconds: .30, pitch: 784, sweep: 0, bright: .18, second: 1175 },
+  { seconds: .07, pitch: 1500, sweep: 2800, bright: .08, volume: .32 },
 ];
 
 export async function writeTapSound(outputDir) {
@@ -129,13 +134,15 @@ export async function writeTapSound(outputDir) {
   for (const [index, tone] of tones.entries()) {
     const length = Math.ceil(rate * tone.seconds);
     for (let i = 0; i < length; i++) {
-      const t = i / rate;
-      const position = t * tone.pitch + t * t * tone.sweep;
-      const envelope = Math.min(1, t / .004) * (1 - i / length) ** 2.4;
+      const split = tone.second ? Math.round(rate * .08) : length;
+      const second = i >= split;
+      const t = (second ? i - split : i) / rate;
+      const position = t * (second ? tone.second : tone.pitch) + t * t * tone.sweep;
+      const envelope = Math.min(1, t / .004) * (1 - t * rate / (second ? length - split : split)) ** 2.4;
       noise = (Math.imul(noise, 1664525) + 1013904223) >>> 0;
       const grit = (noise / 2 ** 31 - 1) * (tone.noise ?? 0) * (1 - i / length);
       const signal = Math.sin(position * Math.PI * 2) + tone.bright * Math.sin(position * Math.PI * 4.8) + grit;
-      bytes.writeInt16LE(Math.round(signal * envelope * 7800), 44 + (index * stride + i) * 2);
+      bytes.writeInt16LE(Math.round(signal * envelope * 7800 * (tone.volume ?? 1)), 44 + (index * stride + i) * 2);
     }
   }
   await mkdir(outputDir, { recursive: true });

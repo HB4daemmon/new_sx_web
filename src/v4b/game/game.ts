@@ -46,9 +46,10 @@ const CUES: Record<Sound, string> = {
   seal: '1.5,1.745', ultimate: '2,2.46', clear: '2.5,2.83',
   sword: '3,3.12', fire: '3.5,3.8', thunder: '4,4.42', bell: '4.5,4.92',
   greatsword: '5,5.48', kill: '5.5,5.65', orb: '6,6.10',
+  tier1: '6.5,6.75', tier2: '7,7.25', tier3: '7.5,7.82', ready: '8,8.3', bead: '8.5,8.57',
 };
 const SOUND_GAP: Partial<Record<Sound, number>> = {
-  hit: 45, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 60,
+  hit: 45, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 105, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
 };
 const WHEEL_ART = ['ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
@@ -183,7 +184,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       if (platform.audio.playCue) platform.audio.playCue(sound, heavy);
       else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`);
     }
-    if ((heavy || sound === 'tooth') && now - vibrationAt >= (heavy ? 95 : 40)) {
+    const light = sound === 'tooth' || sound === 'tier1' || sound === 'tier2' || sound === 'orb';
+    if ((heavy || light) && now - vibrationAt >= (heavy ? 95 : sound === 'orb' ? 330 : 40)) {
       vibrationAt = now;
       platform.vibrate(heavy ? 'medium' : 'light');
     }

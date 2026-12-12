@@ -3,7 +3,7 @@ import type { Run } from '../core/run.js';
 import type { Diagnosis } from '../core/diagnostics.js';
 import { ART, type RelicEngine } from '../core/content.js';
 import type { Offer, Resonance } from '../core/offers.js';
-import { tierOf, type WheelSlot } from '../core/slots.js';
+import { tierOf, tierStep, type WheelSlot } from '../core/slots.js';
 import type { Form } from '../ui/theme.js';
 
 export { COPY };
@@ -48,5 +48,9 @@ export function slotEffect(slot: WheelSlot) {
   if (!slot.art) return COPY.ui.emptySlotDesc;
   const art = COPY.arts[slot.art];
   const tier = currentTier(slot);
-  return format(COPY.ui.topEffect, { art: art.name, tier: COPY.ui.tiers[tier], effect: art.tiers[tier] || art.tiers[0] });
+  const reached = tierOf(slot);
+  const name = reached ? COPY.ui.tiers[tier] : COPY.ui.charging;
+  const step = tierStep(slot);
+  const progress = format(COPY.ui.nextTier, { tier: name, percent: Math.floor(slot.chargeMilli % step * 100 / step) });
+  return format(COPY.ui.topEffect, { art: art.name, tier: reached === 3 ? name : progress, effect: art.tiers[tier] || art.tiers[0] });
 }

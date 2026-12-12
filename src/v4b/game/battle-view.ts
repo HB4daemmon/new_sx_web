@@ -69,7 +69,11 @@ export class BattleView {
   private lightningFlash = false;
   private rainActive = false;
   private simple = false;
-  private readonly beads: Bead[] = [];
+  private readonly beads: Bead[] = Array.from({ length: 24 }, () =>
+    ({ from: 0, to: 0, age: 1, received: 0, voided: 0, fast: false }));
+  private nextBead = 0;
+  private danTotal = 0;
+  private danReady = false;
   private seal?: { node: Container; age: number; value: string };
   private help = '';
   private comboPulse = 0;
@@ -116,6 +120,8 @@ export class BattleView {
     this.intro.text = node?.banner ?? node?.title ?? '';
     this.subtitle.text = node?.bannerSub ?? '';
     this.original = run.battle ?? undefined;
+    this.danTotal = run.battle?.wheel.dantianTotalMilli ?? 0;
+    this.danReady = !!run.battle?.wheel.canUseUltimate;
     this.lastSpawn = Math.max(0, ...(this.original?.spec.groups.map(group => group.atMs + (group.count - 1) * group.gapMs) ?? []));
     if (run.currentNode?.id === 'n10_heartDemon') {
       for (const art of run.heartDemonSilhouettes) {
@@ -224,6 +230,15 @@ export class BattleView {
           if (this.combo === 10 || this.combo === 50) this.stamp(this.combo === 10 ? COPY.stamps.combo10 : COPY.stamps.combo50, 75);
           break;
         }
+        case 'onNaturalPulse':
+          if (event.amountMilli) this.wheel.receive(event.slotIdx, true);
+          break;
+        case 'onTierUp':
+          if (beat?.wheel.slots[event.slotIdx].art) {
+            this.wheel.rise(event.slotIdx);
+            this.play(event.tier === 3 ? 'tier3' : event.tier === 2 ? 'tier2' : 'tier1', event.tier === 3);
+          }
+          break;
         case 'onOverflowHop':
           this.bead(event.from, event.to, event.hop, event.receivedMilli, event.voidedMilli,
             beat?.wheel.slots[event.from].mod === 'twin' && !event.relay);
@@ -231,6 +246,7 @@ export class BattleView {
         case 'onCast': {
           this.recoil = .13;
           const loud = event.castKind === 'player_manual' || event.castKind === 'free_cast';
+          if (event.castKind === 'player_manual') this.wheel.unseal(event.slotIdx);
           if (loud || (event.tier === 3 && !this.stampCooldown)) {
             this.stamp(COPY.arts[event.art].verb, loud ? 110 : 66);
             this.stampCooldown = 1.4;
@@ -250,6 +266,7 @@ export class BattleView {
         case 'onProjectileFire':
           if ('effect' in event && event.effect in COPY.ults) {
             const key = event.effect as keyof typeof COPY.ults;
+            this.wheel.release();
             this.cutAge = 0;
             this.rainActive = key === 'guiyuan';
             this.flash = .28;
@@ -277,8 +294,9 @@ export class BattleView {
   }
 
   bead(from: Leg, to: Leg, hop: number, received: number, voided: number, fast: boolean) {
-    if (this.beads.length >= 82) this.beads.shift();
-    this.beads.push({ from, to, age: -hop * (fast ? .075 : .13), received, voided, fast });
+    const bead = this.beads[this.nextBead];
+    this.nextBead = (this.nextBead + 1) % this.beads.length;
+    Object.assign(bead, { from, to, age: -hop * (fast ? .075 : .13), received, voided, fast });
   }
 
   draw(stage: Stage, dt: number, lift: number, drag: number | null, active: boolean, order?: readonly SlotIndex[]) {
@@ -305,7 +323,20 @@ export class BattleView {
     this.world.position.set(Math.sin(this.clock * 211) * shake, Math.cos(this.clock * 173) * shake);
     this.hero.position.set(L.heroX + Math.sin(this.clock * 2) * 1.8, L.heroY - lift + Math.sin(this.clock * 3) * 3 + this.recoil * 37);
     this.hero.alpha = 1;
-    const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order });
+    if (beat && active) {
+      const wheel = beat.wheel;
+      if (wheel.dantianTotalMilli > this.danTotal) {
+        this.wheel.gather();
+        // Direct taps fill the pipe without emitting an overflow hop.
+        if (wheel.pipePending && !this.beads.some(b => b.to === 'pipe' && b.age <= 0)) {
+          this.bead(wheel.top, 'pipe', 0, wheel.dantianTotalMilli - this.danTotal, 0, false);
+        }
+      }
+      if (wheel.canUseUltimate && !this.danReady) this.play('ready', true);
+      this.danTotal = wheel.dantianTotalMilli;
+      this.danReady = wheel.canUseUltimate;
+    }
+    const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
     const g = this.ink.clear();
     const fx = this.magic.clear();
     const glow = this.glow.clear();
@@ -434,36 +465,39 @@ export class BattleView {
       number.text.scale.set(1 + .3 * (1 - Math.min(1, t * 5)));
       number.text.alpha = Math.min(1, (1 - t) * 3);
     }
-    const beadLayer = this.beadLayer.clear();
+    this.beadLayer.clear();
     for (const orb of this.orbs) {
       if (orb.age >= .57) continue;
       orb.age += dt;
       const t = orb.age / .57;
       if (t >= 1) {
         this.wheel.pulseFrame();
+        if (beat) this.wheel.receive(beat.wheel.top);
         this.play('orb');
         continue;
       }
       const target = geometry.frame;
-      const ease = t * t;
-      const x = orb.x + (target.x - orb.x) * ease + Math.sin(t * Math.PI) * 37 * orb.wave;
-      const y = orb.y + (target.y - orb.y) * ease - Math.sin(t * Math.PI) * 60;
-      const r = 5.8 - t * 2;
-      beadLayer.circle(x, y, r + 2).fill(C.ink).circle(x, y, r).fill(orb.color)
-        .circle(x - 1, y - 1, r * .48).fill(C.paperHi);
-      if (!this.simple) beadLayer.ellipse(x - 10 * orb.wave, y + (t - .4) * -19, 5, 2).fill({ color: JADE, alpha: .6 });
+      this.drawSpirit(orb, { x: target.x, y: target.y - 34 }, t, 7, orb.color, orb.wave * 56, 55);
     }
     const endpoints = (leg: Leg) => typeof leg === 'number' ? geometry.slots[leg] : geometry.center;
-    for (let i = this.beads.length - 1; i >= 0; i--) {
-      const bead = this.beads[i];
+    for (const bead of this.beads) {
+      const life = bead.fast ? .13 : .22;
+      if (bead.age >= life) continue;
       bead.age += dt;
       if (bead.age < 0) continue;
-      const t = bead.age / (bead.fast ? .13 : .22);
-      if (t >= 1) { this.beads.splice(i, 1); continue; }
+      const t = bead.age / life;
+      if (t >= 1) {
+        if (bead.received) {
+          if (typeof bead.to === 'number') this.wheel.receive(bead.to);
+          else if (bead.to !== 'abacus') this.wheel.gather();
+          this.play('bead');
+        }
+        continue;
+      }
       const from = endpoints(bead.from), to = endpoints(bead.to);
-      const x = from.x + (to.x - from.x) * t, y = from.y + (to.y - from.y) * t - Math.sin(t * Math.PI) * 12;
-      beadLayer.circle(x, y, Math.min(6, 2 + Math.sqrt((bead.received + bead.voided) / 500)))
-        .fill({ color: bead.received ? C.gold : C.mist, alpha: bead.received ? 1 : 1 - t });
+      const r = Math.min(6, 2 + Math.sqrt((bead.received + bead.voided) / 500));
+      this.drawSpirit(from, to, t, r, bead.received ? C.goldBtn : C.mist, Math.sign(to.x - from.x) * 12,
+        18, bead.received ? 1 : 1 - t);
     }
     this.cinematic(stage);
     this.comboText.visible = this.combo > 1;
@@ -497,6 +531,29 @@ export class BattleView {
     this.hint.text = this.help;
     this.hint.position.set(L.cx, L.wheelY - 181);
     return geometry;
+  }
+
+  private drawSpirit(from: Point, to: Point, t: number, size: number, color: string, bend: number, lift: number, alpha = 1) {
+    const g = this.beadLayer;
+    const dx = to.x - from.x, dy = to.y - from.y;
+    const arc = Math.sin(t * Math.PI);
+    const x = from.x + dx * t ** 2.5 + bend * arc, y = from.y + dy * t ** 2.5 - lift * arc;
+    const r = size * (.5 + .55 * Math.sin(.44 + t * Math.PI));
+    if (!this.simple) {
+      // Sample the actual path in reverse so the tail stretches with velocity.
+      let px = x, py = y;
+      for (let j = 1; j <= 5; j++) {
+        const u = Math.max(0, t - j * .029);
+        const a = Math.sin(u * Math.PI);
+        const tx = from.x + dx * u ** 2.5 + bend * a, ty = from.y + dy * u ** 2.5 - lift * a;
+        g.moveTo(px, py).lineTo(tx, ty).stroke({ color, width: (6 - j) * 1.35, alpha: alpha * (6 - j) / 7, cap: 'round' });
+        if (j % 2 === 0) g.circle(tx + 4 * arc, ty - 4, 1.6).fill({ color: C.paperHi, alpha: alpha * .8 });
+        px = tx; py = ty;
+      }
+    }
+    g.circle(x, y, r + 1.5).fill({ color: C.ink, alpha })
+      .circle(x, y, r).fill({ color, alpha });
+    flashMark(g, x, y, r * 1.1, C.paperHi, alpha);
   }
 
   private cinematic(stage: Stage) {

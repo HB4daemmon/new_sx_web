@@ -45,7 +45,7 @@ export interface Copy {
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; swapLot: string; carryOn: string;
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
-    seal: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
+    seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
     artBook: string; wheelSection: string; dantianSection: string; bodySection: string;
     manualsSection: string; relicsSection: string; none: string; back: string; resonanceTitle: string;

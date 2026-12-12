@@ -26,7 +26,7 @@ export interface LogicalPointer {
 export type Unsubscribe = () => void;
 export type LaunchQuery = Readonly<Record<string, string>>;
 export type Sound = 'tap' | 'tooth' | 'hit' | 'seal' | 'ultimate' | 'clear' |
-  'sword' | 'fire' | 'thunder' | 'bell' | 'greatsword' | 'kill' | 'orb';
+  'sword' | 'fire' | 'thunder' | 'bell' | 'greatsword' | 'kill' | 'orb' | 'tier1' | 'tier2' | 'tier3' | 'ready' | 'bead';
 export type Vibration = 'light' | 'medium' | 'heavy';
 
 export interface PlatformAdapter {
