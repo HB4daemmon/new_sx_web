@@ -5,8 +5,8 @@ import { relicOffer, type Offer } from '../core/offers.js';
 import type { Run } from '../core/run.js';
 import { createSlots, tierOf, wrapSlot, type SlotIndex, type WheelSlot } from '../core/slots.js';
 import { C, TIER } from '../ui/theme.js';
-import { image, ink, label, panel, type Art, type Box } from './components/index.js';
-import { COPY, currentTier, format, offerFace, resonance } from './copy.js';
+import { image, ink, label, panel, PressFace, type Art, type Box } from './components/index.js';
+import { COPY, currentTier, format, offerFace, resonance, slotEffect } from './copy.js';
 import type { Stage } from './layout.js';
 
 type Section = { title: string; entries: Entry[] };
@@ -34,7 +34,7 @@ export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {
   if (matches.length) {
     for (const id of matches) lines.push({ text: `${words.resonanceTitle} · ${COPY.relics[id].name} · ${COPY.relics[id].desc}` });
   } else lines.push({ text: `${words.resonanceTitle} · ${words.none}` });
-  return { name: prefix + art.name, flavor: art.flavor, icon: `ic-${artId}`, lines };
+  return { name: prefix + art.name, flavor: position === undefined ? art.flavor + '\n' + slotEffect(slot) : art.flavor, icon: `ic-${artId}`, lines };
 }
 
 export function offerEntry(offer: Offer, run: Run): Entry {
@@ -49,18 +49,20 @@ function entryCard(layer: Container, art: Art, box: Omit<Box, 'h'>, entry: Entry
   const face = new Container();
   const left = x + 16;
   const titleX = entry.icon ? left + 52 : left;
+  face.addChild(ink().roundRect(x + 2, y + 2, w - 4, 41, 15).fill('#b3efda')
+    .rect(x + 2, y + 25, w - 4, 18).fill('#b3efda'));
   if (entry.icon) image(face, art, entry.icon, left + 20, y + 31, 46, 46);
-  label(face, entry.name, titleX, y + 14, { size: 21, kai: true, color: C.ink, align: 'left' });
-  const detail = entry.flavor && label(face, entry.flavor, titleX, y + 43,
-    { size: 13, color: '#53463f', align: 'left', wrap: x + w - titleX - 14 });
-  let cursor = Math.max(y + 63, y + 49 + (detail ? detail.height : 0));
+  label(face, entry.name, titleX, y + 8, { size: 20, kai: true, color: C.ink, align: 'left' });
+  const detail = entry.flavor && label(face, entry.flavor, titleX, y + 47,
+    { size: 14, color: C.night, align: 'left', wrap: x + w - titleX - 14 });
+  let cursor = Math.max(y + 63, y + 52 + (detail ? detail.height : 0));
   for (const line of entry.lines) {
     const text = label(face, line.text, left + 9, cursor + 4,
-      { size: 13, color: C.ink, align: 'left', wrap: w - 51 });
+      { size: 14, color: C.ink, align: 'left', wrap: w - 51 });
     if (line.current || line.tier) {
       const tint = TIER[line.tier ?? 0];
       const mark = ink();
-      if (line.current) mark.roundRect(left, cursor, w - 32, text.height + 8, 5)
+      if (line.current) mark.roundRect(left, cursor, w - 32, text.height + 8, 11)
         .fill({ color: tint, alpha: .24 }).stroke({ color: tint, width: 1.5 });
       else mark.roundRect(left, cursor + 4, 2.5, text.height, 1).fill(tint);
       face.addChildAt(mark, face.getChildIndex(text));
@@ -149,27 +151,28 @@ export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readon
     const r = { x, y: y + 49 + i * (height + 5), w, h: height };
     row.y = r.y;
     const pad = (height - 44) / 2;
-    panel(row, { ...r, y: 0 }, C.paper);
-    if (index === selected) row.addChild(ink().roundRect(x + 1.5, 1.5, w - 3, r.h - 3, 10)
+    const face = new PressFace(row, { ...r, y: 0 });
+    panel(face, { ...r, y: 0 }, C.paper);
+    if (index === selected) face.addChild(ink().roundRect(x + 1.5, 1.5, w - 3, r.h - 3, 10)
       .stroke({ color: C.goldBtn, width: 3 }));
-    row.addChild(ink().roundRect(x + 6, 6 + pad, 65, 32, 5).fill(i === 0 ? C.cinnabarDeep : '#dcd0b7'));
-    label(row, format(words.slotNumber, { n: i + 1 }), x + 38, pad + (i === 0 ? 6 : 13),
+    face.addChild(ink().roundRect(x + 6, 6 + pad, 65, 32, 12).fill(i === 0 ? C.cinnabar : '#9ce6cc'));
+    label(face, format(words.slotNumber, { n: i + 1 }), x + 38, pad + (i === 0 ? 6 : 13),
       { kai: true, size: i === 0 ? 10 : 14, color: i === 0 ? C.paperHi : C.ink });
-    if (i === 0) label(row, words.openingSlot, x + 38, 19 + pad, { size: 12, kai: true });
-    if (slot.art) image(row, art, `ic-${slot.art}`, x + 94, 22 + pad, 36, 36);
-    else label(row, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
+    if (i === 0) label(face, words.openingSlot, x + 38, 19 + pad, { size: 12, kai: true });
+    if (slot.art) image(face, art, `ic-${slot.art}`, x + 94, 22 + pad, 41, 41);
+    else label(face, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
     const name = slot.art ? COPY.arts[slot.art].name : words.emptySlot;
-    const nameLabel = label(row, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
-    if (slot.art) row.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
+    const nameLabel = label(face, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
+    if (slot.art) face.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
     const modName = slot.mod ? COPY.mods[slot.mod].name : slot.art ? equipTarget ?? words.noMod : '';
-    const mod = label(row, modName, 0, 6 + pad,
-      { size: 12, color: '#716058' });
+    const mod = label(face, modName, 0, 6 + pad,
+      { size: 12, color: C.night });
     mod.anchor.x = 1;
     mod.x = x + w - 12;
     const effects = slot.art ? COPY.arts[slot.art].tiers : undefined;
     const effect = effects ? effects[currentTier(slot)] || effects[0] : words.emptySlotDesc;
-    const text = label(row, effect, x + 119, 24 + pad, { size: 12, color: '#48362e', align: 'left' });
-    if (text.width > w - 130) text.style.fontSize = Math.max(11, 12 * (w - 130) / text.width);
-    return { ...r, row, index, art: slot.art };
+    const text = label(face, effect, x + 119, 24 + pad, { size: 12, color: C.ink, align: 'left' });
+    if (text.width > w - 130) text.scale.set((w - 130) / text.width);
+    return { ...r, row, face, index, art: slot.art };
   });
 }

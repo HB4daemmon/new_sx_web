@@ -5,26 +5,27 @@ import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type NodeId } from '../core/ids.js';
-import { SLOT_INDICES, WHEEL_PHYSICS, wrapSlot, type SlotIndex } from '../core/slots.js';
+import { SLOT_INDICES, WHEEL_PHYSICS, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, M, T } from '../ui/theme.js';
+import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
-import { bubble, button, card, contains, image, label, panel, rule, sealStamp, type Box, type Point, ink } from './components/index.js';
+import { bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
-import { battleHud, defaultScroll, hud, lotScreen, mapHeight, mapWindow, nodePanel, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
+import { battleHud, defaultScroll, hud, lotScreen, mapHeight, mapWindow, nodePanel, realmScreen, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
 import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
 
 extensions.add(TickerPlugin);
 type Scene = Run['state']['phase'] | 'loading' | 'title' | 'realm' | 'tune';
-type Button = Box & { id: string; action: () => void };
+type Button = Box & { id: string; action: () => void; face: PressFace };
 type Drag =
-  | { kind: 'wheel'; angle: number; lastAngle: number; direction: number; reversed: boolean; tooth: number; top: SlotIndex }
+  | WheelGesture
   | { kind: 'card'; index: number }
   | { kind: 'slot'; index: SlotIndex }
   | { kind: 'map' | 'book'; offset: number }
@@ -88,7 +89,11 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const content = new Container();
   const overlay = new Container();
   const hover = new Container();
-  const pressGlow = ink();
+  let press: { face: PressFace; age: number; releasing: boolean } | undefined;
+  let modalAge = 1;
+  let detailAge = 1;
+  let panelAge = 1;
+  let cardFaces: PressFace[] = [];
   const mapPanel = new Container();
   let stage = makeStage(platform.viewport());
   let run: Run | null = null;
@@ -196,7 +201,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function pause(next: boolean) {
-    pressGlow.clear();
+    resetPress();
     pointer = undefined;
     if (next) simBacklog = simResidue = 0;
     clear(hover);
@@ -205,11 +210,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     bookOffset = 0;
     if (!ready) return;
     drawPause();
-    if (!next && visible) app.start();
-    else {
-      app.stop();
-      if (visible) app.render();
-    }
+    if (visible) app.start();
+    else app.stop();
   }
   platform.onHide(() => {
     visible = false;
@@ -226,21 +228,22 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   });
 
   function add(id: string, title: string, rect: Box, action: () => void, primary = true) {
-    buttons.push({ id, ...rect, action });
-    button(content, rect, title, primary);
+    buttons.push({ id, ...rect, action, face: button(content, rect, title, primary) });
   }
 
   function drawPause() {
     pauseButtons = [];
     book = undefined;
     clear(overlay);
+    overlay.scale.set(1);
     if (!paused) return;
+    modalAge = 0;
+    if (visible) app.start();
     const { x, y, w, h } = stage.safe;
     const center = x + w / 2;
-    overlay.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .83 }));
+    overlay.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .69 }));
     const control = (id: string, value: string, rect: Box, action: () => void, primary = true) => {
-      pauseButtons.push({ id, ...rect, action });
-      button(overlay, rect, value, primary);
+      pauseButtons.push({ id, ...rect, action, face: button(overlay, rect, value, primary) });
     };
     const redraw = (page: typeof pausePage) => {
       pausePage = page;
@@ -378,7 +381,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     sprite.anchor.set(.5);
     sprite.position.set(renderWidth() / 2, stage.logicalHeight / 2);
     sprite.scale.set(Math.max((renderWidth() + 50) / texture.width, (stage.logicalHeight + 50) / texture.height));
-    sprite.tint = '#9e93a3';
+    sprite.tint = '#bceae8';
     const blur = new BlurFilter({ strength: 18, quality: 2 });
     sprite.filters = [blur];
     sprite.once('destroyed', () => blur.destroy());
@@ -386,11 +389,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function refresh() {
-    pressGlow.clear();
+    resetPress();
     clear(content);
     clear(hover);
     buttons = [];
     cards = [];
+    cardFaces = [];
     rows = [];
     nodes = [];
     routeArea = undefined;
@@ -450,14 +454,15 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         app.render();
       }, false);
       const audio = { x: x + w - 48, y, w: 48, h: M.btnH };
-      panel(content, audio);
+      const sound = new PressFace(content, audio);
+      panel(sound, audio);
       const icon = ink();
       const ix = audio.x + 22, iy = audio.y + 22;
       icon.poly([ix - 10, iy - 5, ix - 4, iy - 5, ix + 3, iy - 11, ix + 3, iy + 11, ix - 4, iy + 5, ix - 10, iy + 5]).fill(C.paperHi);
       if (muted) icon.moveTo(ix + 6, iy - 4).lineTo(ix + 13, iy + 4).moveTo(ix + 6, iy + 4).lineTo(ix + 13, iy - 4).stroke({ color: C.mist, width: 2 });
       else icon.moveTo(ix + 2 + Math.cos(-.85) * 10, iy + Math.sin(-.85) * 10).arc(ix + 2, iy, 10, -.85, .85).stroke({ color: C.paperHi, width: 2 });
-      content.addChild(icon);
-      buttons.push({ id: 'mute', ...audio, action: () => {
+      sound.addChild(icon);
+      buttons.push({ id: 'mute', ...audio, face: sound, action: () => {
         muted = !muted;
         try { platform.storage.set(SETTINGS, muted ? '0' : '1'); } catch { /* a cosmetic setting */ }
         refresh();
@@ -483,7 +488,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     if (scene === 'map') {
-      screenBackdrop(content, art, stage, 'bg-map', .65);
+      screenBackdrop(content, art, stage, 'bg-map', .33);
       const route = routeMap(content, art, stage, run, mapOffset, selectedNode, add,
         id => dispatch({ op: 'choose_node', targetNodeId: id }),
         () => { restTuning = false; void show('tune'); });
@@ -497,7 +502,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     if (scene === 'tune' && tune) {
-      screenBackdrop(content, art, stage, 'bg-map', .71);
+      screenBackdrop(content, art, stage, 'bg-map', .46);
       label(content, COPY.choices.restTune.name, cx, y - 3, { size: 27, kai: true, color: C.gold, outline: true });
       label(content, tune.selectedBag ? COPY.ui.bagHint : COPY.ui.tuneHint, cx, y + 29, { size: 13, outline: 3 });
       rows = tuneRows(content, art, stage, tune.slots, run.state.activeSlotIndex, tune.selected);
@@ -519,7 +524,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       });
       if (bagPage !== null) {
         buttons = [];
-        content.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .83 }));
+        content.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .69 }));
         const pageSize = 5;
         const pages = Math.ceil(bagItems.length / pageSize);
         panel(content, { x, y: y + 70, w, h: 353 });
@@ -541,20 +546,21 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (scene === 'event') {
       const node = run.currentNode!;
       const words = COPY.nodes[node.id];
-      screenBackdrop(content, art, stage, node.id === 'n5_omen' ? 'bg-map' : node.id === 'n11_rest' ? 'bg-peak' : 'bg-dusk', .58);
+      screenBackdrop(content, art, stage, node.id === 'n5_omen' ? 'bg-map' : node.id === 'n11_rest' ? 'bg-peak' : 'bg-dusk', .34);
       hudUpdate = hud(content, stage, run, add, () => pause(true));
-      const p = { x, y: y + h * .12, w, h: h * .415 };
+      const p = { x, y: y + h * .095, w, h: h * .454 };
       const storyY = p.y + p.h * .58;
       const artId = node.id === 'n3_teahouse' ? 'story-tea' : node.id === 'n11_rest' ? 'story-rest' : 'story-deer';
-      const top = Math.max(y + 64, storyY - w * .48);
+      const top = Math.max(y + 64, storyY - w * .49);
       const picture = image(content, art, artId, cx, (top + storyY + 10) / 2, w, storyY - top + 10, true);
-      const frame = ink().roundRect(x, top, w, storyY - top + 10, 8).fill(C.paper);
+      const frame = ink().roundRect(x, top, w, storyY - top + 10, 19).fill(C.paper);
       content.addChild(frame);
       picture.mask = frame;
+      content.addChild(ink().roundRect(x, top, w, storyY - top + 10, 19).stroke({ color: C.ink, width: 3 }));
       panel(content, { x, y: storyY, w, h: p.h * .42 });
       rule(content, cx, storyY + 28, 78, 135);
       label(content, words.banner ?? words.title, cx, storyY + 10, { size: 26, color: C.gold, kai: true });
-      label(content, words.intro, cx, storyY + 52, { size: 14, wrap: w - 40 });
+      label(content, words.intro, cx, storyY + 52, { size: 16, wrap: w - 40 });
       if (node.id === 'n5_omen') {
         const height = Math.min(90, h * .13);
         node.next.forEach((id, i) => {
@@ -581,62 +587,48 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     if (scene === 'realm') {
-      screenBackdrop(content, art, stage, backgroundForAct[run.state.actIndex - 1], .76);
-      const artY = y + h * .36;
-      const realm = image(content, art, run.state.realm === 'jindan' ? 'realm-gold' : 'realm-jade',
-        cx, artY, stage.width, h * .36);
-      const mark = sealStamp(COPY.stamps.realmUp, 44);
-      mark.position.set(x + w - 45, artY + realm.height / 2 - 10);
-      mark.rotation = -.11;
-      content.addChild(mark);
-      const nameY = artY + realm.height / 2 + 27;
-      rule(content, cx, nameY + 25, 60, 132);
-      label(content, COPY.realms[run.state.realm], cx, nameY, { size: 38, kai: true, color: C.gold, outline: true });
-      add('realm-continue', COPY.ui.confirm, { x: cx - 102, y: stage.bottom - 52, w: 204, h: M.btnH },
-        () => void show(run!.state.phase));
-      updateMotion = t => mark.scale.set(1 + (M.stampScale - 1) * Math.max(0, 1 - t / M.stampIn) ** 2);
+      updateMotion = realmScreen(content, art, stage, run, add, () => void show(run!.state.phase));
       return;
     }
     hudUpdate = scene === 'battle' && run.battle ? battleHud(content, stage, run, add, () => pause(true)) :
       hud(content, stage, run, add, () => pause(true));
     if (scene === 'offer') {
-      const tray = { x, y: stage.bottom - 143, w, h: 140 };
-      panel(content, tray);
-      // The wheel must remain a live drop target. Use only the free space above its effect line.
-      const room = h - rewardLift(stage) - 112 - stage.layout.ringR - 79 - 69;
-      const paintingHeight = Math.min(w * .48, Math.max(0, room - 104));
-      const showPainting = paintingHeight >= 85;
-      const head = y + 69 + (showPainting ? paintingHeight : 0);
-      if (showPainting) {
-        const prize = image(content, art, 'prize', cx, y + 69 + paintingHeight / 2, w - 10, paintingHeight, true);
-        const clip = ink().roundRect(x + 5, y + 69, w - 10, paintingHeight + 7, 8).fill(C.ink);
-        content.addChild(clip);
-        prize.mask = clip;
-      }
-      panel(content, { x: x + 5, y: head, w: w - 10, h: 80 });
+      const center = stage.layout.wheelY - rewardLift(stage);
+      const head = y + (center - y - 77) / 2;
       const selected = selectedCard === null ? null : run.state.offers[selectedCard];
       const hint = !selected ? COPY.ui.offerHint : selected.kind === 'relic' ? COPY.ui.relicHint : COPY.ui.equipHint;
-      label(content, selected ? offerFace(selected).copy.name : COPY.ui.pickOne, cx, head + 9,
-        { size: 21, kai: true, color: C.gold });
-      label(content, hint, cx, head + 45, { size: 14, color: C.paperHi });
-      const cardLayer = new Container();
-      content.addChild(cardLayer);
+      const name = selected ? offerFace(selected).copy.name : COPY.ui.pickOne;
+      label(content, name, cx, head, { size: 28, kai: true, color: C.gold, outline: 6 }).anchor.y = .5;
+      image(content, art, 'prize', cx - Math.min(129, name.length * 14 + 33), head, 52, 52);
+      label(content, hint, cx, center + 117, { size: 15, kai: true, outline: 4 });
       const offers = run.state.offers;
-      const width = Math.min(119, (w - (offers.length + 1) * 5) / offers.length);
+      const width = Math.min(122, (w - (offers.length - 1) * 7) / offers.length);
+      const motions: ((t: number) => void)[] = [];
       cards = offers.map((offer, index) => {
-        const r = { x: cx + (index - (offers.length - 1) / 2) * (width + 5) - width / 2,
-          y: tray.y + 4, w: width, h: tray.h - 8 };
-        const face = offerFace(offer);
-        card(cardLayer, art, r, face.copy, face.form, face.icon, selectedCard === index);
+        const top = center + 153;
+        const r = { x: cx + (index - (offers.length - 1) / 2) * (width + 7) - width / 2,
+          y: top, w: width, h: stage.bottom - top - 7 };
+        const item = offerFace(offer);
+        const layer = content.addChild(new Container());
+        const face = card(layer, art, r, item.copy, item.form, item.icon, selectedCard === index);
+        cardFaces.push(face);
+        const shine = face.addChild(ink());
+        layer.pivot.set(r.x + width / 2, top + r.h / 2);
+        layer.x = layer.pivot.x;
+        motions.push(age => {
+          const t = Math.max(0, age - index * .033);
+          const rise = pop(t / T.cardRise);
+          layer.alpha = Math.min(1, .35 + 7 * t);
+          layer.y = layer.pivot.y + (1 - rise) * 38 - (selectedCard === index ? 7 : 0);
+          layer.scale.set(.82 + .18 * rise);
+          sweepLight(shine, r, (t - .14) / .31);
+        });
         return r;
       });
-      if (notice) bubble(content, { x: x + 9, y: head + 15, w: w - 18, h: 50 }, notice);
-      add('skip', `${COPY.ui.skip}\n+${run.skipStones} ${COPY.ui.stones}`, { x: x + w - 78, y: tray.y - 49, w: 78, h: M.btnH },
-        () => completeReward({ op: 'skip' }), false);
-      updateMotion = t => {
-        cardLayer.y = (1 - Math.min(1, t / T.cardRise)) ** 2 * 25;
-        cardLayer.alpha = Math.min(1, .45 + t / T.cardRise);
-      };
+      if (notice) bubble(content, { x: x + 9, y: head - 25, w: w - 18, h: 50 }, notice);
+      add('skip', COPY.ui.skip + '\n+' + run.skipStones + ' ' + COPY.ui.stones,
+        { x: x + w - 77, y: center + 54, w: 77, h: 50 }, () => completeReward({ op: 'skip' }), false);
+      updateMotion = t => motions.forEach(animateCard => animateCard(t));
     }
   }
 
@@ -645,7 +637,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     loadFailed = null;
     confirmStart = false;
     notice = null;
-    pressGlow.clear();
+    resetPress();
     const version = ++generation;
     pointer = undefined;
     selectedCard = null;
@@ -705,6 +697,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       lift = next === 'battle' ? 0 : rewardLift(stage);
     }
     scene = next;
+    age = 0;
     refreshBackground();
     refresh();
     animate(0);
@@ -794,11 +787,15 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function rewardLift(s: Stage) {
-    return Math.max(s.safe.h * .10, 143);
+    return s.layout.wheelY - (s.safe.y + 36 + s.safe.h * .334);
   }
 
   function animate(dt: number) {
     age += dt;
+    enter(content, scene === 'battle' ? 1 : age, .035);
+    if (mapPanel.children.length) enter(mapPanel, panelAge += dt, .1);
+    if (pointer?.held) enter(hover, detailAge += dt, .12);
+    else enter(hover, 1, 0);
     if (!run) { updateMotion?.(age); return; }
     if (pointer && !pointer.moved && !pointer.held && !paused) inspect(pointer);
     if (pointer?.held) return;
@@ -845,11 +842,25 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     updateMotion?.(age);
   }
 
-  function highlight(target?: Box) {
-    pressGlow.clear();
-    if (target) pressGlow.roundRect(target.x, target.y, target.w, target.h, 7)
-      .fill({ color: C.gold, alpha: .21 }).stroke({ color: C.paperHi, width: 2 });
-    if (paused && visible) app.render();
+  function enter(layer: Container, elapsed: number, amount: number) {
+    const progress = pop(elapsed / .19);
+    layer.pivot.set(stage.layout.cx, stage.height / 2);
+    layer.position.copyFrom(layer.pivot);
+    layer.scale.set(1 - amount * (1 - progress));
+    layer.alpha = .77 + .23 * progress;
+  }
+
+  function resetPress() {
+    if (press && !press.face.destroyed) press.face.press(0, 1);
+    press = undefined;
+  }
+
+  function updatePress(dt: number) {
+    if (!press || press.face.destroyed) { press = undefined; return; }
+    press.age += dt;
+    const t = Math.min(1, press.age / .18);
+    press.face.press(press.releasing ? 1 - pop(t) : 1, t);
+    if (press.releasing && t >= 1) resetPress();
   }
 
   function input(p: LogicalPointer) {
@@ -865,34 +876,51 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       let drag: Drag = { kind: 'tap' };
       const buttonHits = paused ? pauseButtons : buttons;
       const overButton = buttonHits.find(r => contains(r, p));
-      if (overButton) highlight(overButton);
+      const started = performance.now();
+      let face = overButton?.face;
       if (paused && !overButton && book && contains(book.area, p)) drag = { kind: 'book', offset: bookOffset };
       if (!paused && !overButton && bagPage === null) {
         const index = cards.findIndex(r => contains(r, p));
         if (index >= 0) drag = { kind: 'card', index };
         else if (slot !== undefined && (scene === 'offer' || scene === 'tune')) drag = { kind: 'slot', index: slot };
-        else if (scene === 'battle' && wheel && within(p, wheel.center, stage.layout.ringR + stage.layout.slotR)) {
-          drag = { kind: 'wheel', angle: 0, lastAngle: angle(p, wheel.center), direction: 0, reversed: false, tooth: 0,
-            top: run!.battle?.wheel.top ?? run!.state.activeSlotIndex };
+        else if (scene === 'battle' && wheel && (slot !== undefined || within(p, wheel.center, stage.layout.ringR + stage.layout.slotR))) {
+          drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started);
         } else if (scene === 'map' && routeArea && contains(routeArea, p)) drag = { kind: 'map', offset: mapOffset };
+        if (drag.kind === 'card') face = cardFaces[drag.index];
+        else if (drag.kind === 'map') face = screenNodes().find(n => n.visible && n.open && within(n, p, n.radius))?.face;
+        else if (slot !== undefined) {
+          face = rows.find(row => contains(row, p))?.face ??
+            (scene === 'tune' ? wheelView : battleView?.wheel)?.slotFace(slot);
+        }
       }
-      pointer = { id: p.id, start: p, at: p, started: performance.now(), moved: false, drag, generation,
+      resetPress();
+      if (face) {
+        press = { face, age: 0, releasing: false };
+        updatePress(0);
+        if (paused) { app.start(); app.render(); }
+      }
+      pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation,
         inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer'].includes(scene) ? undefined : slot };
       return;
     }
     if (!pointer || p.id !== pointer.id) return;
     const gesture = pointer;
-    if (gesture.drag.kind === 'tap' && (p.phase !== 'move' || !within(gesture.start, p, maxDistance))) highlight();
+    if (press && !press.releasing && (p.phase !== 'move' || !within(gesture.start, p, maxDistance))) {
+      press.releasing = true;
+      press.age = 0;
+      if (paused) app.start();
+    }
     if (p.phase === 'cancel') {
       pointer = undefined;
       clear(hover);
       return;
     }
     gesture.at = p;
+    // A slow frame cannot turn a completed hold into a drag between ticks.
+    if (!gesture.moved && !gesture.held) inspect(gesture);
     if (!within(gesture.start, p, maxDistance) && !gesture.held) gesture.moved = true;
     if (gesture.held) gesture.held(gesture.start.y - p.y);
     else if (gesture.moved) move(gesture);
-    else if (p.phase === 'up') inspect(gesture);
     if (p.phase !== 'up') return;
     pointer = undefined;
     clear(hover);
@@ -903,7 +931,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   }
 
   function inspect(gesture: Pointer) {
-    if (!run || !atlas || performance.now() - gesture.started < HOLD_MS) return;
+    if (!run || !atlas || (gesture.inspect === undefined && gesture.drag.kind !== 'card') || performance.now() - gesture.started < HOLD_MS) return;
+    detailAge = 0;
     if (gesture.inspect !== undefined) {
       const index = gesture.inspect;
       const slot = tune?.slots[index] ?? run.battle?.wheel.slots[index] ??
@@ -944,9 +973,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     clear(mapPanel);
     buttons = buttons.filter(b => b.id !== 'enter');
     if (!selectedNode || !run || scene !== 'map') return;
+    panelAge = 0;
     nodePanel(mapPanel, stage, run, selectedNode, (layer, id, title, rect, action) => {
-      buttons.push({ id, ...rect, action });
-      button(layer, rect, title, true);
+      buttons.push({ id, ...rect, action, face: button(layer, rect, title, true) });
     }, id => dispatch({ op: 'choose_node', targetNodeId: id }));
   }
 
@@ -960,28 +989,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const area = routeArea;
     return nodes.map(n => {
       const y = n.y - mapOffset;
-      return { ...n, y, visible: !!area && y - n.radius >= area.y && y + 38 <= area.y + area.h };
+      return { ...n, y, visible: !!area && y - n.radius >= area.y && y + 47 <= area.y + area.h };
     });
   }
 
   function slotAt(p: Point) {
     return wheel?.slots.find(slot => within(slot, p, slot.radius));
   }
-  const angle = (p: Point, center: Point) => Math.atan2(p.y - center.y, p.x - center.x);
   function move(gesture: Pointer) {
     const { drag, at, start } = gesture;
     if (drag.kind === 'wheel' && wheel) {
-      const now = angle(at, wheel.center);
-      const delta = Math.atan2(Math.sin(now - drag.lastAngle), Math.cos(now - drag.lastAngle));
-      drag.lastAngle = now;
-      if (Math.abs(delta) < .006) return;
-      const direction = Math.sign(delta);
-      if (drag.direction && drag.direction !== direction && Math.abs(delta) > .045) drag.reversed = true;
-      if (Math.abs(delta) > .045) drag.direction = direction;
-      drag.angle += delta;
-      const tooth = Math.round(drag.angle / (SLOT_STEP / 3));
-      if (drag.tooth !== tooth) play('tooth');
-      drag.tooth = tooth;
+      if (drag.move(at, performance.now())) play('tooth');
     } else if (drag.kind === 'book') {
       scrollBook(drag.offset + start.y - at.y, true);
     } else if (drag.kind === 'map') {
@@ -1015,9 +1033,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const { drag, at } = gesture;
     const slot = slotAt(at);
     if (drag.kind === 'wheel') {
-      const teeth = -Math.round(drag.angle / SLOT_STEP);
-      if (teeth) dispatch({ op: 'drag', dir: teeth > 0 ? 1 : -1, teethPassed: Math.abs(teeth),
-        targetSlotIdx: wrapSlot(drag.top + teeth), reversed: drag.reversed });
+      const command = drag.release(performance.now());
+      if (command && dispatch(command)) play('tooth');
     } else if (drag.kind === 'card' && slot) {
       completeReward({ op: 'choose_offer', index: drag.index, slotIdx: slot.index });
     } else if (drag.kind === 'slot' && scene === 'tune') {
@@ -1070,10 +1087,17 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     if (scene !== 'battle' || !run.battle || !wheel || !battleView) return;
-    if (performance.now() - gesture.started >= 400) return;
+    if (performance.now() - gesture.started >= HOLD_MS) return;
     const sim = run.battle.wheel;
-    if (slot && ((sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive) || sim.canRelease(slot.index))) {
-      dispatch({ op: 'tap_slot', slotIdx: slot.index });
+    // Hold on to the slot under the finger at touch-down even if a previous snap is still settling.
+    const target = gesture.inspect;
+    if (target !== undefined) {
+      if ((sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive) || sim.canRelease(target)) {
+        dispatch({ op: 'tap_slot', slotIdx: target });
+      } else {
+        const command = turnTo(sim.top, target);
+        if (command && dispatch(command)) play('tooth');
+      }
     } else if (within(p, wheel.center, stage.layout.danR)) {
       // Debounce on the input's wall clock, not the render-animation clock (which caps each frame at 35 ms).
       const now = performance.now();
@@ -1146,7 +1170,13 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const count = battleView?.enemies.length ?? 0;
     if (scene === 'battle' && count >= 6) busyDraws = Math.max(busyDraws, measuredDraws);
     if (scene === 'battle' && count > 0) waveDraws = Math.max(waveDraws, measuredDraws);
-    if (!visible || paused) { simBacklog = simResidue = 0; return; }
+    updatePress(dt);
+    if (!visible || paused) {
+      simBacklog = simResidue = 0;
+      enter(overlay, modalAge += dt, .06);
+      if (modalAge >= .2 && (!press || (!press.releasing && press.age > .2))) app.stop();
+      return;
+    }
     let simulating = false;
     if (scene === 'battle' && run) {
       if (!run.battle) {
@@ -1177,7 +1207,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     failIfMajorPerformanceCaveat: false, width: renderWidth(), height: stage.logicalHeight, resolution: resolution(),
     backgroundColor: C.ink, autoStart: false,
   }).then(async () => {
-    viewportLayer.addChild(backdrop, content, hover, overlay, pressGlow);
+    viewportLayer.addChild(backdrop, content, hover, overlay);
     app.stage.addChild(spill, viewportLayer, viewportClip);
     const geometry = app.renderer.geometry;
     const draw = geometry.draw.bind(geometry);
@@ -1207,12 +1237,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       const circle = <P extends Point & { radius: number }>(p: P) => ({ ...point(p), radius: p.radius * stage.u });
       return structuredSnapshot({
         width: renderWidth(), height: stage.logicalHeight, resolution: resolution(), safe: box(stage.safe),
-        buttons: (paused ? pauseButtons : buttons).map(({ action, ...r }) => box(r)),
+        buttons: (paused ? pauseButtons : buttons).map(({ action, face, ...r }) => box(r)),
         mapScrolling: scene === 'map' && Math.abs(mapOffset - mapGoal) > .3,
-        tuneRows: rows.map(({ row, ...r }) => box(r)), tuneSelected: tune?.selected ?? null,
+        tuneRows: rows.map(({ row, face, ...r }) => box(r)), tuneSelected: tune?.selected ?? null,
         tuneMoving: !!tuneMotion, bookOffset, bookSections: book?.offsets.length ?? 0,
         cards: cards.map(box), slots: wheel?.slots.map(circle) ?? [], dantian: wheel ? point(wheel.center) : null,
-        nodes: screenNodes().map(circle), enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
+        nodes: screenNodes().map(({ face, ...n }) => circle(n)), enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
         clouds: scene === 'battle' ? battleView?.cloudTargets.map(box) ?? [] : [],
       });
     },

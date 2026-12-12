@@ -100,8 +100,8 @@ export class ImpactField {
     if (simple) return;
     if (kind === 'greatsword') {
       const k = Math.max(1, Math.min(3, Math.round((size - 70) / 40)));
-      this.scatter(p, 'shard', 10 + 6 * k, '#857786', 300 + 60 * k, 5 + k);
-      this.scatter(p, 'dust', 10 + 4 * k, '#c9bfae', 160, 6);
+      this.scatter(p, 'shard', 10 + 6 * k, '#fc9a24', 300 + 60 * k, 5 + k);
+      this.scatter(p, 'dust', 10 + 4 * k, '#ffe171', 160, 6);
       this.scatter(p, 'spark', 12, '#fff', 420, 3.5);
     } else if (kind === 'fire') {
       this.scatter(p, 'ember', 16, '#ffab32', 220, 4);
@@ -110,11 +110,11 @@ export class ImpactField {
     }
   }
 
-  scatter(p: Point, kind: Material, count: number, color: string, speed: number, size: number) {
+  scatter(p: Point, kind: Material, count: number, color: string, speed: number, size: number, direction?: number) {
     for (let i = 0; i < count; i++) {
       const part = this.particles[this.nextParticle];
       this.nextParticle = (this.nextParticle + 1) % this.particles.length;
-      const a = this.random() * Math.PI * 2;
+      const a = direction === undefined ? this.random() * Math.PI * 2 : direction + (this.random() - .5) * 2.3;
       const v = speed * (.4 + this.random() * .7);
       const up = kind === 'ink' || kind === 'shard' || kind === 'dust';
       const u = this.random();
@@ -142,7 +142,8 @@ export class ImpactField {
       const expand = 1 - alpha ** 2;
       const light = Math.min(1, t * 6) * alpha;
       if (kind !== 'ring' || size > 45) {
-        lights?.add(x, y, size * 1.48, size * .9, color, light * .98);
+        const spread = kind === 'greatsword' ? .68 : 1;
+        lights?.add(x, y, size * 1.48 * spread, size * .9 * spread, color, light * .85);
         lights?.add(x, y, size * 1.36, 8 + size * .06, C.paperHi, light);
       }
       if (kind === 'slash') {
@@ -177,8 +178,16 @@ export class ImpactField {
       } else if (kind === 'greatsword') {
         greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
         lights?.add(x, y, 105, 42, '#ffba48', alpha);
-        shockwave(g, x, y, 10 + (size - 10) * expand, .45, C.paperHi, alpha, 10);
-        if (!simple) shockwave(g, x, y, 6 + size * .66 * expand, .45, C.gold, alpha, 6);
+        shockwave(g, x, y, 10 + size * .64 * expand, .39, C.goldBtn, alpha, 10);
+        for (let i = 0; i < 9; i++) {
+          const a = Math.PI * (.07 + i * .108);
+          const dx = Math.cos(a), dy = -Math.sin(a);
+          const r = (i % 2 ? .41 : .62) * size * (.5 + expand * .5);
+          g.poly([x, y, x + dx * r * .6 - dy * 7, y + dy * r * .6,
+            x + dx * r, y + dy * r, x + dx * r * .5 + dy * 8, y + dy * r * .5], true)
+            .fill({ color: i % 2 ? C.gold : '#ff9324', alpha: alpha ** 2 });
+        }
+        if (!simple) shockwave(g, x, y, 6 + size * .43 * expand, .45, C.gold, alpha, 6);
         flashMark(g, x, y, 39 * alpha ** 3, C.paperHi, alpha);
       } else if (kind === 'fire') {
         const rise = Math.min(1, .45 + t * 4);
@@ -270,7 +279,7 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
   const sx = x - fx * length * .34, sy = y - fy * length * .34;
   g.poly([x, y, sx + dx, sy + dy, rx + dx * .6, ry + dy * .6, rx, ry, rx - dx * .6, ry - dy * .6,
     sx - dx, sy - dy], true)
-    .fill({ color, alpha }).stroke({ color: C.ink, width: 1, alpha });
+    .fill({ color, alpha }).stroke({ color: C.ink, width: 1.8, alpha });
   g.moveTo(rx + dx * 1.65, ry + dy * 1.65).lineTo(rx - dx * 1.65, ry - dy * 1.65)
     .moveTo(rx, ry).lineTo(rx - fx * width * 2, ry - fy * width * 2)
     .stroke({ color: C.gold, width: 1.7, alpha });
@@ -282,11 +291,11 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
 export function greatsword(g: Graphics, x: number, y: number, alpha: number, simple: boolean) {
   const h = 196, bx = x - h * .18, by = y - h;
   g.poly([x, y, x - 18, y - 29, bx - 14, by, bx + 14, by, x + 7, y - 36], true)
-    .fill({ color: '#281d26', alpha }).stroke({ color: '#ffe9ac', width: 1.7, alpha })
+    .fill({ color: '#177788', alpha }).stroke({ color: C.ink, width: 3.4, alpha })
     .poly([x, y, x - 17, y - 30, bx - 14, by, bx - 8, by, x - 10, y - 32], true)
     .fill({ color: '#ffcb66', alpha })
     .poly([x, y, bx + 5, by, bx + 12, by, x + 6, y - 35], true).fill({ color: '#fff6d2', alpha });
-  const gold = { color: '#ffd486', width: 1.6, alpha };
+  const gold = { color: '#ffcd37', width: 2.3, alpha };
   g.moveTo(bx, by - 51).lineTo(bx + 4, by).lineTo(x - 9, y - 50).stroke(gold)
     .poly([bx - 47, by - 8, bx - 20, by - 6, bx - 11, by - 14, bx, by - 6, bx + 10, by - 19,
       bx + 22, by - 14, bx + 42, by - 26, bx + 22, by - 3, bx + 10, by, bx + 4, by + 24,

@@ -97,6 +97,32 @@ try {
   await drag([empty], () => page.waitForFunction(() => window.__v4b.inspecting));
   assert.equal((await read()).inspecting, false);
 
+  // A charged seal takes priority over rotation. The same seal becomes a direct turn when spent.
+  const beforeTurns = await read();
+  const centerWheel = beforeTurns.layout.dantian;
+  const swipe = async (y, dx) => drag([{ x: centerWheel.x - dx / 2, y: centerWheel.y + y },
+    { x: centerWheel.x + dx / 2, y: centerWheel.y + y }]);
+  for (const y of [68, -68]) {
+    const before = (await read()).state.top;
+    await swipe(y, 78);
+    assert.equal((await read()).state.top, (before + 4) % 5, 'right swipe always rotates clockwise');
+  }
+  await page.waitForTimeout(350);
+  const spent = (await read()).layout.slots.find(slot => slot.art === 'greatsword');
+  assert.equal(spent.ready, false);
+  await tap(spent);
+  assert.equal((await read()).state.top, spent.index, 'unready seal turns to twelve');
+  assert.equal((await read()).state.lastCommand.op, 'drag');
+  await page.waitForTimeout(350);
+  const automatic = (await read()).layout.slots.find(slot => slot.art === 'sword');
+  await tap(automatic);
+  assert.equal((await read()).state.top, automatic.index, 'automatic art also turns directly');
+  assert.equal((await read()).state.stats.casts, beforeTurns.state.stats.casts);
+  await page.waitForTimeout(350);
+  await tap((await read()).layout.slots.find(slot => !slot.art));
+  assert.equal((await read()).state.lastCommand.op, 'drag');
+  assert.equal((await read()).state.commandCount, beforeTurns.state.commandCount + 5);
+
   // The book is an in-pause page with all sections reachable even in Safari's short viewport.
   await press('pause');
   await press('art-book');

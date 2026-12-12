@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOMAdapter, Graphics, Texture } from 'pixi.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
+import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
 import { slotEffect } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
 import { makeLayout } from '../../build/v4b/ui/layout.js';
 import { ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
 
-test('top label shows completed tier and progress within the next tier, including capacity mods', () => {
+test('held slot detail shows completed tier and progress within the next tier, including capacity mods', () => {
   for (const mod of [null, 'abyss', 'shallow']) {
     const [slot] = createSlots([{ art: 'sword', mod }]);
     const step = tierStep(slot);
@@ -69,20 +70,20 @@ test('contact, sound, vibration and stop share one clock for all sword tiers and
       assert.equal(view.nextBeat, 1);
       view.advanceFeedback(1);
       assert.deepEqual(cues[1], ['greatsword', 30 + tier * 25]);
-      assert.equal(view.freeze, [0, .08, .12, .2][tier]);
+      assert.equal(view.freeze, [0, .04, .068, .105][tier]);
       assert.equal(view.diagnostics.impactCount, tier);
     }
     view.freeze = 0;
     cues.length = 0;
     view.events([{ type: 'onProjectileFire', effect: 'guiyuan' }]);
-    assert.equal(view.freeze, .55);
+    assert.equal(view.freeze, .39);
     view.freeze = 0;
-    view.advanceFeedback(90000);
-    assert.equal(view.nextBeat, 460000);
-    view.advanceFeedback(459999);
+    view.advanceFeedback(80000);
+    assert.equal(view.nextBeat, 310000);
+    view.advanceFeedback(309999);
     assert.deepEqual(cues, [['seal', 40], ['drum', 60]]);
     view.advanceFeedback(1);
-    assert.equal(view.freeze, .16);
+    assert.equal(view.freeze, .085);
     assert.deepEqual(cues.at(-1), ['ultimate', 140]);
     assert.equal(view.nextBeat, Infinity);
     view.destroy();
@@ -104,7 +105,7 @@ test('ordinary volleys stay readable and repeated heavy contacts do not stack ca
     view.events(Array(8).fill({ ...hit, damage: 230 }));
     assert.equal(view.numbers.filter(n => n.age === 0 && n.heavy).length, 1);
     assert.equal(view.trauma, .39);
-    assert.equal(view.freeze, .09);
+    assert.equal(Math.round(view.freeze * 1e6), 54_000);
     view.setEffects(true);
     view.events([{ ...hit, z: .1 }]);
     assert.equal(view.numbers.filter(n => n.age === 0).length, 2);
@@ -112,4 +113,75 @@ test('ordinary volleys stay readable and repeated heavy contacts do not stack ca
   } finally {
     DOMAdapter.set(adapter);
   }
+});
+
+test('horizontal swipes agree on both halves and through the center, while curved traces follow the rim', () => {
+  const center = { x: 0, y: 0 };
+  for (const y of [-75, 0, 75]) for (const sign of [1, -1]) {
+    const drag = new WheelGesture(0, center, { x: -sign * 35, y }, 0);
+    for (let i = 1; i <= 7; i++) drag.move({ x: sign * (10 * i - 35), y }, i * 30);
+    assert.deepEqual(drag.release(230), { op: 'drag', dir: -sign, teethPassed: 1, targetSlotIdx: sign > 0 ? 4 : 1, reversed: false });
+  }
+  for (const start of [-Math.PI / 2, Math.PI / 2, 0]) for (const sign of [1, -1]) {
+    const at = t => ({ x: Math.cos(start + t * sign) * 80, y: Math.sin(start + t * sign) * 80 });
+    const drag = new WheelGesture(2, center, at(0), 0);
+    for (let i = 1; i <= 18; i++) drag.move(at(i * Math.PI / 15), i * 22);
+    assert.deepEqual(drag.release(400), { op: 'drag', dir: -sign, teethPassed: 3, targetSlotIdx: sign > 0 ? 4 : 0, reversed: false });
+  }
+});
+
+test('a short flick commits once, slow movement, pauses, jitter and a last-second reversal cancel the assist', () => {
+  const swipe = (distance, duration, end, reverse = false) => {
+    const g = new WheelGesture(4, { x: 0, y: 0 }, { x: -20, y: 70 }, 0);
+    g.move({ x: -20 + distance, y: 70 }, duration);
+    if (reverse) g.move({ x: -15, y: 70 }, duration + 20);
+    return g.release(end);
+  };
+  assert.deepEqual(swipe(-26, 34, 40), { op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 0, reversed: false });
+  assert.equal(swipe(28, 210, 211), null);
+  assert.equal(swipe(28, 24, 200), null);
+  assert.equal(swipe(10, 8, 9), null);
+  assert.equal(swipe(38, 30, 55, true), null);
+  const flick = new WheelGesture(0, { x: 0, y: 0 }, { x: 0, y: 60 }, 0);
+  flick.move({ x: 10, y: 60 }, 175);
+  flick.move({ x: 38, y: 60 }, 209);
+  assert.equal(flick.release(214).targetSlotIdx, 4, 'only the last part of a slow-starting gesture counts');
+});
+
+test('direct taps take the shortest legal path for every slot pair', () => {
+  for (let top = 0; top < 5; top++) for (let i = 0; i < 5; i++) {
+    const cmd = turnTo(top, i);
+    if (top === i) assert.equal(cmd, null);
+    else {
+      assert.equal(cmd.targetSlotIdx, i);
+      assert.equal((top + cmd.teethPassed * cmd.dir + 5) % 5, i);
+      assert.ok(cmd.teethPassed === 1 || cmd.teethPassed === 2);
+    }
+  }
+});
+
+test('special cut-in is an opaque masked layer above enemies, world text, stamps and foreground rain', () => {
+  const adapter = DOMAdapter.get();
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
+  try {
+    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } }, () => {});
+    const stage = { width: 393, height: 852, safe: { y: 12, h: 828 }, layout: makeLayout(852) };
+    view.stage = stage;
+    view.events([{ type: 'onProjectileFire', effect: 'guiyuan' }]);
+    for (const us of [70000, 145000, 155000]) {
+      view.advanceFeedback(us);
+      view.cinematic(stage);
+      assert.ok(view.cut.visible);
+      assert.equal(view.cut.alpha, 1);
+      assert.equal(view.cut.mask, view.cutMask);
+      assert.equal(view.cinematicLayer.children[0], view.bars);
+      assert.equal(view.cut.parent, view.cinematicLayer);
+      assert.equal(view.root.children.at(-1), view.cinematicLayer);
+      assert.ok(view.root.getChildIndex(view.world) < view.root.getChildIndex(view.cinematicLayer));
+    }
+    view.advanceFeedback(20000);
+    view.cinematic(stage);
+    assert.equal(view.cut.visible, false);
+    view.destroy();
+  } finally { DOMAdapter.set(adapter); }
 });

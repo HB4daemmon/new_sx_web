@@ -22,6 +22,11 @@ try {
   const capture = async (scene, display) => {
     assertSafe((await driver.read()).layout, scene);
     if (captured.has(scene)) return;
+    // Sample settled pages, but never sleep through a held input or a combat keyframe.
+    if (!display && !['battle', 'heart-demon', 'tribulation', 'loading'].includes(scene)) {
+      await page.waitForFunction(() => window.__v4b.inputReady);
+      await page.waitForTimeout(300);
+    }
     for (const [width, height] of viewports) {
       await resize(width, height);
       assertSafe((await driver.read()).layout, `${scene} at ${width}×${height}`);

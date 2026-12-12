@@ -4,43 +4,43 @@
   "files": [
     {
       "id": "bg-cover",
-      "src": "cover",
-      "width": 864,
-      "height": 1296,
-      "size": 392624,
-      "sourceSha256": "80f072c4932644708f3c06b57cdc7d7392af4eb4ff0287642c947c33961eb61e"
+      "src": "bg-cover",
+      "width": 900,
+      "height": 1200,
+      "size": 172708,
+      "sourceSha256": "e22097d4f42f1d711b5439ebede4d11ebbe7d9308ff255d70e27c28515cdb395"
     },
     {
       "id": "bg-dusk",
-      "src": "bridge",
+      "src": "bg-dusk",
       "width": 800,
-      "height": 1200,
-      "size": 168240,
-      "sourceSha256": "c8e4d712b45a35abb7b4c24e3df5fff981f29c873f05f4cab5765310e00a46ec"
+      "height": 1067,
+      "size": 147324,
+      "sourceSha256": "0d4f3ffd24486db06f81c4c3353d85e3f9f170e2308662cb681336b5016ee19b"
     },
     {
       "id": "bg-peak",
-      "src": "peak",
+      "src": "bg-peak",
       "width": 800,
-      "height": 1200,
-      "size": 124874,
-      "sourceSha256": "6e47557baa635e6ad0402993064141389fea6cf985b7e7a57b7a980edd3b51a9"
+      "height": 1067,
+      "size": 131370,
+      "sourceSha256": "b17b4266dba1abf864e83fa3c08ef0b2b28c90ced7dde13e1cd6dbc1ee096919"
     },
     {
       "id": "bg-cave",
-      "src": "cave",
+      "src": "bg-cave",
       "width": 800,
-      "height": 1200,
-      "size": 185904,
-      "sourceSha256": "d9b90c159480c2160620619929270074d9746af586dc59645c3afd146fd15e03"
+      "height": 1067,
+      "size": 158088,
+      "sourceSha256": "c63ca49ceb0ff2ca4605c2bfc2e988cdbcf6d054b187ca3d36362165b9092c70"
     },
     {
       "id": "bg-map",
-      "src": "scroll",
-      "width": 840,
-      "height": 1260,
-      "size": 352182,
-      "sourceSha256": "aaa48422a6d3c04f0a0331db66e58afce21a7f7f9b77638fd7f69e4fd382564c"
+      "src": "bg-map",
+      "width": 800,
+      "height": 1200,
+      "size": 228356,
+      "sourceSha256": "76882b509cfff784cf412ced6cddb07ab084d24e2f6de11b48007e0ca11925aa"
     },
     {
       "id": "title-ink",
@@ -53,82 +53,84 @@
     {
       "id": "story-tea",
       "src": "stories",
-      "width": 760,
-      "height": 367,
-      "size": 143232,
-      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+      "width": 768,
+      "height": 380,
+      "size": 79336,
+      "sourceSha256": "923fdac2695e22f25288af14e2addd0c5b491ca77d86505ca3878b51166662e5"
     },
     {
       "id": "story-deer",
       "src": "stories",
-      "width": 760,
-      "height": 350,
-      "size": 139592,
-      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+      "width": 768,
+      "height": 377,
+      "size": 83114,
+      "sourceSha256": "923fdac2695e22f25288af14e2addd0c5b491ca77d86505ca3878b51166662e5"
     },
     {
       "id": "story-rest",
       "src": "stories",
-      "width": 760,
-      "height": 390,
-      "size": 140272,
-      "sourceSha256": "0ffee5ed205abce5b3ab2fa5f9010f595f1ad403eeedae158dbe192922ea596b"
+      "width": 768,
+      "height": 380,
+      "size": 89860,
+      "sourceSha256": "923fdac2695e22f25288af14e2addd0c5b491ca77d86505ca3878b51166662e5"
     },
     {
       "id": "hero-cut",
-      "src": "climax",
-      "width": 910,
-      "height": 208,
-      "size": 63170,
-      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+      "src": "hero-cut",
+      "width": 990,
+      "height": 330,
+      "size": 84742,
+      "sourceSha256": "0e770be510f344339597ea51e3ee6434014b11bf0eea77cad853b05572fa6721"
     },
     {
       "id": "end-victory",
-      "src": "climax",
-      "width": 820,
-      "height": 168,
-      "size": 64674,
-      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+      "src": "endings",
+      "width": 768,
+      "height": 190,
+      "size": 52398,
+      "sourceSha256": "f7295d75c72218411ff1934afca44c28305f89c20831566a6242948eb3dc450b"
     },
     {
       "id": "end-defeat",
-      "src": "climax",
-      "width": 820,
-      "height": 178,
-      "size": 71394,
-      "sourceSha256": "b2ba0e6c7054e38057c019e6231a243abff91a789278b5bdabf8a2650057ce5d"
+      "src": "endings",
+      "width": 768,
+      "height": 190,
+      "size": 66066,
+      "sourceSha256": "f7295d75c72218411ff1934afca44c28305f89c20831566a6242948eb3dc450b"
     },
     {
       "id": "hero",
-      "src": "player",
-      "width": 360,
-      "height": 266,
-      "size": 49454,
-      "sourceSha256": "88b9eda62a526fc06f69bf95ed36945ac5fe77a0e6db1802fba887d3f522a186"
+      "src": "hero",
+      "width": 400,
+      "height": 383,
+      "size": 59058,
+      "sourceSha256": "2c0034a6c287340bdf9afc7790fed1105a83fa1f8f84578742fe333aaaf0b597"
     },
     {
       "id": "prize",
-      "src": "rewards",
-      "width": 720,
-      "height": 348,
-      "size": 114586,
-      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+      "src": "prize",
+      "width": 196,
+      "height": 234,
+      "size": 25990,
+      "sourceSha256": "66b7c5eb8436daf43944db5905cf039272f5c24a23a1e959a1cf7d2ccb54b5d9"
     },
     {
       "id": "realm-jade",
-      "src": "rewards",
-      "width": 720,
-      "height": 348,
-      "size": 123754,
-      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+      "src": "realms",
+      "width": 768,
+      "height": 504,
+      "size": 92596,
+      "sourceSha256": "c7c24a275e07001874d54f17d06aad9fee3bf6a30ad1281fe4c936e771552590"
     },
     {
       "id": "realm-gold",
-      "src": "rewards",
-      "width": 720,
-      "height": 348,
-      "size": 130212,
-      "sourceSha256": "25d124c42ac3478f2e542ade56ffcb827e910c455a8f01be64718a7506e8148f"
+      "src": "realms",
+      "width": 768,
+      "height": 516,
+      "size": 94670,
+      "sourceSha256": "c7c24a275e07001874d54f17d06aad9fee3bf6a30ad1281fe4c936e771552590"
     }
-  ]
+  ],
+  "prompts": "tools/v4b-art/scenes.py",
+  "processing": "tools/v4b-art/export_scenes.py"
 }

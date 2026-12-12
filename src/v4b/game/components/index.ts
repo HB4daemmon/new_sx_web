@@ -46,30 +46,73 @@ export function image(parent: Container, atlas: Art, id: string, x: number, y: n
 export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
   const { x, y, w, h } = r;
   const paper = inside === C.paper;
+  const radius = Math.min(M.panelRadius, h * .34);
   const art = ink()
-    .roundRect(x, y + 3, w, h, 9).fill({ color: C.ink, alpha: .65 })
-    .roundRect(x, y, w, h, 9).fill(paper ? '#f7edd6' : inside === C.nightIn ? '#211e2c' : inside)
-    .stroke({ color: paper ? '#a37a46' : '#947553', width: 1.2 })
-    .roundRect(x + 3, y + 3, w - 6, h - 6, 6).stroke({ color: paper ? '#b9915d' : C.gold, alpha: .24, width: 1 });
+    .roundRect(x, y + 3, w, h, radius).fill(C.ink)
+    .roundRect(x, y, w, h, radius).fill(paper ? '#e6b96b' : '#0e485c').stroke({ color: C.ink, width: 2.8 })
+    .roundRect(x + 1, y + 1, w - 2, h - 6, radius - 1).fill(inside)
+    .roundRect(x + 3, y + 3, w - 6, h - 10, radius - 3)
+    .stroke({ color: paper ? C.paperHi : '#92ffea', alpha: paper ? .87 : .36, width: 2 });
   parent.addChild(art);
   return art;
 }
 
+/** A dedicated inner transform keeps press feedback independent of animation and logical hit boxes. */
+export class PressFace extends Container {
+  private sheen?: Graphics;
+  constructor(parent: Container, private box: Box) {
+    super();
+    parent.addChild(this);
+    this.pivot.set(box.x + box.w / 2, box.y + box.h / 2);
+    this.position.copyFrom(this.pivot);
+  }
+
+  press(amount: number, sweep: number) {
+    this.scale.set(1 - .067 * amount);
+    this.y = this.pivot.y + 2.6 * amount;
+    if (!this.sheen) this.sheen = this.addChild(ink());
+    sweepLight(this.sheen, this.box, sweep);
+  }
+}
+
+/** A white glint travelling within the inset rectangle. */
+export function sweepLight(g: Graphics, box: Box, t: number) {
+  g.clear();
+  if (t <= 0 || t >= 1) return;
+  const { x, y, w, h } = box;
+  const a = Math.min(w * .15, 16), b = Math.min(h * .16, 14);
+  const px = x + a + (w - a * 2) * t;
+  const d = Math.min(a, w * .11);
+  g.poly([px, y + b, px + d, y + b, px, y + h - b, px - d, y + h - b], true)
+    .fill({ color: '#ffffff', alpha: .38 * Math.sin(t * Math.PI) });
+}
+
+export function pop(t: number) {
+  const left = 1 - Math.max(0, Math.min(1, t));
+  return 1 + left * left * (1.75 - 2.75 * left);
+}
+
 export function button(parent: Container, r: Box, value: string, primary: boolean) {
   const { x, y, w, h } = r;
-  const wide = w >= 150;
-  const g = ink().roundRect(x, y + 3, w, h, 7).fill(primary ? '#621d21' : C.ink)
-    .roundRect(x, y, w, h, 7).fill(primary ? '#ad3026' : '#302939')
-    .stroke({ color: primary ? '#ffc37e' : '#ad9068', width: 1.3 });
-  if (wide) {
-    g.roundRect(x + 4, y + 4, w - 8, h - 8, 4).stroke({ color: C.gold, width: 1, alpha: primary ? .45 : .18 });
-    for (const side of [-1, 1]) g.regularPoly(x + w / 2 + side * (w / 2 - 17), y + h / 2, 3.5, 4).fill(C.gold);
-  }
-  parent.addChild(g);
+  const face = new PressFace(parent, r);
+  const radius = Math.min(M.btnRadius + (h - 44) * .4, w * .37);
+  const g = ink().roundRect(x, y + 2, w, h, radius).fill(primary ? '#cb5713' : '#086580')
+    .stroke({ color: C.ink, width: 3 })
+    .roundRect(x + 1, y, w - 2, h - 5, radius - 1).fill(primary ? '#ff9e18' : '#12aeae')
+    .stroke({ color: C.ink, width: 2.7 })
+    .roundRect(x + 3, y + 2, w - 6, h - 13, radius - 3).fill(primary ? '#ffd442' : '#36d6c0')
+    .roundRect(x + 7, y + 4, w - 14, Math.max(7, h * .25), 9).fill({ color: '#fffdeb', alpha: .34 })
+    .roundRect(x + 12, y + 5, Math.min(29, w * .19), 3.5, 2).fill('#fffde4')
+    .circle(x + w - 14, y + h - 15, 2).fill({ color: '#fffde4', alpha: .62 });
+  face.addChild(g);
   const twoLines = value.includes('\n');
-  const size = twoLines ? 13 : wide ? (h >= 50 ? 21 : 18) : Math.min(16, Math.floor((w - 8) / value.length));
-  const title = label(parent, value, x + w / 2, y + h / 2, { size, color: primary ? C.paperHi : C.gold, kai: true });
+  const size = twoLines ? 13 : w >= 150 ? (h >= 50 ? 22 : 18) : Math.min(17, Math.floor((w - 12) / value.length));
+  const title = label(face, value, x + w / 2, y + h / 2 - 2, {
+    size, color: primary ? '#763315' : C.ink, kai: true,
+  });
   title.anchor.y = .5;
+  if (title.width > w - 14) title.scale.set((w - 14) / title.width);
+  return face;
 }
 
 /** A small rule flanking a heading, with clear space reserved for the type. */
@@ -112,23 +155,24 @@ export function nodeMarker(parent: Container, p: Point, caption: string, status:
   formName: Form, glyph = '') {
   const g = ink();
   const r = M.nodeR;
-  // soft ink halo so markers read on the busy scroll painting
-  g.circle(p.x, p.y + 2, r + 7).fill({ color: C.ink, alpha: status === 'future' ? .35 : .55 });
-  const fill = status === 'open' ? C.cinnabarDeep : status === 'walked' ? C.ink : C.paper;
-  const line = status === 'future' ? C.nightLine : C.ink;
-  form(g, p.x, p.y, r, formName, fill, line);
-  if (status === 'open') {
-    g.circle(p.x, p.y, r + 5).stroke({ color: C.gold, width: 2 });
-    g.circle(p.x, p.y, r + 9).stroke({ color: C.cinnabar, width: 1.5, alpha: .7 });
-  }
-  if (status === 'walked') g.circle(p.x, p.y, r - 3).stroke({ color: C.goldBtn, width: 1.5, alpha: .8 });
-  parent.addChild(g);
+  const open = status === 'open', done = status === 'walked';
+  const face = new PressFace(parent, { x: p.x - r, y: p.y - r, w: 2 * r, h: 2 * r });
+  const fill = open ? C.cinnabar : done ? '#00a596' : C.paper;
+  if (open) g.circle(p.x, p.y, r + 11).fill({ color: C.goldBtn, alpha: .38 })
+    .circle(p.x, p.y, r + 8).stroke({ color: C.paperHi, width: 2 });
+  g.circle(p.x, p.y + 3, r + 3).fill(C.ink)
+    .circle(p.x, p.y, r + 3).fill(open ? C.goldBtn : done ? '#68ffe0' : '#91cdc0')
+    .stroke({ color: C.ink, width: 2.5 });
+  form(g, p.x, p.y, r, formName, fill, C.ink);
+  g.ellipse(p.x - 5, p.y - 14, 7, 2).fill({ color: C.paperHi, alpha: .7 });
+  face.addChild(g);
   if (glyph) {
-    const color = status === 'open' ? C.paperHi : status === 'walked' ? C.goldBtn : C.ink;
-    const t = label(parent, glyph, p.x, p.y, { size: formName === 'bamboo' ? 15 : 17, kai: true, color });
+    const color = open || done ? C.paperHi : C.ink;
+    const t = label(face, glyph, p.x, p.y, { size: formName === 'bamboo' ? 17 : 21, kai: true, color });
     t.anchor.y = .5;
   }
-  label(parent, caption, p.x, p.y + r + 5, { size: 14, kai: true, color: status === 'future' ? C.mist : C.paperHi, outline: true });
+  label(face, caption, p.x, p.y + r + 6, { size: 15, kai: true, color: open ? C.gold : C.paperHi, outline: 5 });
+  return face;
 }
 
 /** Map glyph per node, stamped inside its marker (UI-only single characters). */
@@ -141,25 +185,43 @@ export const NODE_GLYPH: Record<string, string> = {
 /** A tall bamboo divination slip with the lot name written vertically. */
 export function bambooSlip(parent: Container, cx: number, top: number, w: number, h: number,
   name: string | null, double = false) {
-  const g = ink();
-  g.roundRect(cx - w / 2 + 3, top + 4, w, h, 6).fill(C.ink);
-  g.roundRect(cx - w / 2, top, w, h, 6).fill(C.paper).stroke({ color: C.ink, width: 2.5 });
-  for (const k of [.06, .94]) g.rect(cx - w / 2 + 3, top + h * k - 2, w - 6, 4).fill({ color: C.nightLine, alpha: .55 });
-  for (const k of [.3, .62]) g.moveTo(cx - w / 2 + 2, top + h * k).lineTo(cx + w / 2 - 2, top + h * k)
-    .stroke({ color: C.nightLine, width: 1, alpha: .6 });
-  g.moveTo(cx - w * .22, top + h * .1).lineTo(cx - w * .22, top + h * .9).stroke({ color: C.nightLine, width: 1, alpha: .25 });
-  if (double) for (const rr of [w * .34, w * .27]) g.circle(cx, top + h * .17, rr).stroke({ color: C.ink, width: 1.5 });
+  const left = cx - w / 2, radius = w * .31;
+  const g = ink().roundRect(left, top, w, h, radius).fill('#cf6e1c').stroke({ color: C.ink, width: 3.5 })
+    .roundRect(left + 2, top + 1, w - 5, h - 6, radius).fill('#ffcb51')
+    .roundRect(left + w * .13, top + 4, w * .62, h - 12, radius * .8).fill('#ffe796')
+    .roundRect(left + w * .13, top + 9, w * .08, h * .64, 3).fill(C.paperHi);
+  for (const k of [.115, .86]) {
+    g.roundRect(left, top + h * k, w, h * .045, 3).fill(C.cinnabar)
+      .stroke({ color: '#a6431b', width: 1.5 });
+  }
+  g.circle(cx, top + h * .06, w * .085).fill('#974825');
+  if (double) g.circle(cx, top + h * .06, w * .14).stroke({ color: C.cinnabar, width: 2 });
   parent.addChild(g);
   if (name) {
-    const size = Math.floor(Math.min(w * .5, (h * .68) / (name.length * 1.08)));
-    const t = label(parent, name.split('').join('\n'), cx, top + h * .5, { size, kai: true, color: C.ink });
+    const size = Math.floor(Math.min(w * .5, (h * .64) / (name.length * 1.08)));
+    const t = label(parent, name.split('').join('\n'), cx, top + h * .5, { size, kai: true, color: '#782f1e' });
     t.style.lineHeight = Math.ceil(size * 1.08);
     t.anchor.y = .5;
-  } else {
-    const t = label(parent, '?', cx, top + h * .5, { size: w * .5, kai: true, color: C.nightLine });
-    t.anchor.y = .5;
-  }
+  } else g.regularPoly(cx, top + h * .27, w * .25, 4).fill(C.cinnabar);
   return g;
+}
+
+export function bambooCup(parent: Container) {
+  const g = ink();
+  g.ellipse(0, 86, 94, 16).fill({ color: C.ink, alpha: .28 })
+    .roundRect(-67, -20, 134, 110, 25).fill('#aa2822').stroke({ color: C.ink, width: 5 })
+    .roundRect(-61, -19, 112, 100, 22).fill('#fa4526')
+    .roundRect(-51, 2, 21, 59, 9).fill('#ff8040')
+    .roundRect(-46, 5, 6, 42, 3).fill('#ffbd7a');
+  for (const by of [-28, 64]) {
+    g.roundRect(-73, by, 146, 23, 10).fill('#e78a1e').stroke({ color: C.ink, width: 4 })
+      .roundRect(-70, by + 2, 137, 13, 7).fill('#ffdb48')
+      .roundRect(-58, by + 3, 48, 5, 3).fill('#fff8b7');
+  }
+  g.circle(0, 28, 33).fill(C.goldBtn).stroke({ color: C.ink, width: 4 })
+    .circle(0, 28, 27).fill(C.cinnabarDeep).stroke({ color: C.gold, width: 3 });
+  parent.addChild(g);
+  label(parent, '福', 0, 28, { size: 37, kai: true, color: C.gold }).anchor.y = .5;
 }
 
 export function cloudRow(parent: Container, atlas: Art, count: number, area: Box) {
@@ -180,10 +242,10 @@ export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTie
     const arc = (fraction: number, color: string) => {
       const end = start + (sector - .12) * fraction;
       g.moveTo(x + r * Math.cos(start), y + r * Math.sin(start)).arc(x, y, r, start, end)
-        .stroke({ color, width: 5.5 });
+        .stroke({ color, width: 6 });
       return end;
     };
-    if (!full) arc(1, '#484054');
+    if (!full) arc(1, '#42868c');
     if (progress <= 0) continue;
     const end = arc(progress, full ? TIER[3] : TIER[i + 1]);
     if (progress < 1) g.circle(x + r * Math.cos(end), y + r * Math.sin(end), 3).fill(C.paperHi);
@@ -194,9 +256,9 @@ export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTie
 export function sealStamp(value: string, size: number) {
   const seal = new Container();
   const w = size * (value.length > 1 ? 1.58 : 1);
-  seal.addChild(ink().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabarDeep)
-    .roundRect(-w / 2 + 4, -size / 2 + 4, w - 8, size - 8, 3).stroke({ color: C.paper, width: 2 }));
-  const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 14) / value.length);
+  seal.addChild(ink().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabar).stroke({ color: C.ink, width: 2 })
+    .roundRect(-w / 2 + 2, -size / 2 + 2, w - 4, size - 4, 3).stroke({ color: C.gold, width: 1.4 }));
+  const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 6) / value.length);
   const words = label(seal, value, 0, 0, { size: font, kai: true });
   words.anchor.y = .5;
   return seal;
@@ -204,26 +266,47 @@ export function sealStamp(value: string, size: number) {
 
 export function card(parent: Container, atlas: Art, r: Box, copy: { name: string; desc: string; tag?: string },
   shape: Form, icon?: string, selected = false) {
-  panel(parent, r, C.paper);
-  const cx = r.x + r.w / 2;
-  const g = form(ink(), cx, r.y + 25, 18, shape, C.paperHi, C.nightLine);
-  if (selected) g.roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, M.panelRadius).stroke({ color: C.cinnabarDeep, width: 3 });
-  parent.addChild(g);
-  if (icon) image(parent, atlas, icon, cx, r.y + 25, 39, 39);
-  else label(parent, copy.name[0], cx, r.y + 11, { size: 20, kai: true, color: C.cinnabarDeep });
-  label(parent, copy.name, cx, r.y + 47, { size: 14, kai: true, color: C.ink });
-  const tagY = r.y + r.h - 17;
-  const available = Math.min(46, (copy.tag ? tagY - 3 : r.y + r.h - 5) - (r.y + 66));
-  const body = label(parent, copy.desc, cx, r.y + 66, { size: 13, color: C.ink, wrap: r.w - 12 });
-  while (body.height > Math.min(available, 3 * body.style.lineHeight) && body.style.fontSize > 11) {
+  const face = new PressFace(parent, r);
+  const { x, y, w, h } = r;
+  const cx = x + w / 2;
+  const accent = shape === 'octagon' ? '#ed7324' : shape === 'engraved' ? '#7862cf' : '#05a594';
+  panel(face, r, C.paper);
+  const header = Math.min(50, h * .18);
+  const g = ink().roundRect(x + 1.5, y + 1.5, w - 3, header, 15).fill(accent)
+    .rect(x + 1.5, y + header - 14, w - 3, 16).fill(accent)
+    .roundRect(x + 10, y + 4, w - 20, 4, 2).fill({ color: C.paperHi, alpha: .34 });
+  if (selected) g.roundRect(x, y - 1, w, h + 1, M.panelRadius).stroke({ color: '#ffed4f', width: 5 });
+  const diameter = Math.min(w - 17, h * .35);
+  const cy = y + header + diameter * .58;
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6, dx = Math.cos(a), dy = Math.sin(a);
+    g.poly([cx, cy, cx + diameter * (.56 * dx - .08 * dy), cy + diameter * (.56 * dy + .08 * dx),
+      cx + diameter * (.56 * dx + .08 * dy), cy + diameter * (.56 * dy - .08 * dx)], true).fill({ color: accent, alpha: .19 });
+  }
+  form(g, cx, cy, diameter * .46, shape, C.paperHi, accent);
+  face.addChild(g);
+  const title = label(face, copy.name, cx, y + header / 2 + 2, { size: 18, kai: true, outline: 3 });
+  title.anchor.y = .5;
+  if (title.width > w - 9) title.scale.set((w - 9) / title.width);
+  if (icon) image(face, atlas, icon, cx, cy, diameter, diameter);
+  else label(face, copy.name[0], cx, cy, { size: diameter * .49, kai: true, color: accent }).anchor.y = .5;
+  const tagY = y + h - 37;
+  const bodyTop = cy + diameter * .59 + 3;
+  const available = (copy.tag ? tagY - 3 : y + h - 13) - bodyTop;
+  const body = label(face, copy.desc, cx, bodyTop, { size: h > 260 ? 16 : 14, color: C.ink, wrap: w - 15 });
+  while (body.height > available && body.style.fontSize > 11) {
     body.style.fontSize -= 1;
     body.style.lineHeight = Math.ceil(body.style.fontSize * 1.28);
   }
+  if (body.height > available) body.scale.set(available / body.height);
+  body.y += Math.max(0, (available - body.height) / 2);
   if (copy.tag) {
-    parent.addChild(ink().roundRect(r.x + 6, tagY - 2, r.w - 12, 16, 4).fill(C.cinnabarDeep));
-    label(parent, copy.tag, cx, tagY - 1, { size: 11, color: C.paperHi, kai: true });
+    face.addChild(ink().roundRect(x + 6, tagY, w - 12, 24, 11).fill('#ba3925'));
+    const tag = label(face, copy.tag, cx, tagY + 12, { size: 13, kai: true });
+    tag.anchor.y = .5;
+    if (tag.width > w - 17) tag.scale.set((w - 17) / tag.width);
   }
-
+  return face;
 }
 
 export function corners(g: Graphics, x: number, y: number, w: number, h: number, color: string, length = 9) {

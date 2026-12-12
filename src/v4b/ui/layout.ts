@@ -16,15 +16,15 @@ export function makeLayout(H: number): Layout {
   return {
     H, cx: W / 2,
     wheelY, gearR: 95, toothR: 104, ringR: 60, slotR: 25, danR: 23,
-    lineY: wheelY - 112, horizonY: bh * 0.215, s0: 0.3, laneGap: 104,
+    lineY: wheelY - 112, horizonY: bh * .31, s0: .67, laneGap: 108,
     heroX: 52, heroY: wheelY - 56,
     bg: { x: (W - bw) / 2, y: 0, w: bw, h: bh },
   };
 }
 
-/** World (lane 0..2, z 0 far → 1 gate) to screen. Gentle ease so foes visibly march the whole path and rush the
- *  last stretch; sprite scale stays linear in screen y, matching the painted ground perspective. */
-const DEPTH_POW = 1.25;
+/** World (lane 0..2, z 0 far → 1 gate) to screen. Bring the far lanes forward while keeping
+ *  the gate fixed; sprite scale stays linear in screen y, matching the painted ground perspective. */
+const DEPTH_POW = .9;
 export function project(L: Layout, lane: number, z: number) {
   const t = Math.pow(Math.max(0, Math.min(1, z)), DEPTH_POW);
   const s = L.s0 + (1 - L.s0) * t;

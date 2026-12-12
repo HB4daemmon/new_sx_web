@@ -336,7 +336,7 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         if (screenshotBattles.has(effect)) return;
         await page.waitForFunction(effect => {
           const fx = window.__v4b.state.effects;
-          return effect === 'sword-rain' ? fx.swordRain && fx.rainAge >= .49 : fx.greatswordAge >= .24;
+          return effect === 'sword-rain' ? fx.swordRain && fx.cutIn && fx.rainAge >= .2 : fx.greatswordAge >= .24;
         }, effect, { timeout: 3000 });
         screenshotBattles.add(effect);
         await frozenCapture(effect);

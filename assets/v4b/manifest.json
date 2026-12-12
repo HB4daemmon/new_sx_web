@@ -1,45 +1,46 @@
 {
  "schemaVersion": 1,
- "style": "ink-comic (墨焰国漫)",
+ "style": "明快轻国潮卡通",
  "provenance": {
   "imageModel": "gpt-image-2.6",
   "endpoint": "inlite router",
   "generator": "imagegen skill CLI (generate --quality high --no-augment)",
   "prompts": "tools/v4b-art/prompts.py",
-  "processing": "alpha crop to bbox, HiDPI resize, WebP"
+  "processing": "alpha crop to bbox, HiDPI resize, WebP",
+  "scenePrompts": "tools/v4b-art/scenes.py"
  },
  "assets": [
   {
    "id": "bg-cave",
    "file": "assets/v4b/bg-cave.webp",
-   "w": 720,
-   "h": 1080,
-   "sourceSha256": "e8d303b9c3d0dba1713cf016212de8579b98bf1ce35f151dbf23d55cbde909a2",
-   "bytes": 82908
+   "w": 800,
+   "h": 1067,
+   "sourceSha256": "c63ca49ceb0ff2ca4605c2bfc2e988cdbcf6d054b187ca3d36362165b9092c70",
+   "bytes": 158088
   },
   {
    "id": "bg-dusk",
    "file": "assets/v4b/bg-dusk.webp",
-   "w": 720,
-   "h": 1080,
-   "sourceSha256": "6e301002134c88d2ba14f9da5e2784dc2e14213bfb2f5851130c119d014af328",
-   "bytes": 59244
+   "w": 800,
+   "h": 1067,
+   "sourceSha256": "0d4f3ffd24486db06f81c4c3353d85e3f9f170e2308662cb681336b5016ee19b",
+   "bytes": 147324
   },
   {
    "id": "bg-map",
    "file": "assets/v4b/bg-map.webp",
-   "w": 720,
-   "h": 1080,
-   "sourceSha256": "da6b2bb0c5b7c038ef9526bdd32d10dbc05859ede6733409791d92f72f840dde",
-   "bytes": 76378
+   "w": 800,
+   "h": 1200,
+   "sourceSha256": "76882b509cfff784cf412ced6cddb07ab084d24e2f6de11b48007e0ca11925aa",
+   "bytes": 228356
   },
   {
    "id": "bg-peak",
    "file": "assets/v4b/bg-peak.webp",
-   "w": 720,
-   "h": 1080,
-   "sourceSha256": "16fecc162198c56d49fc693c4b2f31f29cc31afec105a33e863215844f717269",
-   "bytes": 102838
+   "w": 800,
+   "h": 1067,
+   "sourceSha256": "b17b4266dba1abf864e83fa3c08ef0b2b28c90ced7dde13e1cd6dbc1ee096919",
+   "bytes": 131370
   },
   {
    "id": "en-banner",
@@ -125,26 +126,26 @@
   {
    "id": "hero",
    "file": "assets/v4b/hero.webp",
-   "w": 450,
-   "h": 426,
-   "sourceSha256": "a3fc84b25f08c6b580a84044f53158eef2b7e1ee144d46c5b4872013cb93324d",
-   "bytes": 62484
+   "w": 400,
+   "h": 383,
+   "sourceSha256": "2c0034a6c287340bdf9afc7790fed1105a83fa1f8f84578742fe333aaaf0b597",
+   "bytes": 59058
   },
   {
    "id": "hero-cut",
    "file": "assets/v4b/hero-cut.webp",
-   "w": 840,
-   "h": 423,
-   "sourceSha256": "a8f78f568b56ae2aec69cf55011a6133f183828e2720e9371612788c93a55c35",
-   "bytes": 106884
+   "w": 990,
+   "h": 330,
+   "sourceSha256": "0e770be510f344339597ea51e3ee6434014b11bf0eea77cad853b05572fa6721",
+   "bytes": 84742
   },
   {
    "id": "ic-bell",
    "file": "assets/v4b/ic-bell.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "899aa6d261d1d7ee9ef20cea89437f119fc6bc6ec9b715b58b8aaeb8d07dbab8",
-   "bytes": 9368,
+   "sourceSha256": "8cef4a04c444066bd40fa35d8c0db5689a4f5e10dd7159064caf2c9c5992ed47",
+   "bytes": 11622,
    "source": "tools/v4b-art/icons/ic-bell.svg"
   },
   {
@@ -152,8 +153,8 @@
    "file": "assets/v4b/ic-censer.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "869f68c47a314a69f3f96c2c2306e0ef3c21deb80f099f4ad727fc67ba52ba97",
-   "bytes": 8464,
+   "sourceSha256": "621c3148fb6b93615e370e01c7f06997a1001763d7f479ee4591e80fec1237ba",
+   "bytes": 11558,
    "source": "tools/v4b-art/icons/ic-censer.svg"
   },
   {
@@ -161,8 +162,8 @@
    "file": "assets/v4b/ic-dantian.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "eafd6727ae6bef74da5312e9210c47400c45235c3726a007f97bdc3e8ce69b0a",
-   "bytes": 10698,
+   "sourceSha256": "29be3e5b6935d6ba3dbdd0660f454ee1bbc47e75940ac97deb4f31ff508fe1a1",
+   "bytes": 13818,
    "source": "tools/v4b-art/icons/ic-dantian.svg"
   },
   {
@@ -170,8 +171,8 @@
    "file": "assets/v4b/ic-fire.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "fd3088bc2fa29c564380a2106bb413814330b0744797befa90e9806aca14febf",
-   "bytes": 10448,
+   "sourceSha256": "594d23c03240439cedf7c15d32e085bf10bac880e55384d5cb539a309ae5ab6b",
+   "bytes": 12542,
    "source": "tools/v4b-art/icons/ic-fire.svg"
   },
   {
@@ -179,8 +180,8 @@
    "file": "assets/v4b/ic-greatsword.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "69bc830d50014a49e8064d7dc983a55736f5c2c58beae651f1746b056242b9dc",
-   "bytes": 11686,
+   "sourceSha256": "d13c8251b4e670f8eaec32e8330db1c9a0af8ed1241de62d3fa35bebd70712ba",
+   "bytes": 13650,
    "source": "tools/v4b-art/icons/ic-greatsword.svg"
   },
   {
@@ -188,8 +189,8 @@
    "file": "assets/v4b/ic-ladle.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "7ddc337e66c049f91c17505d6e04cdc8e2f6a9f24e0ed10b5f83647cb26edd15",
-   "bytes": 9020,
+   "sourceSha256": "270f04aa6f6dfd39270b14d271214a280d0a36f2f3e880ce34f7a34d27eb17fe",
+   "bytes": 12198,
    "source": "tools/v4b-art/icons/ic-ladle.svg"
   },
   {
@@ -197,8 +198,8 @@
    "file": "assets/v4b/ic-pearl.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "e26c09676184293b0f0e81924cee69c6efcfeac10263af0c9f1b0841e2a424c2",
-   "bytes": 9292,
+   "sourceSha256": "7541e60307add2641392c2969eb679e8c206fdcb99c28b4a939e447103064507",
+   "bytes": 13106,
    "source": "tools/v4b-art/icons/ic-pearl.svg"
   },
   {
@@ -206,8 +207,8 @@
    "file": "assets/v4b/ic-pipe.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "336bbbca46d96f64af39b955645d6dc0c51fda5f7541a18436f64a79ffc05b7d",
-   "bytes": 5162,
+   "sourceSha256": "873c6541b7f4a187a1810bd9575f12fbccfc09f1002969e1c87d99870208c64c",
+   "bytes": 8288,
    "source": "tools/v4b-art/icons/ic-pipe.svg"
   },
   {
@@ -215,8 +216,8 @@
    "file": "assets/v4b/ic-stamp.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "6948200efcbeba24f1429145fd098feaddf98e5f173eb265559bad20639bfe72",
-   "bytes": 7686,
+   "sourceSha256": "049e92a53cddc1c032a82f4d2ab963f4b792213ca9ef1d92d6ca7db90c42f3d8",
+   "bytes": 11328,
    "source": "tools/v4b-art/icons/ic-stamp.svg"
   },
   {
@@ -224,8 +225,8 @@
    "file": "assets/v4b/ic-sword.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "437df9ee3d89efa5231c2bb50a91314065aaa4d9156e71c2bdf165fab2c794fc",
-   "bytes": 8184,
+   "sourceSha256": "824460a0096b60f407113cb88ff687d27a65b072a956060cff329f0564fa7d79",
+   "bytes": 11970,
    "source": "tools/v4b-art/icons/ic-sword.svg"
   },
   {
@@ -233,8 +234,8 @@
    "file": "assets/v4b/ic-thunder.webp",
    "w": 256,
    "h": 256,
-   "sourceSha256": "11bd5b83643ad431ae9aac5d589272bcfa9e3e1cd64d5b81e4f50adbc64a8813",
-   "bytes": 10296,
+   "sourceSha256": "92cd343ac18863c8776ba3053c3051408c400ff7374fee90275ee5043c98c53f",
+   "bytes": 13498,
    "source": "tools/v4b-art/icons/ic-thunder.svg"
   },
   {
