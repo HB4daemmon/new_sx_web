@@ -36,7 +36,7 @@ const INK_TINT: Record<Enemy['kind'], string> = {
   crow: '#5a3c7a', bat: '#9a5ce0', fox: '#ff7a2a', golem: '#8a8f9e', banner: '#e8e2d6',
   boss: '#ff9a2a', caveKing: '#ab75c7', heartDemon: '#ee6248',
 };
-type EnemySprite = { sprite: Sprite; trailingHp: number; squeeze: number; force: number; flash: number; tumble: number; kick: number };
+type EnemySprite = { sprite: Sprite; entrance: number; trailingHp: number; squeeze: number; force: number; flash: number; tumble: number; kick: number };
 type Orb = Point & { age: number; wave: number; color: string };
 type NumberFx = Point & { heavy: boolean; side: number; age: number; text: Text };
 type Leg = SlotIndex | 'dantian' | 'pipe' | 'abacus';
@@ -531,10 +531,13 @@ export class BattleView {
     const L = stage.layout;
     const beat = this.run.battle;
     this.background.tint = active ? '#ffffff' : '#b5dcd9';
-    this.background.position.set(stage.width / 2, stage.height / 2);
-    // Fit the painted banks to a phone while keeping margin for recoil.
+    // The cartoon dusk gate sits 37.5% down its painting, the other bridges near 25%.
+    // Crop the extra sky while keeping enough overscan below the wheel for camera shake.
+    const gate = !clay && this.run.state.actIndex === 1 ? .375 : .25;
+    const bgHeight = Math.max(stage.height + 30, (stage.height + 15 - L.horizonY) / (1 - gate));
+    this.background.position.set(stage.width / 2, stage.height + 15 - bgHeight / 2);
     this.background.width = stage.width + 35;
-    this.background.height = stage.height + 30;
+    this.background.height = bgHeight;
     this.hero.visible = active;
     this.effectsLayer.visible = this.screenFx.visible = active;
     if (!active) {
@@ -652,7 +655,7 @@ export class BattleView {
         const id = ENEMY_ART[enemy.kind as keyof typeof ENEMY_ART] ?? enemy.kind;
         const sprite = image(this.mobs, this.atlas, `en-${id}`, 0, 0, 1, 1);
         sprite.anchor.set(.5, 1);
-        vis = { sprite, trailingHp: enemy.hp / enemy.maxHp, squeeze: 0, force: 0, flash: 0, tumble: 0, kick: 1 };
+        vis = { sprite, entrance: 0, trailingHp: enemy.hp / enemy.maxHp, squeeze: 0, force: 0, flash: 0, tumble: 0, kick: 1 };
         this.foes.set(enemy.uid, vis);
       }
       const { sprite } = vis;
@@ -661,20 +664,25 @@ export class BattleView {
       const flying = enemy.kind === 'bat' || enemy.kind === 'crow';
       const animate = Math.sin(this.clock * (flying ? 8 : 5) + enemy.uid * 1.3);
       const size = SIZE[enemy.kind];
-      const scale = size * p.s * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) / sprite.texture.orig.width;
+      // Only enter once. A heavy knockback can send the same enemy all the way back to z=0.
+      vis.entrance = Math.min(1, Math.max(vis.entrance + dt / .45, enemy.z / .06));
+      const fade = vis.entrance ** 2 * (3 - 2 * vis.entrance);
+      sprite.alpha = fade;
+      const scale = size * p.s * (.78 + .22 * fade) * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) / sprite.texture.orig.width;
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
       const rise = flying ? (22 + animate * 6) * p.s : animate * 2;
-      const headroom = this.shades.children.length || clouds.length ? 151 : 98;
+      const headroom = this.shades.children.length || clouds.length ? 151 : 96;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
-      if (clay) contact(shadows, p.x, foot, width * .45, width * .135, flying ? .75 : 1.2);
-      else shadows.ellipse(p.x, foot + 1, width * (flying ? .39 : .44), 2 + width * .082).fill({ color, alpha: .45 })
-        .ellipse(p.x, foot + 1, width * .26, 1 + width * .055).fill({ color: C.ink, alpha: .34 });
+      if (clay) contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
+      else shadows.ellipse(p.x, foot + 1, width * (flying ? .39 : .44), 2 + width * .082).fill({ color, alpha: .45 * fade })
+        .ellipse(p.x, foot + 1, width * .26, 1 + width * .055).fill({ color: C.ink, alpha: .34 * fade });
       sprite.position.set(p.x + animate * (flying ? 7 : 2) + flight * vis.kick * 31, foot - rise - flight * 40);
       const compression = vis.squeeze / .17;
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression;
-      sprite.y -= vis.force * 9 * compression ** 2;
+      // Reserve the HUD, mirror and cloud strip even at the peak of a launch animation.
+      sprite.y = Math.max(stage.safe.y + headroom + height, sprite.y - vis.force * 9 * compression ** 2);
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
       sprite.rotation = animate * (flying ? .13 : .04) + flight * vis.kick * .64;
@@ -694,16 +702,16 @@ export class BattleView {
       const hp = Math.max(0, enemy.hp / enemy.maxHp);
       const left = sx - bar / 2, top = Math.max(stage.safe.y + 82, sy - height - 10);
       vis.trailingHp = Math.max(hp, vis.trailingHp - (vis.flash > 0 ? 0 : dt * 1.9));
-      g.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill(C.ink);
-      if (vis.trailingHp > hp) g.roundRect(left, top, bar * vis.trailingHp, 5, 2).fill(C.paperHi);
-      if (hp) g.roundRect(left, top, bar * hp, 5, 2).fill(enemy.armor ? C.goldBtn : '#ed493b');
+      g.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });
+      if (vis.trailingHp > hp) g.roundRect(left, top, bar * vis.trailingHp, 5, 2).fill({ color: C.paperHi, alpha: fade });
+      if (hp) g.roundRect(left, top, bar * hp, 5, 2).fill({ color: enemy.armor ? C.goldBtn : '#ed493b', alpha: fade });
       if (clay && hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
-        .fill({ color: '#fff1cd', alpha: .5 });
+        .fill({ color: '#fff1cd', alpha: .5 * fade });
       const open = enemy.breakUntil > (beat?.elapsedMs ?? 0);
       if (beat?.lockId === enemy.uid || open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, open ? 13 : 8);
-      const w = Math.max(44, width);
-      const h = Math.max(44, height);
-      this.enemies.push({ uid: enemy.uid, x: sprite.x - w / 2 + this.world.x, y: sprite.y - h + this.world.y, w, h });
+      const w = Math.max(44, sprite.width);
+      const h = Math.max(44, sprite.height);
+      this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (sprite.height + h) / 2 + this.world.y, w, h });
     }
 
     for (const [uid, vis] of this.foes) {
@@ -759,10 +767,11 @@ export class BattleView {
       const bounce = Math.sin(Math.PI * Math.min(1, t * 3.4));
       number.text.scale.set(1 + bounce * (number.heavy ? .28 : .18), 1 + .31 * bounce);
       const half = number.text.width / 2 + 5;
-      let ny = Math.max(stage.safe.y + 100, number.y - 15 - rise);
+      const minY = stage.safe.y + (clouds.length || this.shades.children.length ? 164 : 105);
+      let ny = Math.max(minY, number.y - 15 - rise);
       // Keep numbers outside the stamp's largest slam silhouette, even on short phones.
       if (this.seal && (this.seal.ultimate ? nx > L.cx - 36 : nx < L.cx + 36)) {
-        ny = Math.min(ny, L.lineY - 156);
+        ny = Math.max(minY, Math.min(ny, L.lineY - 156));
       }
       // Reserve the entire combo column, including its rotation, scale overshoot and shake margin.
       const limit = stage.safe.x + stage.safe.w - (ny < stage.safe.y + (clouds.length ? 249 : 199) ? 149 : 0);
@@ -830,7 +839,7 @@ export class BattleView {
         this.seal = undefined;
       }
     }
-    const bannerY = L.horizonY + (L.lineY - L.horizonY) * .42;
+    const bannerY = Math.min(L.lineY - 78, Math.max(stage.safe.y + 242, L.horizonY + (L.lineY - L.horizonY) * .42));
     this.intro.position.set(L.cx, bannerY);
     this.subtitle.position.set(L.cx, bannerY + 38);
     this.intro.visible = this.subtitle.visible = this.cutAge >= 1.09 && !this.seal && !this.comboText.visible;
@@ -899,7 +908,7 @@ export class BattleView {
     if (life < 0) return;
     if (this.cut.visible) {
       const open = Math.min(1, life / .076, (RAIN_LAND_US / 1e6 - this.cutAge) / .074);
-      const cy = stage.safe.y + stage.safe.h * .34;
+      const cy = (L.lineY + L.horizonY) / 2;
       const half = 62 * (1 - (1 - open) ** 2);
       const w = stage.width;
       const shape = [0, cy - half + 11, w, cy - half - 11, w, cy + half - 11, 0, cy + half + 11];

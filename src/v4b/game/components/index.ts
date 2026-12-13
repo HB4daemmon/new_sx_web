@@ -292,25 +292,39 @@ export function cloudRow(parent: Container, atlas: Art, count: number, area: Box
   });
 }
 
-export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTiers: number) {
-  const sector = Math.PI * 2 / 3;
-  const full = chargeTiers >= 3;
-  if (!clay) g.circle(x, y, r).stroke({ color: C.ink, width: 9 });
+const SECTOR = Math.PI * 2 / 3;
+const NOTCH = .075;
+
+/** Inset jade channel. The three gold dividers stay visible even when the seal is full. */
+export function tierTrack(g: Graphics, r: number) {
+  if (clay) g.circle(0, .6, r).stroke({ color: '#aa652f', width: 11.5 })
+    .circle(0, -.4, r).stroke({ color: '#ffdf8c', width: 10.8 });
+  g.circle(0, 0, r).stroke({ color: '#092333', width: clay ? 8.5 : 9.5 })
+    .circle(0, .5, r).stroke({ color: clay ? '#20474c' : '#164157', width: 6.3 });
+  if (clay) g.circle(0, 0, r - 2.8).stroke({ color: '#76c9b5', width: 1, alpha: .55 });
   for (let i = 0; i < 3; i++) {
-    const start = i * sector - Math.PI / 2 + .06;
-    const progress = Math.min(1, chargeTiers - i);
-    const arc = (fraction: number, color: string) => {
-      const end = start + (sector - .12) * fraction;
-      g.moveTo(x + r * Math.cos(start), y + r * Math.sin(start)).arc(x, y, r, start, end)
-        .stroke({ color, width: clay ? 2.5 : 6, cap: clay ? 'round' : 'butt' });
-      return end;
-    };
-    if (!full && !clay) arc(1, '#42868c');
-    if (progress <= 0) continue;
-    const end = arc(progress, full ? TIER[3] : TIER[i + 1]);
-    if (progress < 1) g.circle(x + r * Math.cos(end), y + r * Math.sin(end), 3).fill(C.paperHi);
+    const a = i * SECTOR - Math.PI / 2;
+    const x = Math.cos(a), y = Math.sin(a);
+    g.moveTo(x * (r - 4), y * (r - 4)).lineTo(x * (r + 4), y * (r + 4))
+      .stroke({ color: '#081e26', width: 5 })
+      .moveTo(x * (r - 3.8), y * (r - 3.8)).lineTo(x * (r + 3.8), y * (r + 3.8))
+      .stroke({ color: '#ffe5a2', width: 2.2 });
   }
-  if (full) g.circle(x, y, r + 4).stroke({ color: C.gold, width: 2 });
+}
+
+/** Return the luminous end of the current segment for the foreground glint. */
+export function tierRing(g: Graphics, r: number, chargeTiers: number) {
+  let tip: Point | undefined;
+  for (let i = 0; i < 3 && i < chargeTiers; i++) {
+    const start = i * SECTOR - Math.PI / 2 + NOTCH;
+    const end = start + (SECTOR - NOTCH * 2) * Math.min(1, chargeTiers - i);
+    g.moveTo(r * Math.cos(start), r * Math.sin(start)).arc(0, 0, r, start, end)
+      .stroke({ color: TIER[i + 1], width: 6 })
+      .moveTo((r + 1.6) * Math.cos(start), (r + 1.6) * Math.sin(start)).arc(0, 0, r + 1.6, start, end)
+      .stroke({ color: '#ffffe8', width: clay ? 1.6 : 1.1, alpha: .56 });
+    tip = { x: r * Math.cos(end), y: r * Math.sin(end) };
+  }
+  return tip;
 }
 
 export function sealStamp(value: string, size: number) {

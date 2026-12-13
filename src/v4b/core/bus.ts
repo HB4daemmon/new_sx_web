@@ -482,7 +482,7 @@ export class Wheel {
       if (this.kindOf(index) === 'auto' && index !== this.top) {
         const loss = Math.min(slot.chargeMilli, slot.mod === 'gourd' ? P.GOURD_DECAY_PER_PULSE : P.AUTO_DECAY_PER_PULSE);
         slot.chargeMilli -= loss;
-        slot.autoPulses = 0;
+        if (!slot.chargeMilli) slot.autoPulses = 0;
         this.ledger.decayed += loss;
       }
     }
@@ -533,8 +533,11 @@ export class Wheel {
   }
 
   private castOnPulse(index: SlotIndex, cause: Causal, pumpCount: number) {
-    if (index === this.top && this.kindOf(index) === 'auto') {
-      const slot = this.slots[index];
+    const slot = this.slots[index];
+    // Keep the cadence of a spinning Auto until it drains. Overflow alone must never
+    // start a parked slot, and conduits still require the top inflow.
+    const sustaining = slot.autoPulses > 0 && slot.chargeMilli > 0 && slot.art && !ART[slot.art].conduit;
+    if ((index === this.top || sustaining) && this.kindOf(index) === 'auto') {
       slot.autoPulses++;
       const pipe = slot.art === 'pipe';
       const canPump = slot.siphonPulseCount > pumpCount && slot.siphonPulseCount >= 12 && slot.siphonPulseCount % 4 === 0;
@@ -562,7 +565,10 @@ export class Wheel {
 
   rotateSystem(index: SlotIndex) {
     if (!isSlot(index) || index === this.top) return;
-    this.slots[this.top].autoPulses = 0;
+    const old = this.slots[this.top];
+    if (old.autoPulses < P.AUTO_FIRE_INTERVAL_PULSES || !old.chargeMilli || (old.art && ART[old.art].conduit)) {
+      old.autoPulses = 0;
+    }
     this.top = index;
   }
 

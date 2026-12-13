@@ -62,39 +62,39 @@ const group = (seconds: number, kind: EnemyId, count: number, gap: number, lane?
 
 const BATTLES: Partial<Record<NodeId, BattleSpec>> = {
   n1_firstFight: { minMs: 30_000, groups: [
-    group(0.6, 'crow', 6, 1.65), group(12, 'bat', 8, 0.65), group(22, 'golem', 1, 0, 1, 165),
-    group(24, 'crow', 5, 0.6),
+    group(0.6, 'crow', 6, 1.4), group(12, 'bat', 8, 0.55), group(18, 'golem', 1, 0, 1, 230),
+    group(23, 'crow', 6, 0.5),
   ] },
   n2a_crowTide: { minMs: 32_000, groups: [
-    group(0.7, 'crow', 14, 1.3), group(11, 'fox', 8, 1.8), group(24, 'bat', 9, 0.65),
+    group(0.7, 'crow', 16, 1.1), group(6, 'golem', 2, 5), group(11, 'fox', 8, 1.5), group(24, 'bat', 9, 0.55),
   ] },
   n2b_bannerHunt: { minMs: 32_000, groups: [
-    group(0.6, 'crow', 7, 1.15), group(5, 'banner', 1, 0, 2), group(17, 'banner', 1, 0, 0),
-    group(23, 'fox', 5, 1.4),
+    group(0.6, 'crow', 8, 1), group(5, 'banner', 1, 0, 2), group(8, 'golem', 2, 5), group(17, 'banner', 1, 0, 0),
+    group(23, 'fox', 5, 1.2),
   ] },
   n3_teahouse: { minMs: 10_000, groups: [
     group(0.5, 'crow', 5, 1.1), group(6, 'fox', 1, 0, 1),
   ] },
   n4_mountainLord: { minMs: 42_000, groups: [
-    group(0.5, 'crow', 9, 0.85), group(5, 'boss', 1, 0, 1), group(23, 'fox', 8, 1.4),
-    group(33, 'bat', 9, 0.75),
+    group(0.5, 'crow', 9, 0.72), group(5, 'boss', 1, 0, 1), group(23, 'fox', 8, 1.2),
+    group(33, 'bat', 9, 0.64),
   ] },
   n7_eliteBreak: { minMs: 35_000, groups: [
-    group(1, 'golem', 1, 0, 1, 720), group(2, 'crow', 11, 1.1),
-    group(15, 'golem', 1, 0, 2, 650), group(23, 'fox', 7, 1.4),
+    group(1, 'golem', 1, 0, 1, 980), group(2, 'crow', 11, 1.1),
+    group(15, 'golem', 1, 0, 2, 900), group(23, 'fox', 7, 1.2),
   ] },
   n8_caveKing: { minMs: 45_000, groups: [
-    group(1, 'caveKing', 1, 0, 1), group(4, 'golem', 2, 9), group(16, 'fox', 10, 1.6),
-    group(33, 'bat', 12, 0.75),
+    group(1, 'caveKing', 1, 0, 1), group(4, 'golem', 2, 9), group(16, 'fox', 10, 1.35),
+    group(33, 'bat', 12, 0.64),
   ] },
   n9_harvest: { minMs: 34_000, groups: [
-    group(1, 'crow', 22, 0.6), group(12, 'bat', 24, 0.6), group(24, 'fox', 9, 0.8),
+    group(1, 'crow', 22, 0.5), group(12, 'bat', 24, 0.5), group(24, 'fox', 9, 0.68),
   ] },
   n10_heartDemon: { minMs: 44_000, puzzle: 'heartDemon', groups: [
-    group(0.5, 'heartDemon', 1, 0, 1), group(13, 'bat', 12, 1.05), group(29, 'golem', 2, 7),
+    group(0.5, 'heartDemon', 1, 0, 1), group(13, 'bat', 12, 0.9), group(29, 'golem', 2, 7),
   ] },
   n12_tribulation: { minMs: 45_000, groups: [
-    group(1, 'caveKing', 1, 0, 1, 2750), group(16, 'fox', 11, 1.1), group(31, 'bat', 15, 0.73),
+    group(1, 'caveKing', 1, 0, 1, 3800), group(14, 'fox', 12, 0.95), group(25, 'golem', 2, 4.5), group(31, 'bat', 15, 0.62),
   ] },
 };
 
@@ -103,5 +103,5 @@ export function battleSpec(node: RunNode, clouds: number): BattleSpec | undefine
   if (!base) return undefined;
   if (node.id === 'n12_tribulation') return { ...base, clouds };
   return node.variation ? { ...base,
-    groups: [...base.groups, group(19, node.variation, node.variation === 'golem' ? 1 : 6, 1.05)] } : base;
+    groups: [...base.groups, group(19, node.variation, node.variation === 'golem' ? 1 : 6, 0.9)] } : base;
 }

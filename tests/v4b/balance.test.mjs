@@ -1,28 +1,56 @@
-// Balance guard (final review P1-1): playing must matter. A zero-input player has to fall in act 2–3,
-// while the scripted competent bot still clears the first run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { playFirstRun } from './bot-p1.mjs';
-import { Run } from '../../build/v4b/core/run.js';
+import { Battle } from '../../build/v4b/core/battle.js';
+import { createStreams } from '../../build/v4b/core/rng.js';
 
-function idleRun(seed) {
-  const r = new Run(seed);
-  for (let guard = 0; guard < 100000 && r.state.phase !== 'settlement'; guard++) {
-    const s = r.state;
-    if (s.phase === 'map') r.apply({ op: 'choose_node', targetNodeId: r.availableNodes[0].id });
-    else if (s.phase === 'event') r.apply({ op: 'choose_event', optionId: r.eventChoices.includes('restFill') ? 'restFill' : r.eventChoices.includes('teaWarm') ? 'teaWarm' : r.eventChoices[0] });
-    else if (s.phase === 'offer') r.apply({ op: 'skip' });
-    else r.step(0.25);
-  }
-  return r;
-}
-
-test('a zero-input player loses the first run in act 2 or 3, the scripted bot wins', () => {
+test('both first-run routes punish inaction before the boss and reward timed rotation and locks', () => {
   for (let seed = 1; seed <= 8; seed++) {
-    const idle = idleRun(seed);
-    assert.equal(idle.state.settlement?.won, false, `seed ${seed}: idle player must not win`);
-    const reached = idle.state.visitedNodeIds.length;
-    assert.ok(reached >= 5 && reached <= 12, `seed ${seed}: idle player should fall in act 2–3, fell at node ${reached}`);
-    assert.equal(playFirstRun(seed).run.state.settlement?.won, true, `seed ${seed}: scripted bot must clear`);
+    const idle = playFirstRun(seed, { style: 'idle' }).run.state;
+    assert.equal(idle.settlement?.outcome, 'lost', `seed ${seed}: idle must lose to gate damage`);
+    assert.equal(idle.gateHp, 0);
+    assert.equal(idle.visitedNodeIds.length, 2, 'the opening is recoverable, the second fight needs armor break');
+
+    const active = playFirstRun(seed).run.state;
+    assert.equal(active.settlement?.won, true, `seed ${seed}: scripted bot must clear`);
+    assert.ok(active.gateHp >= 70);
+    assert.ok(active.battleReports.reduce((n, b) => n + b.interrupts, 0) >= 10);
+    for (const style of ['light', 'random']) {
+      const lazy = playFirstRun(seed, { style }).run.state;
+      assert.equal(lazy.phase, 'settlement');
+      assert.ok(lazy.gateHp <= active.gateHp - 15, `seed ${seed}: ${style} should cost gate HP`);
+      assert.ok(lazy.battleReports.reduce((n, b) => n + b.wallLost, 0) >= 30);
+    }
   }
+});
+
+test('one full seal interrupts and cracks the locked golem without erasing the elite wave', () => {
+  const battle = new Battle({ groups: [] }, {
+    slots: [{ art: 'greatsword', chargeMilli: 36_000 }, { art: 'sword' }],
+  }, createStreams(33));
+  const front = battle.spawn('golem', 0, .6);
+  const target = battle.spawn('golem', 1, .4);
+  const banner = battle.spawn('banner', 2, .3);
+  target.breakUntil = 1200;
+  battle.apply({ op: 'tap_enemy', enemyUid: target.uid });
+  battle.apply({ op: 'tap_slot', slotIdx: 0 });
+  assert.equal(target.breakUntil, 0);
+  assert.equal(target.armor, 0);
+  assert.ok(target.hp > 0 && target.hp < target.maxHp * .3 && target.z < .4);
+  assert.equal(front.armor, 2);
+  assert.ok(front.hp > banner.hp && banner.hp > 0 && front.z < .6 && banner.z < .3);
+  assert.equal(battle.stats.interrupts, 1);
+  battle.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
+  battle.step(1.2);
+  assert.ok(!battle.enemies.includes(target), 'automatic follow-up finishes the cracked enemy');
+});
+
+test('locks reach the far end of the bridge before passive automatic acquisition', () => {
+  const battle = new Battle({ groups: [] }, { slots: [{ art: 'sword' }] }, createStreams(3));
+  const crow = battle.spawn('crow', 1);
+  battle.step(1);
+  assert.equal(crow.hp, crow.maxHp);
+  battle.apply({ op: 'tap_enemy', enemyUid: crow.uid });
+  battle.step(.7);
+  assert.ok(crow.hp < crow.maxHp && crow.z < .3);
 });

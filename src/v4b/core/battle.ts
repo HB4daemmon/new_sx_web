@@ -19,7 +19,7 @@ const PUZZLE_CONDITION = { treasure: 'firstLatch', stone: 'firstCrack', heartDem
 const PUZZLE_BREAK_HITS = 3;
 const PUZZLE_TAP_POWER = 55;
 /** Light (non-armor-breaking) hits keep only this share against heavy armor (04_DEMO_B: 挂机守不住重甲). */
-export const ARMOR_CHIP = 0.15;
+export const ARMOR_CHIP = 0.04;
 const LEFT_WALL_LANE = -0.35;
 const RIGHT_WALL_LANE = 2.35;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
@@ -63,12 +63,14 @@ interface EnemyDef {
 }
 
 const ENEMIES: Record<EnemyId, EnemyDef> = {
-  ...BASE_ENEMIES,
-  golem: { ...BASE_ENEMIES.golem, hp: 235 },
-  banner: { ...BASE_ENEMIES.banner, hp: 190 },
-  boss: { ...BASE_ENEMIES.boss, hp: 1220 },
-  caveKing: { hp: 2150, speed: 0.025, armor: 2, dmg: 19, stays: true, elite: true },
-  heartDemon: { hp: 2500, speed: 0.021, armor: 2, dmg: 18, stays: true, elite: true },
+  crow: { ...BASE_ENEMIES.crow, hp: 56 },
+  bat: { ...BASE_ENEMIES.bat, hp: 40 },
+  fox: { ...BASE_ENEMIES.fox, hp: 180 },
+  golem: { ...BASE_ENEMIES.golem, hp: 330 },
+  banner: { ...BASE_ENEMIES.banner, hp: 270 },
+  boss: { ...BASE_ENEMIES.boss, hp: 1700 },
+  caveKing: { hp: 3000, speed: 0.025, armor: 2, dmg: 19, stays: true, elite: true },
+  heartDemon: { hp: 3500, speed: 0.021, armor: 2, dmg: 18, stays: true, elite: true },
 };
 
 export interface Enemy {
@@ -379,7 +381,8 @@ export class Battle {
       const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
       if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
         enemy.breakUntil = 0;
-        if (enemy.z >= 0.28 || enemy.kind === 'heartDemon') {
+        // Boss telegraphs are ranged. Repeated knockback cannot cancel them for free.
+        if (enemy.z >= 0.28 || enemy.kind === 'heartDemon' || enemy.kind === 'boss' || enemy.kind === 'caveKing') {
           const mirrored = enemy.telegraphedArt ? ART[enemy.telegraphedArt] : undefined;
           this.damageGate(def.dmg * (mirrored?.kind === 'manual' ? 0.68 : 0.42), enemy.lane);
         }
@@ -472,6 +475,10 @@ export class Battle {
       this.usedArtifacts.push(art);
     }
     const target = this.primary();
+    // Unmarked enemies approach across the bridge before automatic fire opens.
+    // Locks, break windows, puzzle targets and manual seals still reach the far gate.
+    if (castKind === 'auto_base' && (art === 'sword' || art === 'fire') && target && target.z < 0.30 &&
+        this.lockId === null && this.cloudLock === null && !this.breakWindow && !this.spec.puzzle) return;
     const tierPower = Math.max(1, tier);
     const mod = this.wheel.slots[slotIdx].mod;
     let power = ART[art].power * (art === 'sword' ? 1 + tier * 0.17 : 0.8 + tierPower * 0.26);
@@ -521,7 +528,7 @@ export class Battle {
         if (mod === 'abyss') this.sweep({ ...attack, knock: 0.07 }, inArea);
         else {
           if (target) this.hit(target, { ...attack, armorBreak: 2, knock: 0.07 });
-          if (mod !== 'shallow') this.sweep({ ...attack, armorBreak: 2, power: power * 0.55, knock: 0.06 },
+          if (mod !== 'shallow') this.sweep({ ...attack, armorBreak: 1, power: power * 0.42, knock: 0.06 },
             enemy => enemy.uid !== target?.uid && (tier === 3 || enemy.lane === target?.lane));
         }
         break;

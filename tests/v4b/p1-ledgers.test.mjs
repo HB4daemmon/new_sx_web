@@ -121,10 +121,10 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
   let decks = 0;
   for (let i = 1; i <= 6; i++) {
     const tick = battle.pulse();
-    close(tick, [3500, 3500, 0, 0, 3000]);
+    close(tick, [3500, 3500, 0, 0, 1200]);
     assert.deepEqual(tick.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]),
       i % 2 ? [] : [[1, 'auto_base', 0], [1, 'projection', 0]], 'the tick ledger audits projections as their own source');
-    assert.deepEqual(charges(wheel), [18_000 - i * 1250, 36_000, i * 1750, 0, 0]);
+    assert.deepEqual(charges(wheel), [18_000 + i * 550, 36_000, i * 1750, 0, 0]);
     assert.deepEqual(wheel.slots[1].bonusEchoQueue, Array(3 - Math.floor(i / 2)).fill('incense'));
     assert.equal(wheel.mainProjectiles, 22 + 3 * Math.floor(i / 2));
     assert.deepEqual(events(wheel, 'onCast').map(e => e.castKind), i % 2 ? [] : ['auto_base', 'projection']);
@@ -133,10 +133,10 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
     if (i === 2) assert.equal(effects[0]?.count, 6);
   }
   assert.equal(decks, 1);
-  assert.equal(wheel.ledger.closing, 60_000 + 6 * 3500 - 6 * 3000);
+  assert.equal(wheel.ledger.closing, 60_000 + 6 * 3500 - 6 * 1200);
   close(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 3 }), [0, 0, 0, 0, 0]);
-  close(wheel.pulse(), [3500, 3500, 0, 0, 4000]);
-  assert.deepEqual(charges(wheel), [7500, 35_000, 10_500, 3500, 0]);
+  close(wheel.pulse(), [3500, 3500, 0, 0, 1700]);
+  assert.deepEqual(charges(wheel), [20_100, 35_500, 10_500, 3500, 0]);
 });
 
 test('07 ledger 4 · funded abacus, two tri-color rising edges and hover payment', () => {
@@ -489,6 +489,7 @@ test('prism rebounds only when the extended line meets the side wall before the 
       createStreams(900));
     const target = battle.spawn('fox', lane, depth, 10_000);
     const second = battle.spawn('golem', 1, 0, 10_000);
+    assert.ok(battle.apply({ op: 'tap_enemy', enemyUid: target.uid }));
     battle.step(0.68);
     const wallLane = lane === 0 ? -0.35 : 2.35;
     const intersection = target.z + (wallLane - lane) * (target.z - 1) / (lane - 1);
@@ -503,4 +504,37 @@ test('prism rebounds only when the extended line meets the side wall before the 
     assert.deepEqual(battle.drainEvents().filter(event => event.type === 'hit').map(event => event.uid),
       depth === 0 ? [target.uid] : [target.uid, second.uid]);
   }
+});
+
+test('each tier sustains 10 pulses off top, or 24 with a gourd, with no extra cast debit', () => {
+  for (const [mod, loss, pulses] of [[null, 1200, 10], ['gourd', 500, 24]]) {
+    for (const tier of [1, 2, 3]) {
+      const wheel = new Wheel({ slots: [slot('sword', 0, mod), {}, slot('fire', 0)] });
+      for (let i = 0; i < tier * 4; i++) assertLedger(wheel.pulse());
+      assert.equal(wheel.slots[0].chargeMilli, 12_000 * tier);
+      assertLedger(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 }));
+      for (let i = 1; i <= pulses * tier + 2; i++) {
+        const ledger = wheel.pulse();
+        assertLedger(ledger);
+        assert.equal(ledger.spent, 0);
+        assert.equal(ledger.decayed, i <= pulses * tier ? loss : 0);
+        assert.equal(wheel.slots[0].chargeMilli, Math.max(0, 12_000 * tier - i * loss));
+        const firing = i < pulses * tier ? [0, 2] : [2];
+        assert.deepEqual(ledger.casts.map(cast => cast.slotIdx), i % 2 ? [] : firing);
+        assert.ok(ledger.casts.every(cast => cast.castKind === 'auto_base' && !cast.spentMilli));
+      }
+    }
+  }
+});
+
+test('overflow cannot start an untouched Auto and partial final decay never overdraws', () => {
+  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('fire', 0), slot('bell', 501, 'gourd')] });
+  for (let i = 0; i < 24; i++) {
+    const ledger = wheel.pulse();
+    assertLedger(ledger);
+    assert.equal(ledger.decayed, 1200 + (i === 0 ? 500 : i === 1 ? 1 : 0));
+    assert.ok(ledger.casts.every(cast => cast.slotIdx === 0));
+  }
+  assert.equal(wheel.slots[1].chargeMilli, 7200);
+  assert.equal(wheel.slots[2].chargeMilli, 0);
 });

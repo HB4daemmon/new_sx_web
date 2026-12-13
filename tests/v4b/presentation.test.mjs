@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOMAdapter, Graphics, Texture } from 'pixi.js';
+import { Run } from '../../build/v4b/core/run.js';
+import { setTheme } from '../../build/v4b/ui/theme.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
 import { slotEffect } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
-import { makeLayout } from '../../build/v4b/ui/layout.js';
+import { makeStage } from '../../build/v4b/game/layout.js';
+import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
 import { ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
 
 test('held slot detail shows completed tier and progress within the next tier, including capacity mods', () => {
@@ -184,4 +187,75 @@ test('special cut-in is an opaque masked layer above enemies, world text, stamps
     assert.equal(view.cut.visible, false);
     view.destroy();
   } finally { DOMAdapter.set(adapter); }
+});
+
+test('bridge projection clears the HUD and round-trips taps from the arch to the gate', () => {
+  for (const height of [659, 852]) for (const inset of [0, 44]) {
+    const { layout: L, safe } = makeStage({ width: 393, height, capsule: null,
+      safeArea: { left: 0, top: inset, right: 393, bottom: height - inset / 2 } });
+    assert.ok(L.horizonY >= safe.y + 142 && L.horizonY < safe.y + safe.h * .28);
+    const far = project(L, 1, 0);
+    assert.equal(far.y, L.horizonY);
+    assert.ok(far.s >= .38 && far.s <= .44);
+    assert.equal(project(L, 1, 1).y, L.lineY);
+    assert.ok(project(L, 1, .5).y < (L.horizonY + L.lineY) / 2);
+    for (let i = 0; i <= 100; i++) {
+      const z = i / 100;
+      const p = project(L, 0, z);
+      assert.ok(Math.abs(unprojectZ(L, p.y) - z) < 1e-12);
+      assert.ok(p.x < L.cx && p.x > safe.x);
+      if (i) assert.ok(p.s > project(L, 0, z - .01).s);
+    }
+  }
+});
+
+test('both themes interpolate live charge and entrance without changing combat or replaying the fade on knockback', () => {
+  const adapter = DOMAdapter.get();
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
+  const stage = makeStage({ width: 393, height: 659, safeArea: { left: 0, right: 393, top: 0, bottom: 659 }, capsule: null });
+  try {
+    for (const theme of ['cartoon', 'clay']) {
+      setTheme(theme);
+      const run = new Run(5);
+      run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+      const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+      const draw = dt => view.draw(stage, dt, 0, null, true);
+      const sword = view.wheel.items[0];
+      draw(0);
+      run.step(.25);
+      draw(.125);
+      assert.equal(sword.shown, 1500);
+      assert.equal(run.battle.wheel.slots[0].chargeMilli, 3000);
+      draw(.125);
+      assert.equal(sword.shown, 3000);
+
+      run.step(.35);
+      draw(.01);
+      const enemy = run.battle.enemies[0];
+      const sprite = view.foes.get(enemy.uid).sprite;
+      const start = sprite.width;
+      assert.ok(sprite.alpha > 0 && sprite.alpha < .1);
+      const hash = run.hash();
+      draw(.5);
+      assert.equal(run.hash(), hash);
+      assert.ok(sprite.width > start);
+      enemy.z = 0;
+      draw(.01);
+      assert.equal(sprite.alpha, 1);
+      const hit = view.enemies[0];
+      assert.ok(hit.w >= 44 && hit.h >= 44);
+      assert.equal(hit.x + hit.w / 2, sprite.x);
+      assert.equal(hit.y + hit.h / 2, sprite.y - sprite.height / 2);
+      run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
+      run.step(.15);
+      draw(.125);
+      assert.equal(sword.shown, 5400);
+      draw(.125);
+      assert.equal(sword.shown, 4800);
+      view.destroy();
+    }
+  } finally {
+    setTheme('cartoon');
+    DOMAdapter.set(adapter);
+  }
 });

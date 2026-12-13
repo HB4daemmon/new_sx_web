@@ -77,12 +77,12 @@ async function captureTheme(clay) {
   await resize(393, 852);
 
   // Exercise the other branch choices from the standalone pointer journey.
-  await journey(driver, { banner: false, escort: true, capture, captureEffects: true, captureBosses: clay });
+  await journey(driver, { banner: false, escort: true, capture, captureEffects: true, captureBosses: true });
   assert.deepEqual([...captured].sort(), [
     'art-book', 'battle', 'greatsword', 'heart-demon', 'kill-orbs', 'loading', 'lot', 'lot-reveal', 'map', 'offer', 'offer-detail',
     'omen', 'pause', 'realm-jindan', 'realm-zhuji', 'rest', 'settings', 'settlement', 'slot-detail', 'sword-rain', 'teahouse',
     'title', 'tribulation', 'tune',
-    ...(clay ? ['boss', 'caveKing'] : []),
+    'boss', 'caveKing',
   ].sort());
   assert.deepEqual(driver.errors, []);
   for (const [width, height] of viewports) {
@@ -90,7 +90,7 @@ async function captureTheme(clay) {
   }
 
   await page.close();
-  if (clay) {
+  {
     const order = ['title', 'map', 'tune', 'battle', 'heart-demon', 'tribulation',
       'greatsword', 'sword-rain', 'kill-orbs', 'slot-detail', 'offer', 'offer-detail', 'teahouse', 'omen',
       'rest', 'realm-zhuji', 'realm-jindan', 'settlement', 'lot', 'lot-reveal', 'pause', 'settings', 'art-book', 'loading'];
@@ -98,7 +98,7 @@ async function captureTheme(clay) {
       // Two large boss screenshots beside the first eight cells. The rest fill two full rows.
       const w = 236, h = Math.round(height * w / 393), gap = 6;
       const tile = async (id, x, y, size = 1) => ({
-        input: await sharp(new URL(`clay-393x${height}-${id}.png`, directory).pathname)
+        input: await sharp(new URL(`${prefix}393x${height}-${id}.png`, directory).pathname)
           .resize((w + gap) * size - gap, (h + gap) * size - gap).toBuffer(),
         left: x * (w + gap), top: y * (h + gap),
       });
@@ -108,7 +108,7 @@ async function captureTheme(clay) {
           tile(id, i % 8, 1 + Math.floor(i / 8))),
       ]);
       await sharp({ create: { width: 8 * (w + gap) - gap, height: 4 * (h + gap) - gap,
-        channels: 3, background: '#163b40' } }).composite(tiles).png().toFile(new URL(`clay-review-${height}.png`, directory).pathname);
+        channels: 3, background: '#163b40' } }).composite(tiles).png().toFile(new URL(`${prefix}review-${height}.png`, directory).pathname);
     }
   }
 }

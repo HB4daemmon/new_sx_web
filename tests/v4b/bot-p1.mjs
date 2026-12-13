@@ -1,3 +1,5 @@
+import { pathToFileURL } from 'node:url';
+import { createStreams, random } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
 
@@ -42,7 +44,10 @@ function fight(run) {
   run.step(0.25);
 }
 
-export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 === 0, storage } = {}) {
+export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 === 0, storage, style = 'rotation' } = {}) {
+  // The input generator has its own stream so random gestures never reroll game outcomes.
+  const inputs = createStreams(seed);
+  let pulse = 0;
   const run = new Run(seed, { storage });
   const milestones = [];
   for (let i = 0; i < 2400 && run.state.phase !== 'settlement'; i++) {
@@ -60,10 +65,30 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 
       const index = run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
       run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index });
     } else if (phase === 'battle') {
-      fight(run);
+      if (style === 'rotation') fight(run);
+      else {
+        const wheel = run.battle.wheel;
+        if (style === 'random' && pulse % 8 === 0) rotate(run, Math.floor(random(inputs, 'combatStream') * 3));
+        if (style === 'light' && pulse % 32 === 0) rotate(run, wheel.top === 0 ? 2 : 0);
+        if (style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(2)) run.apply({ op: 'tap_slot', slotIdx: 2 });
+        run.step(.25);
+        pulse++;
+      }
     }
     milestones.push(...run.drainEvents().filter(event =>
       ['node', 'realm', 'finished', 'break', 'puzzleUnlocked', 'cloud'].includes(event.type)));
   }
   return { run, milestones };
+}
+
+// Run the same first-run routes, event choices and reward priorities with four input policies.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const count = 24;
+  for (const style of ['idle', 'light', 'random', 'rotation']) {
+    const runs = Array.from({ length: count }, (_, i) => playFirstRun(i + 1, { style }).run.state);
+    const mean = read => (runs.reduce((sum, state) => sum + read(state), 0) / count).toFixed(2);
+    const wins = runs.filter(state => state.settlement?.won).length;
+    const lost = mean(state => state.battleReports.reduce((sum, battle) => sum + battle.wallLost, 0));
+    console.log(`${style}: ${wins}/${count} clears, mean gate HP ${mean(s => s.gateHp)}, damage before healing ${lost}, mean nodes ${mean(s => s.visitedNodeIds.length)}`);
+  }
 }

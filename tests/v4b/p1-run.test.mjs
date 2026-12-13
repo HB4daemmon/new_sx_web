@@ -544,11 +544,13 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
   assert.equal(run.battle.wheel.emberPoolMilli, 4000);
   const [kill] = run.drainLedgers().flatMap(ledger => ledger.embers.lines);
   assert.equal(kill.kind, 'kill_income');
-  run.step(30);
+  // Hold both red seals. Unbroken armor makes the final golem outlast the wave clock.
+  run.step(46);
   assert.equal(run.state.phase, 'map');
+  assert.equal(run.state.battleReports[0].elapsedMs, 45_180);
   assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 0, 36_000, 0, 36_000]);
   assert.equal(run.state.emberPoolMilli, 4000);
-  assert.equal(run.drainLedgers().at(-1).tick, 119);
+  assert.equal(run.drainLedgers().at(-1).tick, 180);
   const resumed = Run.resume(storage);
   assert.equal(resumed.hash(), run.hash());
   assert.ok(choose(resumed, 'n2a_crowTide'));

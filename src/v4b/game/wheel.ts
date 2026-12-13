@@ -6,7 +6,7 @@ import { Lights } from '../render/lights.js';
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, clay, TIER } from '../ui/theme.js';
 import { COPY, manualArt } from './copy.js';
-import { ceramic, contact, ink, image, label, PressFace, sealStamp, tierRing, type Art, type Point } from './components/index.js';
+import { ceramic, contact, ink, image, label, PressFace, sealStamp, tierRing, tierTrack, type Art, type Point } from './components/index.js';
 import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
@@ -68,7 +68,8 @@ export class WheelView {
       const aura = root.addChild(ink());
       const socket = clay ? image(root, atlas, 'ui-socket', 0, 0, 77, 77) : undefined;
       const plate = root.addChild(ink());
-      const fire = root.addChild(ink().circle(0, 0, 39).stroke({ color: C.cinnabar, width: 3 }));
+      const ring = root.addChild(ink());
+      const fire = root.addChild(ink().circle(0, 0, 41).stroke({ color: C.cinnabar, width: 3 }));
       const icon = root.addChild(new Sprite(Texture.EMPTY));
       icon.anchor.set(.5);
       icon.y = -6;
@@ -82,7 +83,7 @@ export class WheelView {
       const seal = root.addChild(sealStamp(COPY.ui.seal, 22));
       seal.rotation = -.29;
       seal.position.set(-31, -27);
-      return { mount, root, socket, caption, badge, enamel, aura, plate, fire, icon, name, level, sparks, seal, rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', art: undefined as WheelSlot['art'] | undefined };
+      return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, level, sparks, seal, rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0, elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
     if (clay) this.hub = image(this.root, atlas, 'ui-center', 0, 0, 66, 66);
     this.root.addChild(this.charge);
@@ -175,6 +176,7 @@ export class WheelView {
       item.mount.scale.set(magnify * (1 + pop + hit * .052), magnify * (1 + pop - hit * .068));
       if (item.art !== slot.art) {
         item.art = slot.art;
+        item.shown = item.from = item.to = slot.chargeMilli;
         if (slot.art) {
           item.icon.texture = this.atlas.get(`ic-${slot.art}`)!;
           item.iconScale = (clay ? 42 : 46) / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
@@ -200,7 +202,7 @@ export class WheelView {
         item.enamel.position.copyFrom(item.badge.position);
       }
       const selected = options.selected === slot.index;
-      const plateKey = `${slot.art}:${slot.mod}:${slot.chargeMilli}:${selected}`;
+      const plateKey = `${slot.art}:${slot.mod}:${tier}:${selected}`;
       if (item.plateKey !== plateKey) {
         item.plateKey = plateKey;
         this.drawPlate(item.plate.clear(), r, slot, selected);
@@ -210,6 +212,42 @@ export class WheelView {
       const aura = item.aura.clear(), sparks = item.sparks.clear();
       if (clay) contact(aura, 0, 5, 40, 38, 1.8);
       const breathe = Math.sin(seconds * 5 + slot.index);
+      const ring = item.ring.clear();
+      if (slot.art) {
+        // Interpolate only the painted arc between pulses. Releases and previews must
+        // reflect the authoritative state immediately, including during a wheel swap.
+        if (!wheel || options.preview || options.order || (sealed && slot.chargeMilli < item.to)) {
+          item.shown = item.from = item.to = slot.chargeMilli;
+        } else if (slot.chargeMilli !== item.to) {
+          item.from = item.shown;
+          item.to = slot.chargeMilli;
+          item.elapsed = 0;
+        }
+        item.elapsed += dt;
+        const t = Math.min(1, item.elapsed * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
+        item.shown = item.from + (item.to - item.from) * t;
+        const tip = tierRing(ring, clay ? r - 1 : r - 2.5, item.shown / tierStep(slot));
+        if (tip) {
+          const { x, y } = tip;
+          sparks.circle(x, y, 8 + breathe).fill({ color: '#ffd046', alpha: .27 })
+            .circle(x, y, 5).fill({ color: '#ffcf48', alpha: .95 })
+            .circle(x, y, 3.5).fill('#ffffff');
+          flashMark(sparks, x, y, 9 + breathe, '#ffffff');
+        }
+        if (wheel && slot.index === top && atTop > 0 && !full) {
+          const pulse = (.68 + .28 * Math.sin(6 * seconds)) * atTop;
+          for (let i = 0; i < 3; i++) {
+            const y = 13 - i * 5;
+            ring.ellipse(0, y, 23 - i, 12 + i * 2).fill({ color: i ? '#3cffe6' : '#fff7a7', alpha: pulse * .37 });
+          }
+          for (let i = 0; i < 4; i++) {
+            const u = (seconds * 1.25 + i * .31) % 1;
+            const x = (i % 2 ? -1 : 1) * (18 + i * 1.5);
+            sparks.moveTo(x, 14 - u * 26).lineTo(x, 7 - u * 26)
+              .stroke({ color: '#fffedc', width: 2, cap: 'round', alpha: Math.sin(Math.PI * u) * pulse });
+          }
+        }
+      }
       item.icon.scale.set(item.iconScale * (1 + pop + (full ? .025 * breathe : 0)));
       item.icon.y = -6 + (full ? breathe * 1.3 : 0);
       if (slot.art && !options.simple && (full || item.rise < .33)) {
@@ -258,7 +296,7 @@ export class WheelView {
     if (clay) {
       if (slot.art) {
         contact(g, 0, 7, 19, 10, .7);
-        tierRing(g, 0, 0, r + 1, slot.chargeMilli / tierStep(slot));
+        tierTrack(g, r - 1);
         if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
       }
       if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
@@ -273,7 +311,7 @@ export class WheelView {
         .ellipse(0, -9, r - 13, 15).fill('#fffce2');
       if (slot.mod) g.regularPoly(0, 0, r - 6, 8, Math.PI / 8).stroke({ color: '#35ae98', width: 1 });
       const tier = tierOf(slot);
-      tierRing(g, 0, 0, r - 3.5, slot.chargeMilli / tierStep(slot));
+      tierTrack(g, r - 2.5);
       g.roundRect(-19, 13, 38, 17, 8).fill(C.night).stroke({ color: C.ink, width: 1.5 })
         .regularPoly(30, -26, 13, 6).fill(C.ink).stroke({ color: C.ink, width: 3 })
         .regularPoly(30, -26, 11, 6).fill(tier === 3 ? C.cinnabarDeep : '#125467').stroke({ color: tier ? TIER[tier] : '#69d5ca', width: 1.8 });
@@ -335,12 +373,13 @@ export class WheelView {
     if (!clay) g.circle(x, y + 2, r + 2).fill(C.ink)
       .circle(x, y, r).fill(ready ? '#ffcb58' : C.ink).stroke({ color: C.ink, width: 2 })
       .circle(x, y, r - 6).fill(ready ? '#ab3422' : '#166175');
+    if (clay) g.circle(x, y, r - 1).stroke({ color: '#102c36', width: 7 });
     for (let i = 0; i < 12; i++) {
       const a = TAU * (i / 12 - .25) + .042;
       const radius = clay ? r - 1 : r - 3;
       const draw = (f: number, color: string) => g.moveTo(x + radius * Math.cos(a), y + radius * Math.sin(a))
-        .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: 4 });
-      if (!clay) draw(1, '#459299');
+        .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: clay ? 5 : 4 });
+      draw(1, clay ? '#346064' : '#459299');
       if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : '#ffc746');
     }
     const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(4 + ratio * 14)) : 0;

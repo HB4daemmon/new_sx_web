@@ -1216,7 +1216,11 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       dispatch({ op: 'tap_dantian' });
     } else {
       const cloud = battleView.cloudTargets.find(item => contains(item, p));
-      const enemy = [...battleView.enemies].reverse().find(item => contains(item, p));
+      // Far-lane touch padding often overlaps. Prefer the nearest visible centre,
+      // keeping the foreground enemy on top for exactly coincident targets.
+      const distance = (item: Box) => Math.hypot(item.x + item.w / 2 - p.x, item.y + item.h / 2 - p.y);
+      const enemy = [...battleView.enemies].reverse().filter(item => contains(item, p))
+        .sort((a, b) => distance(a) - distance(b))[0];
       if (cloud) dispatch({ op: 'tap_cloud', cloud: cloud.index });
       else if (enemy) dispatch({ op: 'tap_enemy', enemyUid: enemy.uid });
     }

@@ -2,7 +2,7 @@
 // confirm before discarding a run in progress, and a read-only (newer) profile.
 import assert from 'node:assert/strict';
 import { launch } from '../v3/pw.mjs';
-import { makeDriver } from './e2e-driver.mjs';
+import { fight, makeDriver } from './e2e-driver.mjs';
 
 const browser = await launch();
 try {
@@ -103,7 +103,7 @@ try {
     const { page, read, wait, press, load, open, speed } = d;
     await load(); await wait('title'); await press('start'); await wait('map');
     await open('n1_firstFight'); await wait('battle'); await speed(24); await wait('map'); await speed(1);
-    await open('n2a_crowTide'); await wait('battle'); await speed(24); await wait('offer'); await speed(1);
+    await open('n2a_crowTide'); await wait('battle'); await fight(d, {}); await wait('offer'); await speed(1);
     await page.evaluate(() => { window.__orig = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('skip');
     await page.waitForFunction(() => window.__v4b.scene !== 'offer', null, { timeout: 5000 });
@@ -190,7 +190,7 @@ try {
         return set.call(this, key, value);
       };
     });
-    await open('n2a_crowTide'); await wait('battle'); await speed(24); await wait('offer'); await speed(1);
+    await open('n2a_crowTide'); await wait('battle'); await fight(d, {}); await wait('offer'); await speed(1);
     assert.equal((await read()).state.phase, 'offer');
     await load(); await wait('title');
     await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });

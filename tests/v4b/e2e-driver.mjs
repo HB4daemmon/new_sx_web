@@ -68,7 +68,7 @@ export async function makeDriver(browser, { width = 393, height = 852, seed = 7,
     await page.evaluate(ms => new Promise((resolve, reject) => {
       const game = window.__v4b;
       const until = game.state.time + ms;
-      game.setTimeScale(14);
+      game.setTimeScale(game.state.currentNode === 'n1_firstFight' && game.state.time < 2100 ? 3 : 14);
       const deadline = performance.now() + 5000;
       const sample = () => {
         if (game.scene !== 'battle' || game.state?.phase !== 'battle' || game.state.time >= until) {
@@ -146,10 +146,10 @@ export async function fight(driver, tracking, onFrame, onCast) {
     const elite = state.enemies.find(enemy => eliteKinds.has(enemy.kind));
     const cloud = state.clouds.find(cloud => cloud.status === 'gathering' &&
       cloud.strikeMs - state.time < 3100 && cloud.strikeMs > state.time);
-    if (cloud && !state.breakWindow && state.cloudLock !== cloud.index) {
+    if (cloud && !state.breakWindow) {
       const hit = layout.clouds.find(target => target.index === cloud.index);
-      if (hit) await tap(toCenter(hit));
-    } else if (elite && state.lock !== elite.uid) {
+      if (hit && state.cloudLock !== cloud.index) await tap(toCenter(hit));
+    } else if (elite && (state.lock !== elite.uid || (state.puzzleLock && elite.breakUntil > state.time))) {
       const hit = layout.enemies.find(target => target.uid === elite.uid);
       if (hit) await tap(toCenter(hit));
     }
@@ -312,7 +312,8 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         }
         if (captureBosses) {
           for (const kind of ['boss', 'caveKing']) {
-            if (!screenshotBattles.has(kind) && current.enemies.some(enemy => enemy.kind === kind)) {
+            if (!screenshotBattles.has(kind) && current.enemies.some(enemy => enemy.kind === kind && enemy.z >= .012)) {
+              await page.waitForTimeout(1100); // let the entrance fade and wheel snap settle
               screenshotBattles.add(kind);
               await frozenCapture(kind);
             }
@@ -320,9 +321,9 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         }
         if (!wanted || screenshotBattles.has(wanted) || current.time < 1400 ||
             (wanted === 'battle' && captureEffects && current.time < 9000 &&
-              (current.time < 2900 || !current.enemies.length))) return;
+              (current.time < 2100 || !current.enemies.length))) return;
         screenshotBattles.add(wanted);
-        if (wanted === 'battle' && captureEffects) await page.waitForTimeout(1800);
+        if (captureEffects) await page.waitForTimeout(2400); // clear the opening banner and settle the charge arcs
         await capture(wanted);
         if (wanted === 'battle') {
           if (captureEffects) await capture('slot-detail', async take => {

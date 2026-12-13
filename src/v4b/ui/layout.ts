@@ -22,13 +22,15 @@ export function makeLayout(H: number): Layout {
   };
 }
 
-/** World (lane 0..2, z 0 far → 1 gate) to screen. Bring the far lanes forward while keeping
- *  the gate fixed; sprite scale stays linear in screen y, matching the painted ground perspective. */
-const DEPTH_POW = .9;
+/** World (lane 0..2, z 0 far → 1 gate) to screen. A distant step spans fewer pixels.
+ *  Sprite scale stays linear in screen y, matching the painted ground perspective. */
+const DEPTH_POW = 1.28;
 export function project(L: Layout, lane: number, z: number) {
   const t = Math.pow(Math.max(0, Math.min(1, z)), DEPTH_POW);
   const s = L.s0 + (1 - L.s0) * t;
-  return { x: L.cx + (lane - 1) * L.laneGap * s, y: L.horizonY + (L.lineY - L.horizonY) * t, s };
+  // Gather the three lanes at the painted arch before they open out on the bridge.
+  const spread = s - .12 * (1 - t) ** 2;
+  return { x: L.cx + (lane - 1) * L.laneGap * spread, y: L.horizonY + (L.lineY - L.horizonY) * t, s };
 }
 
 /** Inverse of project's y for hit-testing taps on the battlefield. */
