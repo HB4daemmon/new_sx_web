@@ -35,6 +35,8 @@ function typecheck() {
 }
 
 export async function buildWxgame() {
+  const theme = process.env.V4B_THEME ?? 'cartoon';
+  if (!['cartoon', 'clay'].includes(theme)) throw new Error('V4B_THEME must be cartoon or clay');
   typecheck();
   await rm(wxDist, { force: true, recursive: true });
   await mkdir(wxDist, { recursive: true });
@@ -46,9 +48,9 @@ export async function buildWxgame() {
     build({
       absWorkingDir: root, entryPoints: ['src/v4b/game/wx-entry.ts'], outfile: path.join(wxDist, 'game.js'),
       bundle: true, minify: true, platform: 'browser', target: 'es2019', format: 'iife',
-      legalComments: 'inline',
+      legalComments: 'inline', define: { V4B_THEME: JSON.stringify(theme) },
     }),
-    buildAtlas(path.join(wxDist, 'atlas'), 'png'),
+    buildAtlas(path.join(wxDist, 'atlas'), 'png', theme),
     writeTapSound(path.join(wxDist, 'assets')),
     writeJson('game.json', { deviceOrientation: 'portrait' }),
     writeJson('project.config.json', {

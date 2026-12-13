@@ -3,8 +3,8 @@ import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
 import { LOT_GROUP } from '../core/content.js';
 import type { NodeId } from '../core/ids.js';
 import type { Run } from '../core/run.js';
-import { C, M } from '../ui/theme.js';
-import { bambooCup, bambooSlip, pop, cloudRow, form, image, label, NODE_GLYPH, nodeMarker, panel, rule, sealStamp, type Art, type Box, type Point, ink } from './components/index.js';
+import { C, clay, M } from '../ui/theme.js';
+import { bambooCup, bambooSlip, ceramic, pop, cloudRow, form, image, label, NODE_GLYPH, nodeMarker, panel, rule, sealStamp, type Art, type Box, type Point, ink } from './components/index.js';
 import { COPY, diagnosisLine, format } from './copy.js';
 import type { Stage } from './layout.js';
 
@@ -26,9 +26,11 @@ export function titleScene(root: Container, atlas: Art, s: Stage) {
     wash.rect(0, s.height - (i + 1) * 3, s.width, 3).fill({ color: '#051724', alpha: .37 * (1 - i / 80) ** 1.3 });
   }
   root.addChild(wash);
-  const title = image(root, atlas, 'title-ink', cx, y + h * .098, w * .79, h * .12);
+  const titleWidth = clay ? Math.min(w * .79, w - 136 + Math.max(0, h - 675) * .37) : w * .79;
+  const title = image(root, atlas, 'title-ink', cx, y + h * .098, titleWidth, h * .12);
   const tagline = y + h * .181;
-  root.addChild(ink().poly([cx - 84, tagline - 12, cx + 96, tagline - 16, cx + 78, tagline - 7,
+  if (clay) ceramic(root, { x: cx - 93, y: tagline - 17, w: 186, h: 33 }, 'red');
+  else root.addChild(ink().poly([cx - 84, tagline - 12, cx + 96, tagline - 16, cx + 78, tagline - 7,
     cx + 87, tagline + 10, cx - 96, tagline + 15, cx - 78, tagline + 6], true).fill(C.cinnabar).stroke({ color: C.ink, width: 2.6 }));
   rule(root, cx, tagline, 64, 79);
   label(root, COPY.ui.subtitle.split('').join(' '), cx, tagline - 12, { size: 17, kai: true });
@@ -55,7 +57,8 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
   const current = run.battle;
   const numbers = current ? Math.ceil(current.gateHp) : Math.ceil(state.gateHp);
   const line = panel(root, { x, y, w, h: 50 });
-  root.addChild(ink().roundRect(x + 7, y + 6, 59, 33, 13).fill('#079b91').stroke({ color: C.ink, width: 2 }));
+  if (clay) ceramic(root, { x: x + 6, y: y + 6, w: 60, h: 34 }, 'gilt');
+  else root.addChild(ink().roundRect(x + 7, y + 6, 59, 33, 13).fill('#079b91').stroke({ color: C.ink, width: 2 }));
   const realm = label(root, COPY.realms[state.realm], x + 36, y + 10, { size: 18, kai: true, color: C.gold, outline: 3 });
   const stats = label(root, '', x + 75, y + 14, { size: 14, kai: true, align: 'left', color: C.paperHi });
   add('pause', COPY.ui.pause, { x: x + w - 66, y: y + 2, w: 63, h: M.btnH }, pause, false);
@@ -73,25 +76,32 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
   return update;
 }
 
-export function battleHud(root: Container, s: Stage, run: Run, add: AddButton, pause: () => void) {
+export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, pause: () => void) {
   const { x, y, w } = s.safe;
   const battle = run.battle!;
   const title = run.currentNode ? COPY.nodes[run.currentNode.id].title : '';
   const starts = [...new Set(battle.spec.groups.map(group => group.atMs))].sort((a, b) => a - b);
   const header = w - 73;
-  const plate = ink().roundRect(x, y, header, 55, 15).fill(C.nightIn)
-    .stroke({ color: C.ink, width: 3 })
-    .roundRect(x + 3, y + 3, 109, 26, 11).fill('#e04523');
+  if (clay) {
+    ceramic(root, { x, y, w: header, h: 55 }, 'teal');
+    ceramic(root, { x: x + 4, y: y + 3, w: 108, h: 26 }, 'red');
+    image(root, atlas, 'ui-ingot', x + 11, y + 68, 23, 18);
+  } else {
+    root.addChild(ink().roundRect(x, y, header, 55, 15).fill(C.nightIn)
+      .stroke({ color: C.ink, width: 3 })
+      .roundRect(x + 3, y + 3, 109, 26, 11).fill('#e04523'));
+  }
   const gate = ink();
-  root.addChild(plate, gate);
+  root.addChild(gate);
   label(root, title, x + 124, y + 5, { size: 16, color: C.gold, kai: true, align: 'left' });
   const wave = label(root, '', x + 10, y + 6, { size: 15, align: 'left', kai: true, color: C.paperHi });
   const sign = { x: x + w - 68, y: y + 52, w: 68, h: 25 };
-  root.addChild(ink().roundRect(sign.x, sign.y, sign.w, sign.h, 10).fill(C.night)
+  if (clay) ceramic(root, sign, 'gilt');
+  else root.addChild(ink().roundRect(sign.x, sign.y, sign.w, sign.h, 10).fill(C.night)
     .stroke({ color: C.goldBtn, width: 1.5 }));
   label(root, COPY.realms[run.state.realm], sign.x + sign.w / 2, sign.y + 2, { size: 16, kai: true, color: C.gold });
   const life = label(root, '', x + 8, y + 33, { size: 12, align: 'left', outline: 3 });
-  const stones = label(root, '', x + 3, y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
+  const stones = label(root, '', x + (clay ? 25 : 3), y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
   add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
   let trailing = battle.gateHp / run.state.gateMaxHp;
   let lastHp = trailing;
@@ -106,12 +116,25 @@ export function battleHud(root: Container, s: Stage, run: Run, add: AddButton, p
     delay = Math.max(0, delay - dt);
     trailing = delay ? Math.max(trailing, ratio) : Math.max(ratio, trailing - dt * .59);
     lastHp = ratio;
-    const bw = header - 8, by = y + 32;
-    gate.clear().roundRect(x + 2, by, header - 4, 20, 5).fill(C.ink).stroke({ color: C.ink, width: 1.25 });
-    if (trailing > 0) gate.roundRect(x + 4, by + 2, bw * trailing, 16, 4).fill(C.paperHi);
-    if (ratio > 0) gate.roundRect(x + 4, by + 2, bw * ratio, 16, 4)
-      .fill(ratio > .62 ? '#10c785' : ratio > .29 ? '#ffad16' : '#f03f29');
-    if (ratio > .04) gate.roundRect(x + 5, by + 3, bw * ratio - 2, 4, 2).fill({ color: C.paperHi, alpha: .22 });
+    const bw = header - (clay ? 14 : 8), by = y + (clay ? 30 : 32);
+    if (clay) {
+      gate.clear().roundRect(x + 5, by, header - 10, 20, 10).fill('#123d43')
+        .stroke({ color: '#a5f5d5', alpha: .35, width: .8 });
+      if (trailing > 0) gate.roundRect(x + 7, by + 2, bw * trailing, 16, 8).fill(C.paperHi);
+      if (ratio > 0) {
+        const width = bw * ratio;
+        gate.roundRect(x + 7, by + 2, width, 16, 8).fill(ratio > .62 ? '#0aba79' : ratio > .29 ? '#efa139' : '#eb5734');
+        if (width > 10) gate.roundRect(x + 8, by + 2, width - 2, 10, 5).fill({ color: '#cbffe9', alpha: .19 })
+          .roundRect(x + 11, by + 2.5, width - 8, 2, 1).fill({ color: '#fff7df', alpha: .55 })
+          .roundRect(x + 11, by + 14, width - 8, 3, 1.5).fill({ color: C.ink, alpha: .19 });
+      }
+    } else {
+      gate.clear().roundRect(x + 2, by, header - 4, 20, 5).fill(C.ink).stroke({ color: C.ink, width: 1.25 });
+      if (trailing > 0) gate.roundRect(x + 4, by + 2, bw * trailing, 16, 4).fill(C.paperHi);
+      if (ratio > 0) gate.roundRect(x + 4, by + 2, bw * ratio, 16, 4)
+        .fill(ratio > .62 ? '#10c785' : ratio > .29 ? '#ffad16' : '#f03f29');
+      if (ratio > .04) gate.roundRect(x + 5, by + 3, bw * ratio - 2, 4, 2).fill({ color: C.paperHi, alpha: .22 });
+    }
     life.text = `${COPY.ui.hp}  ${hp} / ${limit}`;
     stones.text = `${COPY.ui.stones}  ${run.state.spiritStones + battle.stonesEarned}`;
   };
@@ -168,6 +191,15 @@ export function routeMap(
     const b = positions.get(id)!;
     const walked = walk.indexOf(node.id) >= 0 && walk[walk.indexOf(node.id) + 1] === id;
     const lerp = (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    if (clay) {
+      edge.moveTo(a.x, a.y + 2).lineTo(b.x, b.y + 2).stroke({ color: '#75532c', alpha: .58, width: 6 });
+      for (let i = 0; i < 1; i += .088) {
+        const p = lerp(i);
+        edge.circle(p.x, p.y, 3.6).fill(walked ? '#e79836' : '#e1bc7f')
+          .circle(p.x - .35, p.y - .55, 2.8).fill(walked ? C.gold : '#fff4cd');
+      }
+      continue;
+    }
     edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.ink, alpha: .7, width: 7 });
     if (walked) edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.goldBtn, width: 5 });
     else for (let i = 0; i < 1; i += .115) {
@@ -177,9 +209,9 @@ export function routeMap(
   }
   COPY.ui.actNames.forEach((name, act) => {
     const y = r.y + nodeY(4 * (act + 1)) - 60;
-    const band = ink().roundRect(r.x - 13, y - 6, 162, 32, 15).fill(C.nightIn).stroke({ color: C.ink, width: 2.5 })
-      .moveTo(r.x, y + 24).lineTo(r.x + 129, y + 24).stroke({ color: C.goldBtn, width: 1, alpha: .5 });
-    scroll.addChild(band);
+    if (clay) ceramic(scroll, { x: r.x - 13, y: y - 6, w: 162, h: 32 }, 'gilt');
+    else scroll.addChild(ink().roundRect(r.x - 13, y - 6, 162, 32, 15).fill(C.nightIn).stroke({ color: C.ink, width: 2.5 })
+      .moveTo(r.x, y + 24).lineTo(r.x + 129, y + 24).stroke({ color: C.goldBtn, width: 1, alpha: .5 }));
     const seal = sealStamp(['一', '二', '三'][act], 22);
     seal.position.set(r.x + 22, y + 9);
     scroll.addChild(seal);
@@ -222,11 +254,15 @@ function radiance(root: Container, cx: number, cy: number) {
   const stars = root.addChild(new Container());
   sun.position.set(cx, cy);
   stars.position.set(cx, cy);
+  if (clay) {
+    sun.blendMode = 'add';
+    for (let i = 1; i < 11; i++) sun.circle(0, 0, i * 24).fill({ color: '#ffbe49', alpha: .068 - i * .0056 });
+  }
   for (let i = 0; i < 18; i++) {
     const a = Math.PI * i / 9;
     const radius = i % 2 ? 246 : 300;
     sun.poly([0, 0, radius * Math.cos(a), radius * Math.sin(a),
-      radius * Math.cos(a + .14), radius * Math.sin(a + .14)], true).fill({ color: '#fff084', alpha: .36 });
+      radius * Math.cos(a + .14), radius * Math.sin(a + .14)], true).fill({ color: '#fff084', alpha: clay ? .12 : .36 });
   }
   for (let i = 0; i < 23; i++) {
     stars.addChild(ink().star(0, 0, 4, 5 + i % 7, 2.6).fill('#fff9ac').stroke({ color: '#ffac23', width: 1.5 }));
@@ -266,7 +302,7 @@ export function lotScreen(
     label(root, lot.grade, cx, info + 10, { size: 21, color: C.cinnabarDeep, kai: true });
     label(root, lot.desc, cx, info + 44, { size: 16, color: C.ink, wrap: w - 53 });
   } else {
-    for (const i of [-3, 3, -2, 2, -1, 1, 0]) {
+    if (!clay) for (const i of [-3, 3, -2, 2, -1, 1, 0]) {
       const slip = slips.addChild(new Container());
       slip.rotation = i * .165;
       slip.position.set(i * 13, 28 + Math.abs(i) * 5);
@@ -300,7 +336,8 @@ export function realmScreen(root: Container, atlas: Art, s: Stage, run: Run, add
   label(root, COPY.stamps.realmUp, cx, y + h * .038, { size: 42, kai: true, color: C.gold, outline: 8 });
   const plaque = root.addChild(new Container());
   plaque.position.set(cx, artY + artH / 2 + 14);
-  plaque.addChild(ink().roundRect(-116, -31, 232, 67, 30).fill('#b4570e').stroke({ color: C.ink, width: 4 })
+  if (clay) ceramic(plaque, { x: -116, y: -34, w: 232, h: 66 }, gold ? 'seal' : 'gilt');
+  else plaque.addChild(ink().roundRect(-116, -31, 232, 67, 30).fill('#b4570e').stroke({ color: C.ink, width: 4 })
     .roundRect(-114, -33, 228, 61, 28).fill(C.goldBtn).stroke({ color: C.ink, width: 3 })
     .roundRect(-106, -27, 212, 50, 23).fill(gold ? C.cinnabar : '#069b89').stroke({ color: C.ink, width: 3 }));
   for (const side of [-1, 1]) plaque.addChild(ink().star(side * 75, -2, 4, 13, 5).fill(C.gold));
@@ -372,7 +409,8 @@ export function settlementScreen(
     items.forEach(({ name, shape, icon }, i) => {
       const px = x + (i % 6 + .5) * w / 6;
       const py = place(.668) + Math.floor(i / 6) * row;
-      root.addChild(form(ink(), px, py, 14, shape, C.paper, C.ink));
+      if (clay) ceramic(root, { x: px - 15, y: py - 15, w: 30, h: 30 }, shape === 'bamboo' ? 'honey' : 'ivory');
+      else root.addChild(form(ink(), px, py, 14, shape, C.paper, C.ink));
       if (icon) image(root, atlas, icon, px, py, 29, 29);
       else { const t = label(root, name[0], px, py, { kai: true, size: 14, color: C.ink }); t.anchor.y = .5; }
       label(root, name.length > 4 ? name.slice(0, 4) : name, px, py + 15, { kai: true, size: 11 });

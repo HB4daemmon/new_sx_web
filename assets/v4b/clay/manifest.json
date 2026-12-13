@@ -1,0 +1,644 @@
+{
+  "schemaVersion": 1,
+  "style": "黏土潮玩",
+  "provenance": {
+    "imageModel": "gpt-image-2.6",
+    "generator": "imagegen skill CLI (edit --quality high --no-augment)",
+    "prompts": "tools/v4b-art/clay.py",
+    "processing": "tools/v4b-art/export_clay.py",
+    "references": [
+      "style-ingame/01-blindbox-3d.png",
+      "style-explore/01-blindbox-3d.png"
+    ]
+  },
+  "assets": [
+    {
+      "id": "bg-cave",
+      "file": "assets/v4b/clay/bg-cave.webp",
+      "w": 900,
+      "h": 1599,
+      "bytes": 248326,
+      "src": "bg-cave",
+      "sourceSha256": "8b7528a665f21d20a9a1597d971a11bc46a53b49ab279cc4eca044cca39ac00a"
+    },
+    {
+      "id": "bg-cover",
+      "file": "assets/v4b/clay/bg-cover.webp",
+      "w": 900,
+      "h": 1350,
+      "bytes": 174246,
+      "src": "bg-cover",
+      "sourceSha256": "7e0d621f52e274b13298a42edb254f1ea4811c6c6203e7effa8b5d0f3fb2f2b1"
+    },
+    {
+      "id": "bg-dusk",
+      "file": "assets/v4b/clay/bg-dusk.webp",
+      "w": 900,
+      "h": 1599,
+      "bytes": 261242,
+      "src": "bg-dusk",
+      "sourceSha256": "73d40cb36021eab4855a4aa81760220e7d166b1fb6a3c92f9cc34086a4c312fc"
+    },
+    {
+      "id": "bg-map",
+      "file": "assets/v4b/clay/bg-map.webp",
+      "w": 900,
+      "h": 1599,
+      "bytes": 403112,
+      "src": "bg-map",
+      "sourceSha256": "478e7d0f144bba02c7eac995760492398e3e2dbbca11b930df41679b933701a5"
+    },
+    {
+      "id": "bg-peak",
+      "file": "assets/v4b/clay/bg-peak.webp",
+      "w": 900,
+      "h": 1599,
+      "bytes": 219688,
+      "src": "bg-peak",
+      "sourceSha256": "902cc10cb812dbb8d79c51bc19f18586f47cc51a2a38819f2946a8d98735b04d"
+    },
+    {
+      "id": "en-banner",
+      "file": "assets/v4b/clay/en-banner.webp",
+      "w": 369,
+      "h": 384,
+      "bytes": 60938,
+      "src": "demons",
+      "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-bat",
+      "file": "assets/v4b/clay/en-bat.webp",
+      "w": 384,
+      "h": 266,
+      "bytes": 34818,
+      "src": "foes",
+      "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
+    },
+    {
+      "id": "en-boss",
+      "file": "assets/v4b/clay/en-boss.webp",
+      "w": 384,
+      "h": 359,
+      "bytes": 63112,
+      "src": "foes",
+      "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
+    },
+    {
+      "id": "en-caveking",
+      "file": "assets/v4b/clay/en-caveking.webp",
+      "w": 368,
+      "h": 384,
+      "bytes": 75568,
+      "src": "demons",
+      "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-crow",
+      "file": "assets/v4b/clay/en-crow.webp",
+      "w": 384,
+      "h": 308,
+      "bytes": 45502,
+      "src": "foes",
+      "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
+    },
+    {
+      "id": "en-fox",
+      "file": "assets/v4b/clay/en-fox.webp",
+      "w": 355,
+      "h": 384,
+      "bytes": 51550,
+      "src": "demons",
+      "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-golem",
+      "file": "assets/v4b/clay/en-golem.webp",
+      "w": 384,
+      "h": 320,
+      "bytes": 50782,
+      "src": "foes",
+      "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
+    },
+    {
+      "id": "en-heartdemon",
+      "file": "assets/v4b/clay/en-heartdemon.webp",
+      "w": 372,
+      "h": 384,
+      "bytes": 63752,
+      "src": "demons",
+      "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "end-defeat",
+      "file": "assets/v4b/clay/end-defeat.webp",
+      "w": 884,
+      "h": 219,
+      "bytes": 66526,
+      "src": "endings",
+      "sourceSha256": "1afe2c9e92cc147e227b0acb8d384eae7299c083b502e73e90db0114cd5bab50"
+    },
+    {
+      "id": "end-victory",
+      "file": "assets/v4b/clay/end-victory.webp",
+      "w": 884,
+      "h": 219,
+      "bytes": 54244,
+      "src": "endings",
+      "sourceSha256": "1afe2c9e92cc147e227b0acb8d384eae7299c083b502e73e90db0114cd5bab50"
+    },
+    {
+      "id": "fx-cloud",
+      "file": "assets/v4b/clay/fx-cloud.webp",
+      "w": 256,
+      "h": 189,
+      "bytes": 16870,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "fx-light",
+      "file": "assets/v4b/clay/fx-light.webp",
+      "w": 128,
+      "h": 128,
+      "bytes": 1340
+    },
+    {
+      "id": "fx-sword",
+      "file": "assets/v4b/clay/fx-sword.webp",
+      "w": 227,
+      "h": 256,
+      "bytes": 14820,
+      "src": "treasures",
+      "sourceSha256": "03b7279d2fa0a93f367790f1c5e87b7639f26a4f1a91e4b1328d1f535d09c0f3"
+    },
+    {
+      "id": "hero",
+      "file": "assets/v4b/clay/hero.webp",
+      "w": 383,
+      "h": 414,
+      "bytes": 56974,
+      "src": "hero",
+      "sourceSha256": "ac9ce1430f211b4efede0c5e1c07513fa76feeec6205249cfbd2cae0f5b0a678"
+    },
+    {
+      "id": "hero-cut",
+      "file": "assets/v4b/clay/hero-cut.webp",
+      "w": 1152,
+      "h": 384,
+      "bytes": 103372,
+      "src": "hero-cut",
+      "sourceSha256": "4af1aa3322d6e9aa30092c095f9b4f2bc2b74cd290b0cf0ff2dda80f05829220"
+    },
+    {
+      "id": "ic-bell",
+      "file": "assets/v4b/clay/ic-bell.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 19856,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-censer",
+      "file": "assets/v4b/clay/ic-censer.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 26420,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "ic-dantian",
+      "file": "assets/v4b/clay/ic-dantian.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 15454,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-fire",
+      "file": "assets/v4b/clay/ic-fire.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 18682,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-greatsword",
+      "file": "assets/v4b/clay/ic-greatsword.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 18884,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-ladle",
+      "file": "assets/v4b/clay/ic-ladle.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 26506,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "ic-pearl",
+      "file": "assets/v4b/clay/ic-pearl.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 22482,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "ic-pipe",
+      "file": "assets/v4b/clay/ic-pipe.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 21356,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "ic-stamp",
+      "file": "assets/v4b/clay/ic-stamp.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 24282,
+      "src": "tools",
+      "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
+    },
+    {
+      "id": "ic-sword",
+      "file": "assets/v4b/clay/ic-sword.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 17292,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-thunder",
+      "file": "assets/v4b/clay/ic-thunder.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 18320,
+      "src": "arts",
+      "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "mat-amethyst",
+      "file": "assets/v4b/clay/mat-amethyst.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 4566
+    },
+    {
+      "id": "mat-gilt",
+      "file": "assets/v4b/clay/mat-gilt.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 6578
+    },
+    {
+      "id": "mat-honey",
+      "file": "assets/v4b/clay/mat-honey.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 7622
+    },
+    {
+      "id": "mat-ivory",
+      "file": "assets/v4b/clay/mat-ivory.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 7200
+    },
+    {
+      "id": "mat-jade",
+      "file": "assets/v4b/clay/mat-jade.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 7268
+    },
+    {
+      "id": "mat-ochre",
+      "file": "assets/v4b/clay/mat-ochre.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 5082
+    },
+    {
+      "id": "mat-red",
+      "file": "assets/v4b/clay/mat-red.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 5756
+    },
+    {
+      "id": "mat-seal",
+      "file": "assets/v4b/clay/mat-seal.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 4422
+    },
+    {
+      "id": "mat-teal",
+      "file": "assets/v4b/clay/mat-teal.webp",
+      "w": 168,
+      "h": 168,
+      "bytes": 4608
+    },
+    {
+      "id": "prize",
+      "file": "assets/v4b/clay/prize.webp",
+      "w": 226,
+      "h": 256,
+      "bytes": 26850,
+      "src": "treasures",
+      "sourceSha256": "03b7279d2fa0a93f367790f1c5e87b7639f26a4f1a91e4b1328d1f535d09c0f3"
+    },
+    {
+      "id": "realm-gold",
+      "file": "assets/v4b/clay/realm-gold.webp",
+      "w": 884,
+      "h": 662,
+      "bytes": 117094,
+      "src": "realms",
+      "sourceSha256": "c73d7ba70959a4bd9fbcb0ca126639f5e01d36f7a234ebcbcf45a2aaa740e190"
+    },
+    {
+      "id": "realm-jade",
+      "file": "assets/v4b/clay/realm-jade.webp",
+      "w": 884,
+      "h": 657,
+      "bytes": 133668,
+      "src": "realms",
+      "sourceSha256": "c73d7ba70959a4bd9fbcb0ca126639f5e01d36f7a234ebcbcf45a2aaa740e190"
+    },
+    {
+      "id": "rl-abacus",
+      "file": "assets/v4b/clay/rl-abacus.webp",
+      "w": 250,
+      "h": 256,
+      "bytes": 37924,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-arcRing",
+      "file": "assets/v4b/clay/rl-arcRing.webp",
+      "w": 256,
+      "h": 247,
+      "bytes": 25974,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-bridge",
+      "file": "assets/v4b/clay/rl-bridge.webp",
+      "w": 256,
+      "h": 202,
+      "bytes": 25078,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-chainClasp",
+      "file": "assets/v4b/clay/rl-chainClasp.webp",
+      "w": 256,
+      "h": 245,
+      "bytes": 28386,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-chimeJade",
+      "file": "assets/v4b/clay/rl-chimeJade.webp",
+      "w": 173,
+      "h": 256,
+      "bytes": 19098,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-pierceFeather",
+      "file": "assets/v4b/clay/rl-pierceFeather.webp",
+      "w": 256,
+      "h": 252,
+      "bytes": 21556,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-prism",
+      "file": "assets/v4b/clay/rl-prism.webp",
+      "w": 243,
+      "h": 256,
+      "bytes": 24686,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-quakeDrum",
+      "file": "assets/v4b/clay/rl-quakeDrum.webp",
+      "w": 256,
+      "h": 206,
+      "bytes": 24680,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-splitSword",
+      "file": "assets/v4b/clay/rl-splitSword.webp",
+      "w": 249,
+      "h": 256,
+      "bytes": 27420,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-stoneLion",
+      "file": "assets/v4b/clay/rl-stoneLion.webp",
+      "w": 241,
+      "h": 256,
+      "bytes": 29156,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-swordManual",
+      "file": "assets/v4b/clay/rl-swordManual.webp",
+      "w": 256,
+      "h": 203,
+      "bytes": 23006,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-thunderBell",
+      "file": "assets/v4b/clay/rl-thunderBell.webp",
+      "w": 233,
+      "h": 256,
+      "bytes": 22396,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-thunderCore",
+      "file": "assets/v4b/clay/rl-thunderCore.webp",
+      "w": 256,
+      "h": 249,
+      "bytes": 25802,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "rl-triBell",
+      "file": "assets/v4b/clay/rl-triBell.webp",
+      "w": 256,
+      "h": 250,
+      "bytes": 28674,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-twinChannel",
+      "file": "assets/v4b/clay/rl-twinChannel.webp",
+      "w": 246,
+      "h": 256,
+      "bytes": 22798,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-volley",
+      "file": "assets/v4b/clay/rl-volley.webp",
+      "w": 256,
+      "h": 206,
+      "bytes": 23800,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "rl-whirlTassel",
+      "file": "assets/v4b/clay/rl-whirlTassel.webp",
+      "w": 229,
+      "h": 256,
+      "bytes": 26408,
+      "src": "relics1",
+      "sourceSha256": "0e218bed7f943c3b795c5a15062354455e33e5ad1e1c9bdb4311601d0a2f3aef"
+    },
+    {
+      "id": "story-deer",
+      "file": "assets/v4b/clay/story-deer.webp",
+      "w": 884,
+      "h": 427,
+      "bytes": 101058,
+      "src": "stories",
+      "sourceSha256": "8092ef6d997292cc006266e094473bfd7066e66a57f2409a5c4cfdd7bf75be30"
+    },
+    {
+      "id": "story-rest",
+      "file": "assets/v4b/clay/story-rest.webp",
+      "w": 884,
+      "h": 441,
+      "bytes": 115144,
+      "src": "stories",
+      "sourceSha256": "8092ef6d997292cc006266e094473bfd7066e66a57f2409a5c4cfdd7bf75be30"
+    },
+    {
+      "id": "story-tea",
+      "file": "assets/v4b/clay/story-tea.webp",
+      "w": 884,
+      "h": 444,
+      "bytes": 99432,
+      "src": "stories",
+      "sourceSha256": "8092ef6d997292cc006266e094473bfd7066e66a57f2409a5c4cfdd7bf75be30"
+    },
+    {
+      "id": "title-ink",
+      "file": "assets/v4b/clay/title-ink.webp",
+      "w": 900,
+      "h": 250,
+      "bytes": 77850,
+      "src": "title-ink",
+      "sourceSha256": "fef9261738f74912aff2dd66ed581e0e22b1c45ed2daaf9cb53a80095b6ee35a"
+    },
+    {
+      "id": "ui-active",
+      "file": "assets/v4b/clay/ui-active.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 22402,
+      "src": "sockets",
+      "sourceSha256": "d1f8818b262d92b890fc082e8b674cae41a20e5e1e8ec84bdc6157ea7e8a5dd3"
+    },
+    {
+      "id": "ui-center",
+      "file": "assets/v4b/clay/ui-center.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 21140,
+      "src": "sockets",
+      "sourceSha256": "d1f8818b262d92b890fc082e8b674cae41a20e5e1e8ec84bdc6157ea7e8a5dd3"
+    },
+    {
+      "id": "ui-clay-wheel",
+      "file": "assets/v4b/clay/ui-clay-wheel.webp",
+      "w": 672,
+      "h": 672,
+      "bytes": 118466,
+      "src": "wheel",
+      "sourceSha256": "54e28391cb9925bb5523b580405dda2ffb42e3de11ea3f255a53770d5e109c8d"
+    },
+    {
+      "id": "ui-cup",
+      "file": "assets/v4b/clay/ui-cup.webp",
+      "w": 294,
+      "h": 496,
+      "bytes": 56684,
+      "src": "treasures",
+      "sourceSha256": "03b7279d2fa0a93f367790f1c5e87b7639f26a4f1a91e4b1328d1f535d09c0f3"
+    },
+    {
+      "id": "ui-ingot",
+      "file": "assets/v4b/clay/ui-ingot.webp",
+      "w": 108,
+      "h": 78,
+      "bytes": 5358,
+      "src": "relics2",
+      "sourceSha256": "063ae26a535ce48afbe5f9a0dd28330e901fec7ed13c0bccaec796b3880ef205"
+    },
+    {
+      "id": "ui-slip",
+      "file": "assets/v4b/clay/ui-slip.webp",
+      "w": 71,
+      "h": 460,
+      "bytes": 13772,
+      "src": "treasures",
+      "sourceSha256": "03b7279d2fa0a93f367790f1c5e87b7639f26a4f1a91e4b1328d1f535d09c0f3"
+    },
+    {
+      "id": "ui-socket",
+      "file": "assets/v4b/clay/ui-socket.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 20960,
+      "src": "sockets",
+      "sourceSha256": "d1f8818b262d92b890fc082e8b674cae41a20e5e1e8ec84bdc6157ea7e8a5dd3"
+    },
+    {
+      "id": "ui-tier",
+      "file": "assets/v4b/clay/ui-tier.webp",
+      "w": 94,
+      "h": 108,
+      "bytes": 4706,
+      "src": "sockets",
+      "sourceSha256": "d1f8818b262d92b890fc082e8b674cae41a20e5e1e8ec84bdc6157ea7e8a5dd3"
+    }
+  ]
+}

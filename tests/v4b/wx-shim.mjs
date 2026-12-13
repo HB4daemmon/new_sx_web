@@ -297,6 +297,13 @@ try {
     t.tap(r.x + r.w / 2, r.y + r.h / 2);
   }, id); };
   await wait('title');
+  const clay = index.pages.some(file => JSON.parse(jsonFiles['atlas/' + file]).frames['ui-clay-wheel']);
+  assert.equal(await page.evaluate(() => window.wxTest.game().theme), clay ? 'clay' : 'cartoon');
+  const hasSwitch = () => page.evaluate(() => window.wxTest.game().layout.buttons.some(b => b.id === 'theme'));
+  assert.equal(await hasSwitch(), false, 'single-atlas title hides theme switch');
+  await press('settings');
+  assert.equal(await hasSwitch(), false, 'single-atlas settings hide theme switch');
+  await press('back');
   assert.equal(await page.evaluate(() => window.wxTest.game().layout.resolution), 3);
   await press('start');
   await wait('map');

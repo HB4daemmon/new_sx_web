@@ -6,7 +6,7 @@ const mod5 = value => ((value % 5) + 5) % 5;
 const step = Math.PI * 2 / 5;
 const toCenter = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 
-export async function makeDriver(browser, { width = 393, height = 852, seed = 7, dpr = 1 } = {}) {
+export async function makeDriver(browser, { width = 393, height = 852, seed = 7, dpr = 1, theme } = {}) {
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: true, isMobile: true,
     deviceScaleFactor: dpr });
   const session = await page.context().newCDPSession(page);
@@ -22,7 +22,11 @@ export async function makeDriver(browser, { width = 393, height = 852, seed = 7,
     await page.waitForFunction(scene => window.__v4b?.scene === scene, name, { timeout: 12000 });
     return read();
   };
-  const load = () => page.goto(new URL(`index.html?seed=${seed}&debug=1`, base).href);
+  const load = (style = theme) => {
+    const url = new URL(`index.html?seed=${seed}&debug=1`, base);
+    if (style) url.searchParams.set('theme', style);
+    return page.goto(url.href);
+  };
   const drag = async (points, whilePressed) => {
     // Presses inside the post-scene-change grace window are ignored by design; wait it out like a player would.
     await page.waitForFunction(() => window.__v4b.inputReady !== false, null, { timeout: 5000 });
@@ -174,7 +178,7 @@ export async function fight(driver, tracking, onFrame, onCast) {
   assert.fail(`Battle did not finish: ${JSON.stringify((await read()).state)}`);
 }
 
-export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {}, captureEffects = false } = {}) {
+export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {}, captureEffects = false, captureBosses = false } = {}) {
   const { page, wait, read, press, load, open, drag, tap, speed } = driver;
   const tracking = { red: false, dantian: false, skipped: false, dragged: false };
   await load();
@@ -305,6 +309,14 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         if (captureEffects && current.effects?.killOrbs && !screenshotBattles.has('kill-orbs')) {
           screenshotBattles.add('kill-orbs');
           await frozenCapture('kill-orbs');
+        }
+        if (captureBosses) {
+          for (const kind of ['boss', 'caveKing']) {
+            if (!screenshotBattles.has(kind) && current.enemies.some(enemy => enemy.kind === kind)) {
+              screenshotBattles.add(kind);
+              await frozenCapture(kind);
+            }
+          }
         }
         if (!wanted || screenshotBattles.has(wanted) || current.time < 1400 ||
             (wanted === 'battle' && captureEffects && current.time < 9000 &&

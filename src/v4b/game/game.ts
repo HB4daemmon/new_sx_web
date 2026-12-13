@@ -10,10 +10,10 @@ import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { SLOT_STEP } from '../ui/layout.js';
-import { C, M, T } from '../ui/theme.js';
+import { C, M, T, clay, setTheme, themeName, THEME_KEY, type Theme } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
-import { bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
+import { MATERIALS, useMaterials, bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
 import { battleHud, defaultScroll, hud, lotScreen, mapHeight, mapWindow, nodePanel, realmScreen, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
@@ -65,6 +65,26 @@ const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
   event: ['bg-dusk', 'bg-peak', 'bg-map', 'story-tea', 'story-deer', 'story-rest', ...WHEEL_ART, ...RELIC_ART],
   tune: ['bg-map', ...WHEEL_ART, ...RELIC_ART], settlement: ['bg-peak', 'end-victory', 'end-defeat', ...WHEEL_ART, ...RELIC_ART],
 };
+const CLAY_WHEEL = ['ui-clay-wheel', 'ui-socket', 'ui-active', 'ui-center', 'ui-tier'];
+function sceneArt(scene: Exclude<Scene, 'loading'>, theme: Theme) {
+  const ids = new Set(artFor[scene]);
+  if (theme === 'clay') {
+    for (const material of MATERIALS) ids.add('mat-' + material);
+    if (combatScene(scene) || scene === 'tune') for (const id of CLAY_WHEEL) ids.add(id);
+    if (combatScene(scene)) { ids.add('fx-sword'); ids.add('ui-ingot'); }
+    if (scene === 'lot') { ids.add('ui-cup'); ids.add('ui-slip'); }
+    if (scene === 'map') { ids.add('ui-center'); ids.add('ui-active'); ids.add('ui-socket'); }
+  }
+  return ids;
+}
+
+function initialTheme(platform: PlatformAdapter): Theme {
+  const query = platform.launchQuery().theme;
+  if (query === 'cartoon' || query === 'clay') return query;
+  try { return platform.storage.get(THEME_KEY) === 'clay' ? 'clay' : 'cartoon'; }
+  catch { return 'cartoon'; }
+}
+
 const maxDistance = WHEEL_PHYSICS.DRAG_TAKEOVER_PX;
 const HOLD_MS = 350;
 /** Seconds after a scene appears during which new presses are ignored (multi-tap fall-through guard). */
@@ -80,7 +100,17 @@ const validStats = (value: unknown): value is ReturnType<typeof emptyStats> =>
     return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   });
 
-export function startGame(platform: PlatformAdapter, wechat = false) {
+export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
+  const wechat = packagedTheme !== undefined;
+  let theme = packagedTheme ?? initialTheme(platform);
+  let switchable = !wechat;
+  let switching = false;
+  setTheme(theme);
+  const directory = (style: Theme) => wechat || style === 'cartoon' ? 'atlas' : 'atlas-clay';
+  const saveTheme = () => {
+    if (wechat) return;
+    try { platform.storage.set(THEME_KEY, theme); } catch { /* An in-memory preference is sufficient. */ }
+  };
   const app = new Application<WebGLRenderer>();
   const viewportLayer = new Container();
   const viewportClip = ink();
@@ -101,7 +131,6 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   const safeResume = () => { try { return Run.resume(platform.storage); } catch (error) { console.warn('save not readable', error); return null; } };
   let resumable = safeResume();
   let atlas: SceneAtlas | undefined;
-  let scope: readonly string[] | undefined;
   let generation = 0;
   let scene: Scene = 'loading';
   let intended: Scene = 'title';
@@ -264,7 +293,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     const settings = pausePage === 'settings';
-    const items = settings ? 2 : run ? 3 : 2;
+    const showTheme = switchable && scene !== 'loading';
+    const items = settings ? (showTheme ? 3 : 2) : run ? 3 : 2;
     const r = { x: x + 24, y: y + h / 2 - (76 + items * 53) / 2, w: w - 48, h: 76 + items * 53 };
     panel(overlay, r);
     rule(overlay, center, r.y + 36, 47, 113);
@@ -277,7 +307,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         battleView?.setEffects(simple);
         resize(platform.viewport());
       });
-      control('back', COPY.ui.back, row(1), () => scene === 'title' ? pause(false) : redraw('menu'), false);
+      if (showTheme) control('theme', themeCaption(), row(1), switchTheme, false);
+      control('back', COPY.ui.back, row(items - 1), () => scene === 'title' ? pause(false) : redraw('menu'), false);
     } else {
       control('resume', COPY.ui.resume, row(0), () => pause(false));
       if (run) control('art-book', COPY.ui.artBook, row(1), () => redraw('book'), false);
@@ -374,7 +405,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const bg = scene === 'title' ? 'bg-cover' : combatScene(scene) && run ? backgroundForAct[run.state.actIndex - 1] :
       scene === 'settlement' || (scene === 'event' && run?.currentNode?.id === 'n11_rest') ? 'bg-peak' :
       scene === 'map' || scene === 'lot' || scene === 'tune' || run?.currentNode?.id === 'n5_omen' ? 'bg-map' : 'bg-dusk';
-    platform.sceneBackground?.(bg);
+    platform.sceneBackground?.(bg, theme);
     const texture = atlas?.textures.get(bg);
     if (!stage.inset || !texture) return;
     const sprite = new Sprite(texture);
@@ -433,10 +464,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
         panel(content, { x: x + 10, y: stage.bottom - 196, w: w - 20, h: 40 });
         label(content, banner, cx, stage.bottom - 186, { size: 13, color: C.warn, wrap: w - 40 });
       }
-      if (resume) add('continue', COPY.ui.continueRun, { x: cx - 127, y: stage.bottom - 144, w: 254, h: 52 }, proceed);
+      if (switchable) add('theme', themeCaption(), { x: cx - 92, y: stage.bottom - 44, w: 184, h: M.btnH }, switchTheme, false);
+      if (resume) add('continue', COPY.ui.continueRun, { x: cx - 127, y: stage.bottom - (switchable ? 150 : 144), w: 254, h: 52 }, proceed);
+      const startOffset = resume ? (switchable ? 94 : 79) : Math.max(switchable ? 103 : 0, h * .16);
       // Starting over would discard the run in progress: ask for a second tap.
       add('start', resume && confirmStart ? `${COPY.ui.confirm}·${COPY.ui.start}` : COPY.ui.start,
-        { x: cx - 127, y: stage.bottom - (resume ? 79 : h * .16), w: 254, h: resume ? M.btnH : 54 },
+        { x: cx - 127, y: stage.bottom - startOffset, w: 254, h: resume ? M.btnH : 54 },
         () => {
           if (!resume && !heldRun) {
             // The title may have failed to read the disk, or another session may have started a run since: look again
@@ -470,6 +503,9 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     if (!run) return;
+    const extraPause = () => {
+      if (switchable) add('pause', COPY.ui.pause, { x, y, w: 62, h: M.btnH }, () => pause(true), false);
+    };
     if (scene === 'lot') {
       updateMotion = lotScreen(content, art, stage, run, add, () => {
         if (safeApply({ op: 'draw_lot' })) {
@@ -479,10 +515,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
           refresh();
         }
       }, () => { if (age - revealedAt > .35) void show('map'); }, lotRevealed, revealedAt);
+      extraPause();
       return;
     }
     if (scene === 'settlement') {
       sheet = settlementScreen(content, art, stage, run, stats, add, begin, title);
+      extraPause();
       const warning = run.savePending ? COPY.ui.savePending : run.saveDetached ? COPY.ui.saveDetached : null;
       if (warning) label(content, warning, cx, y + 4, { size: 12, color: C.warn, wrap: w - 40 });
       return;
@@ -509,6 +547,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       wheelView = new WheelView(art);
       content.addChild(wheelView.root);
       const bagItems = tune.bag;
+      extraPause();
       if (bagItems.length) add('bag', COPY.ui.bag, { x: x + w - 64, y, w: 64, h: M.btnH },
         () => { bagPage = 0; refresh(); }, false);
       const width = (w - 12) / 2, by = stage.bottom - 44;
@@ -540,6 +579,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
           () => { bagPage!++; refresh(); }, false);
         add('bag-back', COPY.ui.back, { x: cx - 64, y: y + 369, w: 128, h: M.btnH },
           () => { bagPage = null; refresh(); });
+        extraPause();
       }
       return;
     }
@@ -556,7 +596,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       const frame = ink().roundRect(x, top, w, storyY - top + 10, 19).fill(C.paper);
       content.addChild(frame);
       picture.mask = frame;
-      content.addChild(ink().roundRect(x, top, w, storyY - top + 10, 19).stroke({ color: C.ink, width: 3 }));
+      content.addChild(ink().roundRect(x, top, w, storyY - top + 10, 19).stroke({ color: clay ? C.gold : C.ink, width: clay ? 1.5 : 3 }));
       panel(content, { x, y: storyY, w, h: p.h * .42 });
       rule(content, cx, storyY + 28, 78, 135);
       label(content, words.banner ?? words.title, cx, storyY + 10, { size: 26, color: C.gold, kai: true });
@@ -588,9 +628,10 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
     if (scene === 'realm') {
       updateMotion = realmScreen(content, art, stage, run, add, () => void show(run!.state.phase));
+      extraPause();
       return;
     }
-    hudUpdate = scene === 'battle' && run.battle ? battleHud(content, stage, run, add, () => pause(true)) :
+    hudUpdate = scene === 'battle' && run.battle ? battleHud(content, art, stage, run, add, () => pause(true)) :
       hud(content, stage, run, add, () => pause(true));
     if (scene === 'offer') {
       const center = stage.layout.wheelY - rewardLift(stage);
@@ -632,8 +673,76 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
   }
 
+  function themeCaption() {
+    return switching ? '正在换装…' : `画风 · ${themeName[theme]} ⇄`;
+  }
+
+  // Keep the live tree until every replacement frame is decoded. show() also resets
+  // selections and drafts, so a style swap must never re-enter that path.
+  async function switchTheme() {
+    if (!switchable || switching || scene === 'loading' || !atlas) return;
+    const version = generation;
+    const previous = atlas;
+    const next = theme === 'cartoon' ? 'clay' : 'cartoon';
+    switching = true;
+    if (paused) drawPause();
+    else refresh();
+    let loaded: SceneAtlas;
+    try {
+      loaded = await loadAtlas(directory(next), sceneArt(scene, next));
+    } catch {
+      if (generation === version) {
+        switching = false;
+        switchable = false;
+        refresh();
+        animate(0);
+        drawPause();
+      }
+      return;
+    }
+    if (version !== generation) { loaded.unload(); return; }
+    switching = false;
+    generation++;
+    pointer = undefined;
+    theme = next;
+    atlas = loaded;
+    setTheme(theme);
+    useMaterials(loaded.textures);
+    saveTheme();
+    if (battleView && run) {
+      const old = battleView;
+      battleView = new BattleView(loaded.textures, run, play);
+      battleView.setEffects(simple);
+      battleView.continueFeedback(old);
+      old.destroy();
+      backdrop.addChild(battleView.root);
+    }
+    refreshBackground();
+    refresh();
+    animate(0);
+    drawPause();
+    previous.unload();
+    if (visible) app.render();
+  }
+
+  async function loadSceneAtlas(next: Exclude<Scene, 'loading'>, wanted: Set<string>, version: number) {
+    try {
+      return await loadAtlas(directory(theme), wanted);
+    } catch (error) {
+      if (wechat || theme !== 'clay') throw error;
+      const fallback = await loadAtlas(directory('cartoon'), sceneArt(next, 'cartoon'));
+      if (generation !== version) return fallback;
+      theme = 'cartoon';
+      switchable = false;
+      setTheme(theme);
+      saveTheme();
+      return fallback;
+    }
+  }
+
   async function show(next: Exclude<Scene, 'loading'>) {
     intended = next;
+    switching = false;
     loadFailed = null;
     confirmStart = false;
     notice = null;
@@ -662,21 +771,21 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     wheelView = undefined;
     age = 0;
     lastDantian = -Infinity;
-    const covered = !!atlas && artFor[next].every(id => atlas!.textures.has(id));
-    if (!covered && scope !== artFor[next] && !(scope === BATTLE_ART && combatScene(next))) {
+    const wanted = sceneArt(next, theme);
+    if (!atlas || ![...wanted].every(id => atlas!.textures.has(id))) {
       clear(content);
       clear(backdrop);
       clear(spill);
       clear(hover);
       atlas?.unload();
       atlas = undefined;
-      scope = undefined;
+      useMaterials(undefined);
       scene = 'loading';
       refresh();
       if (visible && paused) app.render();
       let loaded: SceneAtlas;
       try {
-        loaded = await loadAtlas('atlas', new Set(artFor[next]));
+        loaded = await loadSceneAtlas(next, wanted, version);
       } catch (error) {
         console.error(error);
         if (version === generation) {
@@ -688,7 +797,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       }
       if (version !== generation) { loaded.unload(); return; }
       atlas = loaded;
-      scope = artFor[next];
+      useMaterials(loaded.textures);
+      if (next === 'title' && platform.launchQuery().theme === theme) saveTheme();
     }
     if (combatScene(next) && !battleView && run && atlas) {
       battleView = new BattleView(atlas.textures, run, play);
@@ -1225,6 +1335,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
 
   const debug = Object.freeze({
     get scene() { return scene; },
+    get theme() { return theme; },
+    get switching() { return switching; },
     get paused() { return paused; },
     get pausePage() { return paused ? pausePage : null; },
     get inspecting() { return !!pointer?.held; },

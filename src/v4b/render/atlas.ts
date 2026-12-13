@@ -47,6 +47,9 @@ export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>)
         if (!wanted || wanted.has(id)) textures.set(id, texture);
       }
     }
+    if (wanted) for (const id of wanted) {
+      if (!textures.has(id)) throw new Error(`Missing atlas frame: ${directory}/${id}`);
+    }
     return { textures, unload };
   } catch (error) {
     unload();

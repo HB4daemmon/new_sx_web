@@ -1,5 +1,6 @@
-import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
-import { C, FONT_KAI, FONT_SANS, M, TIER, type Form } from '../../ui/theme.js';
+import 'pixi.js/sprite-nine-slice';
+import { Container, Graphics, NineSliceSprite, Sprite, Text, Texture } from 'pixi.js';
+import { C, clay, FONT_KAI, FONT_SANS, M, TIER, type Form } from '../../ui/theme.js';
 
 /**
  * Every UI Graphics is forced into the batcher. Pixi 8.12 (and 8.23) gives "auto" graphics with ≥400 vertices
@@ -14,17 +15,53 @@ export function ink() {
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
 export type Art = ReadonlyMap<string, Texture>;
+export const MATERIALS = ['jade', 'honey', 'teal', 'ivory', 'red', 'seal', 'gilt', 'amethyst', 'ochre'] as const;
+type Material = typeof MATERIALS[number];
+let materials: Art | undefined;
+export function useMaterials(art: Art | undefined) { materials = clay ? art : undefined; }
+
+/** Insets match the 3x moulds in export_clay.py. Only the flat centre stretches. */
+export function ceramic(parent: Container, box: Box, material: Material) {
+  const texture = materials?.get('mat-' + material);
+  if (!texture) {
+    // During first decode and network retry, no atlas exists yet.
+    const { x, y, w, h } = box;
+    return parent.addChild(ink().roundRect(x, y, w, h, 17).fill(material === 'honey' ? C.goldBtn : C.nightIn)
+      .stroke({ color: C.gold, width: 1.25 }));
+  }
+  const unit = Math.min(1, box.h / 48, box.w / 48);
+  const scale = unit / 3;
+  const tile = new NineSliceSprite({ texture, leftWidth: 76, rightWidth: 76, topHeight: 76, bottomHeight: 76,
+    width: box.w / scale + 24, height: box.h / scale + 24 });
+  tile.scale.set(scale);
+  tile.position.set(box.x - 4 * unit, box.y - 4 * unit);
+  return parent.addChild(tile);
+}
+
+/** Soft contact shadow with a dense core, batched in the same mesh as the other shadows. */
+export function contact(g: Graphics, x: number, y: number, rx: number, ry: number, strength = 1) {
+  for (let i = 6; i > 0; i--) {
+    const f = .42 + .11 * i;
+    g.ellipse(x, y, rx * f, ry * f).fill({ color: '#513429', alpha: strength * (.15 - .018 * i) });
+  }
+}
+
 export const contains = (r: Box, p: Point) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
 
 export function label(parent: Container, value: string, x: number, y: number, {
   size = 16, color = C.paperHi as string, kai = false, align = 'center' as 'left' | 'center',
   wrap = 0, outline = false as boolean | number,
 } = {}) {
+  const width = typeof outline === 'number' ? outline : 4;
+  const gold = color === C.gold;
   const text = new Text({ text: value, style: {
     fontFamily: kai ? FONT_KAI : FONT_SANS, fontSize: size, fill: color, align,
     fontWeight: kai ? 'bold' : 'normal', breakWords: true, wordWrap: wrap > 0,
     wordWrapWidth: wrap || 100, lineHeight: Math.ceil(size * 1.36),
-    stroke: outline ? { color: C.ink, width: typeof outline === 'number' ? outline : 4, join: 'round' } : undefined,
+    stroke: outline ? { color: clay && gold && size >= 20 ? '#854623' : C.ink,
+      width: clay ? Math.min(width * .64, size * .16) : width, join: 'round' } : undefined,
+    dropShadow: clay && kai ? { color: color === C.ink ? '#ffffff' : '#512f1a', alpha: outline ? .68 : .45,
+      blur: outline ? 2 : 1, angle: Math.PI / 2, distance: Math.max(1, size * .066) } : undefined,
   } });
   text.anchor.set(align === 'left' ? 0 : 0.5, 0);
   text.position.set(x, y);
@@ -46,6 +83,7 @@ export function image(parent: Container, atlas: Art, id: string, x: number, y: n
 export function panel(parent: Container, r: Box, inside: string = C.nightIn) {
   const { x, y, w, h } = r;
   const paper = inside === C.paper;
+  if (clay) return ceramic(parent, r, paper ? 'ivory' : 'teal');
   const radius = Math.min(M.panelRadius, h * .34);
   const art = ink()
     .roundRect(x, y + 3, w, h, radius).fill(C.ink)
@@ -68,8 +106,8 @@ export class PressFace extends Container {
   }
 
   press(amount: number, sweep: number) {
-    this.scale.set(1 - .067 * amount);
-    this.y = this.pivot.y + 2.6 * amount;
+    this.scale.set(1 - (clay ? .052 : .067) * amount);
+    this.y = this.pivot.y + (clay ? 3.3 : 2.6) * amount;
     if (!this.sheen) this.sheen = this.addChild(ink());
     sweepLight(this.sheen, this.box, sweep);
   }
@@ -95,16 +133,19 @@ export function pop(t: number) {
 export function button(parent: Container, r: Box, value: string, primary: boolean) {
   const { x, y, w, h } = r;
   const face = new PressFace(parent, r);
-  const radius = Math.min(M.btnRadius + (h - 44) * .4, w * .37);
-  const g = ink().roundRect(x, y + 2, w, h, radius).fill(primary ? '#cb5713' : '#086580')
-    .stroke({ color: C.ink, width: 3 })
-    .roundRect(x + 1, y, w - 2, h - 5, radius - 1).fill(primary ? '#ff9e18' : '#12aeae')
-    .stroke({ color: C.ink, width: 2.7 })
-    .roundRect(x + 3, y + 2, w - 6, h - 13, radius - 3).fill(primary ? '#ffd442' : '#36d6c0')
-    .roundRect(x + 7, y + 4, w - 14, Math.max(7, h * .25), 9).fill({ color: '#fffdeb', alpha: .34 })
-    .roundRect(x + 12, y + 5, Math.min(29, w * .19), 3.5, 2).fill('#fffde4')
-    .circle(x + w - 14, y + h - 15, 2).fill({ color: '#fffde4', alpha: .62 });
-  face.addChild(g);
+  if (clay) ceramic(face, r, primary ? 'honey' : 'jade');
+  else {
+    const radius = Math.min(M.btnRadius + (h - 44) * .4, w * .37);
+    const g = ink().roundRect(x, y + 2, w, h, radius).fill(primary ? '#cb5713' : '#086580')
+      .stroke({ color: C.ink, width: 3 })
+      .roundRect(x + 1, y, w - 2, h - 5, radius - 1).fill(primary ? '#ff9e18' : '#12aeae')
+      .stroke({ color: C.ink, width: 2.7 })
+      .roundRect(x + 3, y + 2, w - 6, h - 13, radius - 3).fill(primary ? '#ffd442' : '#36d6c0')
+      .roundRect(x + 7, y + 4, w - 14, Math.max(7, h * .25), 9).fill({ color: '#fffdeb', alpha: .34 })
+      .roundRect(x + 12, y + 5, Math.min(29, w * .19), 3.5, 2).fill('#fffde4')
+      .circle(x + w - 14, y + h - 15, 2).fill({ color: '#fffde4', alpha: .62 });
+    face.addChild(g);
+  }
   const twoLines = value.includes('\n');
   const size = twoLines ? 13 : w >= 150 ? (h >= 50 ? 22 : 18) : Math.min(17, Math.floor((w - 12) / value.length));
   const title = label(face, value, x + w / 2, y + h / 2 - 2, {
@@ -160,14 +201,20 @@ export function nodeMarker(parent: Container, p: Point, caption: string, status:
   const fill = open ? C.cinnabar : done ? '#00a596' : C.paper;
   if (open) g.circle(p.x, p.y, r + 11).fill({ color: C.goldBtn, alpha: .38 })
     .circle(p.x, p.y, r + 8).stroke({ color: C.paperHi, width: 2 });
-  g.circle(p.x, p.y + 3, r + 3).fill(C.ink)
-    .circle(p.x, p.y, r + 3).fill(open ? C.goldBtn : done ? '#68ffe0' : '#91cdc0')
-    .stroke({ color: C.ink, width: 2.5 });
-  form(g, p.x, p.y, r, formName, fill, C.ink);
-  g.ellipse(p.x - 5, p.y - 14, 7, 2).fill({ color: C.paperHi, alpha: .7 });
-  face.addChild(g);
+  if (clay && materials) {
+    contact(g, p.x, p.y + 8, r + 5, r + 1);
+    face.addChild(g);
+    image(face, materials, open ? 'ui-active' : done ? 'ui-center' : 'ui-socket', p.x, p.y, 54, 54);
+  } else {
+    g.circle(p.x, p.y + 3, r + 3).fill(C.ink)
+      .circle(p.x, p.y, r + 3).fill(open ? C.goldBtn : done ? '#68ffe0' : '#91cdc0')
+      .stroke({ color: C.ink, width: 2.5 });
+    form(g, p.x, p.y, r, formName, fill, C.ink);
+    g.ellipse(p.x - 5, p.y - 14, 7, 2).fill({ color: C.paperHi, alpha: .7 });
+    face.addChild(g);
+  }
   if (glyph) {
-    const color = open || done ? C.paperHi : C.ink;
+    const color = clay && open ? C.cinnabarDeep : open || done ? C.paperHi : C.ink;
     const t = label(face, glyph, p.x, p.y, { size: formName === 'bamboo' ? 17 : 21, kai: true, color });
     t.anchor.y = .5;
   }
@@ -186,16 +233,23 @@ export const NODE_GLYPH: Record<string, string> = {
 export function bambooSlip(parent: Container, cx: number, top: number, w: number, h: number,
   name: string | null, double = false) {
   const left = cx - w / 2, radius = w * .31;
-  const g = ink().roundRect(left, top, w, h, radius).fill('#cf6e1c').stroke({ color: C.ink, width: 3.5 })
-    .roundRect(left + 2, top + 1, w - 5, h - 6, radius).fill('#ffcb51')
-    .roundRect(left + w * .13, top + 4, w * .62, h - 12, radius * .8).fill('#ffe796')
-    .roundRect(left + w * .13, top + 9, w * .08, h * .64, 3).fill(C.paperHi);
-  for (const k of [.115, .86]) {
-    g.roundRect(left, top + h * k, w, h * .045, 3).fill(C.cinnabar)
-      .stroke({ color: '#a6431b', width: 1.5 });
+  const g = ink();
+  if (clay && materials) {
+    const slip = image(parent, materials, 'ui-slip', cx, top + h / 2, w, h);
+    slip.width = w;
+    slip.height = h;
+  } else {
+    g.roundRect(left, top, w, h, radius).fill('#cf6e1c').stroke({ color: C.ink, width: 3.5 })
+      .roundRect(left + 2, top + 1, w - 5, h - 6, radius).fill('#ffcb51')
+      .roundRect(left + w * .13, top + 4, w * .62, h - 12, radius * .8).fill('#ffe796')
+      .roundRect(left + w * .13, top + 9, w * .08, h * .64, 3).fill(C.paperHi);
+    for (const k of [.115, .86]) {
+      g.roundRect(left, top + h * k, w, h * .045, 3).fill(C.cinnabar)
+        .stroke({ color: '#a6431b', width: 1.5 });
+    }
+    g.circle(cx, top + h * .06, w * .085).fill('#974825');
+    if (double) g.circle(cx, top + h * .06, w * .14).stroke({ color: C.cinnabar, width: 2 });
   }
-  g.circle(cx, top + h * .06, w * .085).fill('#974825');
-  if (double) g.circle(cx, top + h * .06, w * .14).stroke({ color: C.cinnabar, width: 2 });
   parent.addChild(g);
   if (name) {
     const size = Math.floor(Math.min(w * .5, (h * .64) / (name.length * 1.08)));
@@ -208,6 +262,12 @@ export function bambooSlip(parent: Container, cx: number, top: number, w: number
 
 export function bambooCup(parent: Container) {
   const g = ink();
+  if (clay && materials) {
+    contact(g, 0, 97, 87, 12);
+    parent.addChild(g);
+    image(parent, materials, 'ui-cup', 0, -29, 181, 261);
+    return;
+  }
   g.ellipse(0, 86, 94, 16).fill({ color: C.ink, alpha: .28 })
     .roundRect(-67, -20, 134, 110, 25).fill('#aa2822').stroke({ color: C.ink, width: 5 })
     .roundRect(-61, -19, 112, 100, 22).fill('#fa4526')
@@ -235,17 +295,17 @@ export function cloudRow(parent: Container, atlas: Art, count: number, area: Box
 export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTiers: number) {
   const sector = Math.PI * 2 / 3;
   const full = chargeTiers >= 3;
-  g.circle(x, y, r).stroke({ color: C.ink, width: 9 });
+  if (!clay) g.circle(x, y, r).stroke({ color: C.ink, width: 9 });
   for (let i = 0; i < 3; i++) {
     const start = i * sector - Math.PI / 2 + .06;
     const progress = Math.min(1, chargeTiers - i);
     const arc = (fraction: number, color: string) => {
       const end = start + (sector - .12) * fraction;
       g.moveTo(x + r * Math.cos(start), y + r * Math.sin(start)).arc(x, y, r, start, end)
-        .stroke({ color, width: 6 });
+        .stroke({ color, width: clay ? 2.5 : 6, cap: clay ? 'round' : 'butt' });
       return end;
     };
-    if (!full) arc(1, '#42868c');
+    if (!full && !clay) arc(1, '#42868c');
     if (progress <= 0) continue;
     const end = arc(progress, full ? TIER[3] : TIER[i + 1]);
     if (progress < 1) g.circle(x + r * Math.cos(end), y + r * Math.sin(end), 3).fill(C.paperHi);
@@ -256,7 +316,8 @@ export function tierRing(g: Graphics, x: number, y: number, r: number, chargeTie
 export function sealStamp(value: string, size: number) {
   const seal = new Container();
   const w = size * (value.length > 1 ? 1.58 : 1);
-  seal.addChild(ink().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabar).stroke({ color: C.ink, width: 2 })
+  if (clay) ceramic(seal, { x: -w / 2, y: -size / 2, w, h: size }, 'seal');
+  else seal.addChild(ink().roundRect(-w / 2, -size / 2, w, size, 5).fill(C.cinnabar).stroke({ color: C.ink, width: 2 })
     .roundRect(-w / 2 + 2, -size / 2 + 2, w - 4, size - 4, 3).stroke({ color: C.gold, width: 1.4 }));
   const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 6) / value.length);
   const words = label(seal, value, 0, 0, { size: font, kai: true });
@@ -272,20 +333,28 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
   const accent = shape === 'octagon' ? '#ed7324' : shape === 'engraved' ? '#7862cf' : '#05a594';
   panel(face, r, C.paper);
   const header = Math.min(50, h * .18);
-  const g = ink().roundRect(x + 1.5, y + 1.5, w - 3, header, 15).fill(accent)
+  const g = ink();
+  if (clay) {
+    ceramic(face, { x: x + 2, y: y + 2, w: w - 4, h: header },
+      shape === 'octagon' ? 'ochre' : shape === 'engraved' ? 'amethyst' : 'teal');
+  } else g.roundRect(x + 1.5, y + 1.5, w - 3, header, 15).fill(accent)
     .rect(x + 1.5, y + header - 14, w - 3, 16).fill(accent)
     .roundRect(x + 10, y + 4, w - 20, 4, 2).fill({ color: C.paperHi, alpha: .34 });
   if (selected) g.roundRect(x, y - 1, w, h + 1, M.panelRadius).stroke({ color: '#ffed4f', width: 5 });
   const diameter = Math.min(w - 17, h * .35);
   const cy = y + header + diameter * .58;
-  for (let i = 0; i < 12; i++) {
-    const a = i * Math.PI / 6, dx = Math.cos(a), dy = Math.sin(a);
-    g.poly([cx, cy, cx + diameter * (.56 * dx - .08 * dy), cy + diameter * (.56 * dy + .08 * dx),
-      cx + diameter * (.56 * dx + .08 * dy), cy + diameter * (.56 * dy - .08 * dx)], true).fill({ color: accent, alpha: .19 });
+  if (clay) {
+    contact(g, cx, cy + diameter * .41, diameter * .46, diameter * .106, .6);
+  } else {
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, dx = Math.cos(a), dy = Math.sin(a);
+      g.poly([cx, cy, cx + diameter * (.56 * dx - .08 * dy), cy + diameter * (.56 * dy + .08 * dx),
+        cx + diameter * (.56 * dx + .08 * dy), cy + diameter * (.56 * dy - .08 * dx)], true).fill({ color: accent, alpha: .19 });
+    }
+    form(g, cx, cy, diameter * .46, shape, C.paperHi, accent);
   }
-  form(g, cx, cy, diameter * .46, shape, C.paperHi, accent);
   face.addChild(g);
-  const title = label(face, copy.name, cx, y + header / 2 + 2, { size: 18, kai: true, outline: 3 });
+  const title = label(face, copy.name, cx, y + header / 2 + 2, { size: 18, kai: true, outline: !clay && 3 });
   title.anchor.y = .5;
   if (title.width > w - 9) title.scale.set((w - 9) / title.width);
   if (icon) image(face, atlas, icon, cx, cy, diameter, diameter);
@@ -301,7 +370,8 @@ export function card(parent: Container, atlas: Art, r: Box, copy: { name: string
   if (body.height > available) body.scale.set(available / body.height);
   body.y += Math.max(0, (available - body.height) / 2);
   if (copy.tag) {
-    face.addChild(ink().roundRect(x + 6, tagY, w - 12, 24, 11).fill('#ba3925'));
+    if (clay) ceramic(face, { x: x + 6, y: tagY, w: w - 12, h: 24 }, 'red');
+    else face.addChild(ink().roundRect(x + 6, tagY, w - 12, 24, 11).fill('#ba3925'));
     const tag = label(face, copy.tag, cx, tagY + 12, { size: 13, kai: true });
     tag.anchor.y = .5;
     if (tag.width > w - 17) tag.scale.set((w - 17) / tag.width);

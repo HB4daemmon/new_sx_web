@@ -2,7 +2,10 @@
 export const FONT_KAI = '"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif';
 export const FONT_SANS = '"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif';
 
-export const C = {
+export type Theme = 'cartoon' | 'clay';
+export const THEME_KEY = 'v4b:theme';
+export const themeName = { cartoon: 'Q版卡通', clay: '黏土潮玩' };
+const cartoon = {
   ink: '#123044',
   night: '#185464',
   nightIn: '#176276',
@@ -17,7 +20,21 @@ export const C = {
   mistText: '#e7fffa',
   warn: '#ffb37a',
   jadeShield: '#84fbff',
-} as const;
+};
+const ceramic: typeof cartoon = {
+  ink: '#24484c', night: '#214e51', nightIn: '#235f65', nightLine: '#528e84',
+  paper: '#fff3db', paperHi: '#fffaf0', gold: '#ffe59a', goldBtn: '#efb556',
+  cinnabar: '#da5136', cinnabarDeep: '#a33623', mist: '#aed6cc', mistText: '#edfff9',
+  warn: '#ffc593', jadeShield: '#a7ffe7',
+};
+
+// One Pixi stage per game. Change the live palette only when the replacement atlas is ready.
+export let C = cartoon;
+export let clay = false;
+export function setTheme(theme: Theme) {
+  clay = theme === 'clay';
+  C = clay ? ceramic : cartoon;
+}
 
 /** Index = tier (0 empty, 1 青瓷, 2 哑金, 3 朱砂). */
 export const TIER = ['#568493', '#24efb5', '#ffd32e', '#ff492a'] as const;

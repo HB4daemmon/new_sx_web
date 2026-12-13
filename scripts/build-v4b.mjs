@@ -30,11 +30,13 @@ await Promise.all([
   copyFile('src/v4b/style.css', 'dist-v4b/v4b/style.css'),
   copyFile('build/v4b/core/sim.js', 'dist-v4b/v4b/core/sim.js'),
   copyFile('build/v4b/core/data.js', 'dist-v4b/v4b/core/data.js'),
-  cp('assets/v4b', 'dist-v4b/assets/v4b', { recursive: true, filter: source => !source.endsWith('manifest.json') }),
+  cp('assets/v4b', 'dist-v4b/assets/v4b', { recursive: true, filter: source => !source.endsWith('manifest.json') &&
+    (path.basename(path.dirname(source)) !== 'clay' || path.basename(source).startsWith('bg-')) }),
   writeFile('dist-v4b/index.html', entryHtml),
   writeFile('dist-v4b/legacy.html', entryHtml.replace('<body ', '<body class="legacy" ').replace('src="game.js"', 'src="v4b/ui/main.js"')),
   copyFile('src/v4b/pixi.html', 'dist-v4b/pixi.html'),
   buildAtlas('dist-v4b/atlas'),
+  buildAtlas('dist-v4b/atlas-clay', 'webp', 'clay'),
   writeTapSound('dist-v4b/assets'),
 ]);
 console.log('V4-B 墨焰聚灵 build OK: dist-v4b/{index,legacy,pixi}.html');

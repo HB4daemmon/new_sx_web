@@ -1,7 +1,7 @@
 import { Filter, GlProgram, defaultFilterVert, type Graphics } from 'pixi.js';
 import type { Point } from '../game/components/index.js';
 import type { Lights } from './lights.js';
-import { C } from '../ui/theme.js';
+import { C, clay } from '../ui/theme.js';
 
 const fragment = `
 in vec2 vTextureCoord;
@@ -158,7 +158,7 @@ export class ImpactField {
             .quadraticCurveTo(x - edge * .21, cy - r * .85 + width * r, x - edge, cy + r * .55)
             .fill({ color: tint, alpha: opacity });
         if (!simple) arc(glow, 1.1 * alpha, color, .35 * alpha);
-        arc(g, .82 * alpha, C.ink, alpha);
+        arc(g, .82 * alpha, clay ? '#62ffd1' : C.ink, alpha);
         arc(g, .62 * alpha, '#36ae96', alpha);
         lights?.add(x, cy - r * .23, r * 1.42, 29, '#55f9e8', light, -side * .52);
         arc(g, .32 * alpha, '#fffff1', alpha);
@@ -230,9 +230,19 @@ export class ImpactField {
       const y = p.y + p.vy * travel + (gravity / dy) * (t - travel);
       const alpha = Math.min(1, (1 - k) / .3);
       const size = p.size;
-      if (spark) {
+      if (clay && (p.kind === 'shard' || p.kind === 'ink')) {
+        const r = size * (1 - .5 * k);
+        g.circle(x, y, r).fill({ color: p.kind === 'ink' ? '#835843' : '#997c68', alpha })
+          .circle(x - r * .13, y - r * .21, .82 * r).fill({ color: p.color, alpha })
+          .ellipse(x - .3 * r, y - .45 * r, r * .43, r * .26).fill({ color: '#fff4c9', alpha: .65 * alpha });
+      } else if (spark) {
         const sx = x - p.vx * Math.exp(-drag * t) * .045;
         const sy = y - p.vy * Math.exp(-dy * t) * .045;
+        if (clay) {
+          g.moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size + 1, alpha: .5 * alpha, cap: 'round' })
+            .moveTo(sx, sy).lineTo(x, y).stroke({ color: '#fffae4', width: size * .56, alpha, cap: 'round' });
+          continue;
+        }
         g.moveTo(sx, sy).lineTo(x, y).stroke({ color: C.ink, width: size + 2, alpha, cap: 'square' })
           .moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size, alpha });
       } else if (p.kind === 'shard') {
@@ -260,7 +270,7 @@ export function flashMark(g: Graphics, x: number, y: number, r: number, color: s
 }
 
 export function shockwave(g: Graphics, x: number, y: number, r: number, flatten: number, color: string, alpha: number, weight = 4) {
-  g.ellipse(x, y, r, r * flatten).stroke({ color: C.ink, width: weight * alpha + 1, alpha: .8 * alpha })
+  g.ellipse(x, y, r, r * flatten).stroke({ color: clay ? '#ffebb2' : C.ink, width: weight * alpha + 1, alpha: (clay ? .36 : .8) * alpha })
     .ellipse(x, y, r, r * flatten).stroke({ color, width: Math.max(.5, weight * alpha - 2), alpha });
 }
 
@@ -274,6 +284,14 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
     const a = x - fx * length * (1 + factor * 1.9), b = y - fy * length * (1 + factor * 1.9);
     glow.poly([x, y, rx + dx * w, ry + dy * w, a, b, rx - dx * w, ry - dy * w], true)
       .fill({ color, alpha: alpha * (.27 - factor * .2) });
+  }
+  if (clay) {
+    if (trail) {
+      const tail = length * 2.15;
+      g.moveTo(rx, ry).quadraticCurveTo(rx - fx * length + dx, ry - fy * length + dy,
+        x - tail * fx, y - tail * fy).stroke({ color: '#dffff1', width: 2, alpha: .84, cap: 'round' });
+    }
+    return; // The visible blade is a pooled jade sprite.
   }
   // A tapered dark fuller and twin bevels keep the flying blades readable against lit enemies.
   const sx = x - fx * length * .34, sy = y - fy * length * .34;
@@ -289,6 +307,19 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
 
 /** The weight is in the long, near-black spine. A thin hot bevel outlasts the flare. */
 export function greatsword(g: Graphics, x: number, y: number, alpha: number, simple: boolean) {
+  if (clay) {
+    const bx = x - 34, by = y - 188;
+    g.moveTo(bx, by).lineTo(x, y - 24).stroke({ color: '#ffba47', width: 42, cap: 'round', alpha: .25 * alpha })
+      .poly([x, y, x - 21, y - 28, bx - 16, by, bx + 16, by, x + 10, y - 33], true)
+      .fill({ color: '#8592af', alpha }).stroke({ color: '#ffcd68', width: 2.3, alpha })
+      .poly([x, y, bx, by, bx + 15, by, x + 9, y - 34], true).fill({ color: '#fff6de', alpha })
+      .moveTo(bx - 8, by - 43).lineTo(bx, by).stroke({ color: '#854022', width: 16, cap: 'round', alpha })
+      .moveTo(bx - 37, by + 6).lineTo(bx + 37, by - 6).stroke({ color: '#df8b36', width: 18, cap: 'round', alpha })
+      .moveTo(bx - 37, by + 2).lineTo(bx + 37, by - 10).stroke({ color: C.gold, width: 6, cap: 'round', alpha })
+      .circle(bx, by, 12).fill({ color: C.cinnabar, alpha }).stroke({ color: C.gold, width: 3, alpha })
+      .circle(bx - 4, by - 5, 3).fill({ color: C.paperHi, alpha });
+    return;
+  }
   const h = 196, bx = x - h * .18, by = y - h;
   g.poly([x, y, x - 18, y - 29, bx - 14, by, bx + 14, by, x + 7, y - 36], true)
     .fill({ color: '#177788', alpha }).stroke({ color: C.ink, width: 3.4, alpha })
