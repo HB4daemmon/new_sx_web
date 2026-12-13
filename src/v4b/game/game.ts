@@ -17,7 +17,12 @@ import { BattleView } from './battle-view.js';
 import { MATERIALS, useMaterials, bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
-import { battleHud, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
+import {
+  battleHud, daoBoard, daoHud, daoReport, DAO_TEXT, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop,
+  settlementScreen, titleScene, type Stats,
+} from './screens.js';
+import { DaoRun } from '../core/dao-run.js';
+import type { DaoEntry } from '../core/dao.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
 import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
@@ -40,6 +45,7 @@ type Pointer = {
 type TargetList = ReturnType<typeof routeMap>['nodes'];
 
 const SETTINGS = 'v4b.sound';
+const SPEED_SETTINGS = 'v4b.speed';
 const FX_SETTINGS = 'v4b.effects';
 const backgroundForAct = ['bg-dusk', 'bg-cave', 'bg-peak'] as const;
 const STATS = 'v4b.presentation-stats';
@@ -130,7 +136,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let sheet: ReturnType<typeof settlementScreen> | undefined;
   let pointer: Pointer | undefined;
   let paused = false;
-  let pausePage: 'menu' | 'book' | 'settings' = 'menu';
+  let pausePage: 'menu' | 'book' | 'settings' | 'board' = 'menu';
   let book: ReturnType<typeof artBook> | undefined;
   let bookOffset = 0;
   let visible = true;
@@ -145,6 +151,12 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let age = 0;
   let lift = 0;
   let timeScale = 1;
+  /** Player battle speed (1× / 1.5×): scales how much wall time feeds the fixed 10 ms simulation, never the step. */
+  let playSpeed = (() => { try { return platform.storage.get(SPEED_SETTINGS) === '1.5' ? 1.5 : 1; } catch { return 1; } })();
+  /** 问道试剑: the cleared expedition it started from, and the recorded result of the latest attempt. */
+  let daoSource: Run | null = null;
+  let daoEntry: DaoEntry | null = null;
+  let daoResult: { place: number; record: boolean } | null = null;
   let holdPresentation = false;
   const soundAt = new Map<Sound, number>();
   let vibrationAt = -Infinity;
@@ -294,6 +306,12 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       drawPause();
       if (visible) app.render();
     };
+    if (pausePage === 'board' && atlas) {
+      daoBoard(overlay, atlas.textures, stage, boardProfile()?.daoBoard ?? []);
+      control('back', COPY.ui.back, { x: center - 91, y: stage.bottom - 47, w: 182, h: M.btnH },
+        () => scene === 'title' || scene === 'settlement' ? pause(false) : redraw('menu'));
+      return;
+    }
     if (pausePage === 'book' && run && atlas) {
       label(overlay, COPY.ui.artBook, center, y, { size: 31, color: C.gold, kai: true });
       book = artBook(overlay, atlas.textures, stage, run);
@@ -328,6 +346,55 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       if (workbench) control(workbench.id, workbench.label, row(items - 2), workbench.open, false);
       control('settings', COPY.ui.settings, row(items - 1), () => redraw('settings'), false);
     }
+  }
+
+  /** The newest profile this session can see, for the 问道榜. */
+  function boardProfile() {
+    const disk = Run.readProfile(platform.storage);
+    const own = run instanceof DaoRun ? daoSource : run;
+    const candidates = [daoSource?.profile, own?.profile, resumable?.profile, sessionProfile, disk ?? undefined]
+      .filter((p): p is Run['profile'] => !!p);
+    return candidates.sort((a, b) => b.totalRuns - a.totalRuns || b.daoBoard.length - a.daoBoard.length)[0];
+  }
+
+  function openBoard() {
+    pause(true);
+    pausePage = 'board';
+    drawPause();
+    app.render();
+  }
+
+  function speedToggle() {
+    return { value: playSpeed, toggle: () => {
+      playSpeed = playSpeed > 1 ? 1 : 1.5;
+      try { platform.storage.set(SPEED_SETTINGS, String(playSpeed)); } catch { /* a cosmetic setting */ }
+      refresh();
+    } };
+  }
+
+  /** Enters the 60-second trial with the cleared expedition's full loadout (in memory only). */
+  function startDao() {
+    const source = run instanceof DaoRun ? daoSource : run;
+    if (!source) return;
+    let trial: DaoRun;
+    try { trial = new DaoRun(source.state); } catch (error) { console.error(error); return; }
+    daoSource = source;
+    daoEntry = daoResult = null;
+    run = trial;
+    run.drainEvents();
+    run.drainLedgers();
+    stats = emptyStats();
+    streak.combo = 0;
+    streak.lastKill = -1000;
+    simBacklog = simResidue = simStall = lastVoidedMilli = 0;
+    void show('battle');
+  }
+
+  function leaveDao() {
+    if (daoSource) run = daoSource;
+    daoSource = null;
+    daoEntry = daoResult = null;
+    title();
   }
 
   function scrollBook(value: number, render = false) {
@@ -498,6 +565,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         drawPause();
         app.render();
       }, false);
+      add('dao-board', DAO_TEXT.board, { x: x + 71, y, w: 74, h: M.btnH }, openBoard, false);
       const audio = { x: x + w - 48, y, w: 48, h: M.btnH };
       const sound = new PressFace(content, audio);
       panel(sound, audio);
@@ -530,8 +598,14 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       extraPause();
       return;
     }
+    if (scene === 'settlement' && run instanceof DaoRun) {
+      daoReport(content, art, stage, daoEntry ?? run.entry(), daoResult, add, startDao, openBoard, leaveDao);
+      return;
+    }
     if (scene === 'settlement') {
-      sheet = settlementScreen(content, art, stage, run, stats, add, begin, title);
+      const cleared = run.state.settlement?.won && run.currentNode?.id === 'n12_tribulation';
+      sheet = settlementScreen(content, art, stage, run, stats, add, begin, title,
+        cleared ? { start: startDao, board: openBoard } : undefined);
       extraPause();
       const warning = run.savePending ? COPY.ui.savePending : run.saveDetached ? COPY.ui.saveDetached : null;
       if (warning) label(content, warning, cx, y + 4, { size: 12, color: C.warn, wrap: w - 40 });
@@ -622,7 +696,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       extraPause();
       return;
     }
-    hudUpdate = scene === 'battle' && run.battle ? battleHud(content, art, stage, run, add, () => pause(true)) :
+    hudUpdate = scene === 'battle' && run.battle ? (run.battle.dao ?
+      daoHud(content, art, stage, run, add, () => pause(true), speedToggle()) :
+      battleHud(content, art, stage, run, add, () => pause(true), speedToggle())) :
       hud(content, stage, run, add, () => pause(true));
     if (scene === 'offer') {
       const center = stage.layout.wheelY - rewardLift(stage);
@@ -773,7 +849,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     // Spend time owed from before this input first, so a hit-stop the command raises is paid from later time only.
     if (scene === 'battle' && run?.battle && timeScale && visible && !paused) {
       // Bounded like a render frame; anything older stays queued for the following ticks.
-      const budget = Math.min(simBacklog, Math.round(250_000 * Math.max(1, timeScale)));
+      const budget = Math.min(simBacklog, Math.round(250_000 * Math.max(1, timeScale) * playSpeed));
       simBacklog -= budget;
       try { simBacklog += simulate(budget); } catch (error) { console.error(error); }
     }
@@ -789,6 +865,10 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const events = run.drainEvents();
     for (const ledger of run.drainLedgers()) lastVoidedMilli = ledger.voided;
     consume(events);
+    if (run instanceof DaoRun && run.state.phase === 'settlement' && !daoEntry) {
+      daoEntry = run.entry();
+      try { daoResult = daoSource?.recordDao(daoEntry) ?? null; } catch (error) { console.error(error); }
+    }
     if (scene === 'battle' && run.state.phase !== 'battle') {
       generation++; // gestures begun in the battle must not commit after it ends
       pointer = undefined;
@@ -1217,9 +1297,10 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         simulating = true;
         // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS); the 35 ms cap on dt is for
         // presentation only. The simulation catches up at most 0.25 s × speed per render frame and carries the rest.
-        const speed = Math.max(1, timeScale);
+        const speed = Math.max(1, timeScale) * playSpeed;
         // Same cumulative rounding with a signed residue as core/clock.ts, so 1.81 + 8.19 ms equals one 10 ms frame.
-        const owed = Math.max(0, ticker.elapsedMS) * 1000 * timeScale + simResidue;
+        // 1× / 1.5× only scales how much wall time is owed; every step stays the fixed 10 ms frame (replays unchanged).
+        const owed = Math.max(0, ticker.elapsedMS) * 1000 * timeScale * playSpeed + simResidue;
         const whole = Math.round(owed);
         simResidue = owed - whole;
         simBacklog += whole; // never truncated: a long frame is caught up over the following frames
@@ -1304,10 +1385,11 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     drive: (deltas: number[]) => {
       if (!debugEnabled || !run) return null;
       app.stop();
-      const saved = timeScale;
-      timeScale = 1;
+      const saved = timeScale, savedSpeed = playSpeed;
+      timeScale = playSpeed = 1;
       for (const ms of deltas) tick({ deltaMS: ms, elapsedMS: ms });
       timeScale = saved;
+      playSpeed = savedSpeed;
       return { frame: run.state.frame, hash: run.hash() };
     },
     holdPresentation: (hold: boolean) => { if (debugEnabled) holdPresentation = hold; },

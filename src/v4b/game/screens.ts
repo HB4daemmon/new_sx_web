@@ -10,6 +10,7 @@ import { C, M } from '../ui/theme.js';
 import { bambooCup, bambooSlip, ceramic, pop, image, label, PressFace, panel, rule, sealStamp, type Art, type Box, ink } from './components/index.js';
 import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect } from './copy.js';
 import type { Stage } from './layout.js';
+import { DAO_MS, daoRank, type DaoEntry } from '../core/dao.js';
 
 export type AddButton = (id: string, title: string, rect: Box, action: () => void, primary?: boolean) => void;
 export type Stats = { kills: number; combo: number; casts: number; dantian: number };
@@ -76,7 +77,7 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
   return update;
 }
 
-export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, pause: () => void) {
+export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, pause: () => void, speed?: SpeedToggle) {
   const { x, y, w } = s.safe;
   const battle = run.battle!;
   const title = battle.spec.title ?? (run.currentNode ? COPY.nodes[run.currentNode.id].title : '');
@@ -98,12 +99,16 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
   const passiveLine = label(root, '', x + (w - 68) / 2 + 40, y + 60, { size: 12, kai: true, outline: 3 });
   const passiveRoom = w - 68 - 100;
   add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
+  if (speed) speedButton(s, add, speed);
   let trailing = battle.gateHp / run.state.gateMaxHp;
   let lastHp = trailing;
   let delay = 0;
   const update = (dt = 0) => {
-    const current = Math.max(1, starts.filter(time => time <= battle.elapsedMs).length);
-    wave.text = starts.length ? format(COPY.ui.wave, { current, total: starts.length }) : `${Math.floor(battle.elapsedMs / 1000)} s`;
+    // 战术波次（动态清波会提前拉下波，按已刷出的波次计）；未分波的场次回落到出怪时刻。
+    const tagged = battle.spec.groups.some(group => group.wave);
+    const current = tagged ? battle.waveCurrent : Math.max(1, starts.filter(time => time <= battle.elapsedMs).length);
+    const total = tagged ? battle.waveTotal : starts.length;
+    wave.text = total ? format(COPY.ui.wave, { current, total }) : `${Math.floor(battle.elapsedMs / 1000)} s`;
     const hp = Math.max(0, Math.ceil(battle.gateHp));
     const limit = run.state.gateMaxHp;
     const ratio = Math.min(1, hp / limit);
@@ -447,6 +452,7 @@ export function realmScreen(root: Container, atlas: Art, s: Stage, run: Run, add
 
 export function settlementScreen(
   root: Container, atlas: Art, s: Stage, run: Run, stats: Stats, add: AddButton, again: () => void, title: () => void,
+  dao?: { start: () => void; board: () => void },
 ) {
   const result = run.state.settlement!;
   const { x, y, w, h } = s.safe;
@@ -494,19 +500,152 @@ export function settlementScreen(
     ...(unlocks.arts ?? []).map(id => ({ name: COPY.arts[id].short, shape: 'plain' as const, icon: `ic-${id}` })),
   ];
   if (items.length) {
-    const row = h * .075;
-    panel(root, { x, y: place(.61), w, h: h * .271 });
+    // 问道按钮占用底部第二排时，解锁格收紧为每排 8 个。
+    const perRow = dao ? 8 : 6;
+    const row = h * (dao ? .06 : .075);
+    panel(root, { x, y: place(.61), w, h: h * (dao ? .22 : .271) });
     label(root, COPY.ui.unlockTitle, cx, place(.617), { kai: true, size: 17, color: C.gold });
     items.forEach(({ name, shape, icon }, i) => {
-      const px = x + (i % 6 + .5) * w / 6;
-      const py = place(.668) + Math.floor(i / 6) * row;
+      const px = x + (i % perRow + .5) * w / perRow;
+      const py = place(.668) + Math.floor(i / perRow) * row;
       ceramic(root, { x: px - 15, y: py - 15, w: 30, h: 30 }, shape === 'bamboo' ? 'honey' : 'ivory');
       if (icon) image(root, atlas, icon, px, py, 29, 29);
       else { const t = label(root, name[0], px, py, { kai: true, size: 14, color: C.ink }); t.anchor.y = .5; }
       label(root, name.length > 4 ? name.slice(0, 4) : name, px, py + 15, { kai: true, size: 11 });
     });
   }
+  if (dao) {
+    // 通关第三幕：主按钮进入问道试剑，旁边随时查看问道榜。
+    const wide = w - 96;
+    add('dao-start', DAO_TEXT.start, { x, y: s.bottom - 101, w: wide, h: M.btnH }, dao.start);
+    add('dao-board', DAO_TEXT.board, { x: x + wide + 8, y: s.bottom - 101, w: w - wide - 8, h: M.btnH }, dao.board, false);
+  }
   add('title', COPY.ui.toTitle, { x, y: s.bottom - 47, w: (w - 11) / 2, h: M.btnH }, title, false);
-  add('again', COPY.ui.again, { x: x + (w + 11) / 2, y: s.bottom - 47, w: (w - 11) / 2, h: M.btnH }, again);
+  add('again', COPY.ui.again, { x: x + (w + 11) / 2, y: s.bottom - 47, w: (w - 11) / 2, h: M.btnH }, again, !dao);
   return { diagnoses, unlocks: items.map(item => item.name) };
+}
+
+// ---------- 问道试剑 ----------
+export const DAO_TEXT = {
+  title: '问道试剑', start: '问道试剑 · 60秒打榜', board: '问道榜', again: '再战问道', report: '问道战报',
+  record: '新纪录！', empty: '尚无问道成绩 · 通关第三幕后可试剑打榜', damage: '总伤害', peak: '峰值秒伤', rank: '评级',
+  body: '道体', lineup: '核心阵容', place: '榜上第 {n} 名', off: '未入前十',
+} as const;
+export type SpeedToggle = { value: number; toggle: () => void };
+
+/** 战斗顶部的黏土倍速钮（1× / 1.5×），位于暂停钮与境界签下方，不压转盘。 */
+export function speedButton(s: Stage, add: AddButton, speed: SpeedToggle) {
+  const { x, y, w } = s.safe;
+  add('speed', speed.value > 1 ? '1.5×' : '1×', { x: x + w - 64, y: y + 81, w: 64, h: 36 }, speed.toggle, speed.value > 1);
+}
+
+/** 问道试剑 HUD：倒计时、跳动的总伤害、峰值秒伤与当前评级。 */
+export function daoHud(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, pause: () => void, speed?: SpeedToggle) {
+  const { x, y, w } = s.safe;
+  const battle = run.battle!;
+  const header = w - 73;
+  ceramic(root, { x, y, w: header, h: 64 }, 'teal');
+  ceramic(root, { x: x + 4, y: y + 3, w: 82, h: 30 }, 'red');
+  const clock = label(root, '', x + 45, y + 4, { size: 20, kai: true, color: C.paperHi });
+  label(root, DAO_TEXT.title, x + 92, y + 8, { size: 14, kai: true, color: C.gold, align: 'left' });
+  const total = label(root, '0', x + header - 10, y + 3, { size: 26, kai: true, color: C.gold, outline: 4 });
+  total.anchor.x = 1;
+  label(root, DAO_TEXT.damage, x + 10, y + 41, { size: 12, align: 'left', color: C.mistText });
+  const peak = label(root, '', x + header - 10, y + 41, { size: 12, color: C.paperHi, outline: 3 });
+  peak.anchor.x = 1;
+  const sign = { x: x + w - 68, y: y + 52, w: 68, h: 25 };
+  ceramic(root, sign, 'gilt');
+  const rank = label(root, '', sign.x + sign.w / 2, sign.y + 4, { size: 13, kai: true, color: C.gold });
+  add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
+  if (speed) speedButton(s, add, speed);
+  let shown = 0;
+  let bump = 0;
+  const update = (dt = 0) => {
+    const dao = battle.dao;
+    if (!dao) return;
+    clock.text = `${(Math.max(0, DAO_MS - battle.elapsedMs) / 1000).toFixed(1)}s`;
+    const target = Math.round(dao.damage);
+    if (target > shown) bump = .14;
+    shown = Math.min(target, Math.max(shown + 1, Math.round(shown + (target - shown) * Math.min(1, dt * 12 + .25))));
+    total.text = String(shown);
+    bump = Math.max(0, bump - dt);
+    total.scale.set(1);
+    const maxW = Math.max(80, header - 156);
+    const baseScale = total.width > maxW ? maxW / total.width : 1;
+    total.scale.set(baseScale * (1 + bump * 1.1));
+    peak.text = `${DAO_TEXT.peak} ${Math.round(dao.peakDps)}`;
+    const name = daoRank(dao.damage);
+    if (rank.text !== name) rank.text = name;
+  };
+  update();
+  return update;
+}
+
+/** 60 秒结束后的专属战报。 */
+export function daoReport(root: Container, atlas: Art, s: Stage, entry: DaoEntry, result: { place: number; record: boolean } | null,
+  add: AddButton, again: () => void, board: () => void, title: () => void) {
+  const { x, y, w, h } = s.safe;
+  const cx = x + w / 2;
+  screenBackdrop(root, atlas, s, 'bg-peak', .42);
+  const artHeight = h * .144;
+  const banner = image(root, atlas, 'end-victory', cx, y + artHeight / 2, w, artHeight, true);
+  const crop = ink().roundRect(x, y, w, artHeight, 8).fill(C.ink);
+  root.addChild(crop);
+  banner.mask = crop;
+  label(root, DAO_TEXT.report, cx, y + artHeight + 8, { size: 28, kai: true, color: C.gold, outline: true });
+  const top = y + artHeight + 52;
+  panel(root, { x, y: top, w, h: 232 });
+  rule(root, cx, top + 20, 49, 118);
+  label(root, entry.rank, cx, top + 26, { size: 34, kai: true, color: C.gold, outline: 4 });
+  if (result?.record) {
+    const stamp = label(root, DAO_TEXT.record, x + w - 12, top + 12, { size: 18, kai: true, color: C.warn, outline: 3 });
+    stamp.anchor.x = 1;
+    stamp.rotation = .12;
+  }
+  const rows: [string, string][] = [
+    [DAO_TEXT.damage, String(entry.damage)], [DAO_TEXT.peak, String(entry.peakDps)],
+    [DAO_TEXT.body, COPY.bodies[entry.bodyId].name],
+    [DAO_TEXT.rank, result ? result.place ? format(DAO_TEXT.place, { n: result.place }) : DAO_TEXT.off : '—'],
+  ];
+  rows.forEach(([name, value], i) => {
+    const ry = top + 82 + i * 30;
+    label(root, name, x + 18, ry, { size: 15, align: 'left', color: C.mistText });
+    const v = label(root, value, x + w - 18, ry - 3, { size: 19, kai: true, color: C.paperHi });
+    v.anchor.x = 1;
+  });
+  label(root, DAO_TEXT.lineup, cx, top + 244, { size: 15, kai: true, color: C.gold, outline: 3 });
+  entry.arts.forEach((art, i) => {
+    const px = cx + (i - (entry.arts.length - 1) / 2) * 52;
+    ceramic(root, { x: px - 22, y: top + 270, w: 44, h: 44 }, 'ivory');
+    image(root, atlas, `ic-${art}`, px, top + 292, 40, 40);
+  });
+  const half = (w - 11) / 2;
+  add('dao-again', DAO_TEXT.again, { x, y: s.bottom - 101, w, h: M.btnH }, again);
+  add('dao-board', DAO_TEXT.board, { x, y: s.bottom - 47, w: half, h: M.btnH }, board, false);
+  add('title', COPY.ui.toTitle, { x: x + half + 11, y: s.bottom - 47, w: half, h: M.btnH }, title, false);
+}
+
+/** 问道榜：本地 Top 10，绘在暂停层上。 */
+export function daoBoard(root: Container, atlas: Art, s: Stage, board: readonly DaoEntry[]) {
+  const { x, y, w } = s.safe;
+  const cx = x + w / 2;
+  label(root, DAO_TEXT.board, cx, y + 4, { size: 31, color: C.gold, kai: true });
+  const top = y + 52;
+  const maxH = Math.max(64, s.bottom - 56 - top);
+  const row = board.length ? Math.min(46, Math.floor((maxH - 18) / board.length)) : 46;
+  panel(root, { x, y: top, w, h: Math.min(maxH, Math.max(1, board.length) * row + 18) });
+  if (!board.length) label(root, DAO_TEXT.empty, cx, top + 16, { size: 13, color: C.mistText, wrap: w - 30 });
+  board.forEach((entry, i) => {
+    const ry = top + 10 + i * row;
+    label(root, String(i + 1), x + 22, ry + 4, { size: 19, kai: true, color: i < 3 ? C.gold : C.paperHi });
+    label(root, entry.rank, x + 42, ry, { size: 14, kai: true, color: C.gold, align: 'left' });
+    label(root, `${COPY.bodies[entry.bodyId].name} · ${DAO_TEXT.peak} ${entry.peakDps}`, x + 42, ry + 19,
+      { size: 11, color: C.mistText, align: 'left' });
+    // The title scene loads no artifact icons; the board then lists the ranking without them.
+    entry.arts.slice(0, 5).forEach((art, k) => {
+      if (atlas.get(`ic-${art}`)) image(root, atlas, `ic-${art}`, x + w - 150 + k * 20, ry + 27, 17, 17);
+    });
+    const dmg = label(root, String(entry.damage), x + w - 12, ry + 1, { size: 18, kai: true, color: C.paperHi });
+    dmg.anchor.x = 1;
+  });
 }

@@ -5,9 +5,9 @@ import { Battle, BOSS_KINDS } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../../build/v4b/core/content.js';
 import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS } from '../../build/v4b/core/ids.js';
-import { migrate, settleProfile } from '../../build/v4b/core/profile.js';
+import { createProfile, migrate, settleProfile } from '../../build/v4b/core/profile.js';
 import { createStreams, random, stateHash } from '../../build/v4b/core/rng.js';
-import { Run } from '../../build/v4b/core/run.js';
+import { passiveCarryTier, Run } from '../../build/v4b/core/run.js';
 import {
   chargeCap, effectiveLayersPermille, passiveColorTier, passiveCum, passiveDecay, passiveGain, passiveHardCap,
   passiveIntakeCap, passiveTierOf, PASSIVE_PHYSICS, slotCap, tierOf, wrapSlot,
@@ -305,7 +305,7 @@ test('⑥ 龟甲: gate damage −3 % × E(n), shield every 40 pulses (max 2), re
   assert.equal(wall.damage, Math.floor(8 * (10_000 - 2_040) / 100) / 100);
 });
 
-test('⑦ assembly: forbidden mods and a third passive are refused; passives reset between battles', () => {
+test('⑦ assembly: forbidden mods and a third passive are refused', () => {
   const run = new Run(77, { profile: migrate({}) });
   assert.equal(run.state.phase, 'map');
   run.state.bagArtifacts = ['swordStele', 'thunderBanner', 'riverVase'];
@@ -322,20 +322,79 @@ test('⑦ assembly: forbidden mods and a third passive are refused; passives res
   run.state.bagArtifacts = ['sealStele'];
   run.state.slots[4].art = null;
   assert.equal(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 0 }), false);
-  assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
-  run.battle.wheel.slots[3].chargeMilli = 140_000;
-  run.apply({ op: 'retreat' });
-  assert.equal(run.state.slots[3].chargeMilli, 0);
-  assert.equal(run.state.slots[3].passiveMilestonesHit, 0);
 });
 
-test('⑦ settlements 4 and 7 unlock the passives; offers hold at most one passive at a time', () => {
-  const profile = migrate({ runs: 3 });
-  assert.deepEqual(settleProfile(profile, false).arts, ['swordStele', 'thunderBanner']);
+test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 / 3 / 1, below 3 resets to 0', () => {
+  assert.deepEqual([0, 2, 3, 4, 5, 7, 8, 14].map(passiveCarryTier), [0, 0, 1, 1, 3, 3, 5, 5]);
+  for (const [peakCharge, carried] of [[140_000, 5], [72_000, 3], [37_000, 1], [30_000, 0]]) {
+    const run = new Run(77, { profile: migrate({}) });
+    run.state.slots[3].art = 'swordStele';
+    run.state.slots[3].chargeMilli = 0;
+    assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
+    run.battle.wheel.slots[3].chargeMilli = peakCharge;
+    run.battle.pulse();
+    run.apply({ op: 'retreat' });
+    const slot = run.state.slots[3];
+    assert.equal(passiveTierOf(slot), carried, `peak ${peakCharge}`);
+    assert.equal(slot.passiveMilestonesHit, 0);
+    assert.equal(slot.passiveGraceArmed, 0b111);
+    assert.equal(run.state.carryOver.manualSealedChargeMilli[3], slot.chargeMilli);
+    if (carried) assert.equal(slot.chargeMilli, (passiveCum(carried, null) + passiveCum(carried + 1, null)) / 2);
+  }
+  // The next battle starts above the base tier, marks crossed milestones as paid (no free beads) and keeps the ledger whole.
+  const run = new Run(78, { profile: migrate({}) });
+  run.state.slots[3].art = 'thunderBanner';
+  run.state.slots[3].chargeMilli = (passiveCum(5, null) + passiveCum(6, null)) / 2;
+  assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
+  const wheel = run.battle.wheel;
+  assert.equal(wheel.passiveTier(3), 5);
+  assert.equal(wheel.slots[3].passiveMilestonesHit, 0b011, '3 and 5 already crossed');
+  run.battle.pulse();
+  assert.equal(wheel.events.filter(event => event.type === 'onPassiveTier' && event.milestone).length, 0);
+  assertLedger(run.battle.lastLedger);
+  // The carried base survives a save/resume boundary.
+  const storage = new Map();
+  const saved = new Run(79, { storage, profile: migrate({}) });
+  saved.state.slots[4].art = 'turtleShell';
+  saved.state.slots[4].chargeMilli = 0;
+  assert.ok(saved.apply({ op: 'choose_node', targetNodeId: 'n1_batRaid' }));
+  saved.battle.wheel.slots[4].chargeMilli = 140_000;
+  saved.battle.pulse();
+  saved.battle.spawns.length = saved.battle.enemies.length = 0;
+  saved.step(1);
+  assert.equal(saved.state.phase, 'offer');
+  assert.equal(passiveTierOf(saved.state.slots[4]), 5);
+  const resumed = Run.resume(storage);
+  assert.equal(resumed.hash(), saved.hash());
+  assert.equal(passiveTierOf(resumed.state.slots[4]), 5);
+});
+
+test('⑦ passives move up front: three on a new profile, the other two after the first settlement', () => {
+  const fresh = migrate({});
+  assert.deepEqual(PASSIVES.filter(id => fresh.unlockedArtifacts.includes(id)), ['swordStele', 'thunderBanner', 'turtleShell']);
+  const profile = migrate({});
+  assert.deepEqual(settleProfile(profile, false).arts, ['riverVase', 'sealStele']);
   assert.equal(settleProfile(profile, false).arts, undefined);
-  settleProfile(profile, false);
-  assert.deepEqual(settleProfile(profile, false).arts, ['riverVase', 'sealStele', 'turtleShell']);
   assert.ok(PASSIVES.every(id => profile.unlockedArtifacts.includes(id)));
+  // Older saves past their first run gain every passive on migration.
+  assert.ok(PASSIVES.every(id => migrate({ runs: 2, unlockedArtifacts: ['sword'] }).unlockedArtifacts.includes(id)));
+  // The first two drafts of a first run already show a passive and a new-slot artifact.
+  for (const id of ['n1_firstFight', 'n1_batRaid']) {
+    const run = new Run(5, { profile: createProfile() });
+    assert.ok(run.apply({ op: 'choose_node', targetNodeId: id }));
+    run.battle.spawns.length = run.battle.enemies.length = 0;
+    run.step(1);
+    const offers = run.state.offers;
+    assert.ok(offers.some(o => o.kind === 'art' && ART[o.id].kind === 'passive'), id);
+    assert.ok(offers.some(o => o.kind === 'art' && ART[o.id].kind !== 'passive'), id);
+    const passive = offers.findIndex(o => o.kind === 'art' && ART[o.id].kind === 'passive');
+    assert.ok(run.apply({ op: 'choose_offer', index: passive, slotIdx: 3 }));
+    const next = run.availableNodes.find(node => node.kind === 'battle' || node.kind === 'elite');
+    assert.ok(run.apply({ op: 'choose_node', targetNodeId: next.id }));
+    run.battle.spawns.length = run.battle.enemies.length = 0;
+    run.step(1);
+    assert.ok(run.state.offers.some(o => o.kind === 'art'), 'step 2 still offers an artifact');
+  }
 });
 
 test('⑧ passive effects never count as casts: no 分影剑匣 copies, no 破封余震鼓 echoes', () => {

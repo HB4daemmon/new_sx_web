@@ -3,6 +3,7 @@ import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, type ArtId, type ModI
 import { SLOT_INDICES } from '../core/slots.js';
 import type { LaunchQuery } from '../platform/types.js';
 import { COPY } from './copy.js';
+import { daoRank } from '../core/dao.js';
 import {
   FIGHTS, PRESETS, relicCount, SPAWNS, TRIAL_TIERS, TrialRun, trialSlot, type Scenario,
 } from './trial.js';
@@ -41,6 +42,7 @@ export function mountWorkbench(host: Host) {
   for (const id of BODY_IDS) body.add(new Option(COPY.bodies[id].name, id));
   for (const id of REALM_IDS) realm.add(new Option(COPY.realms[id], id));
   scene.add(new Option('自由木桩 · 持续刷怪', 'training'));
+  scene.add(new Option('问道试剑 · 60秒打榜（试剑台成绩不入正式榜）', 'dao'));
   const aliases: Partial<Record<Scenario, string>> = {
     n1_firstFight: '墨鸦试锋', n2b_bannerHunt: '招魂幡', n7_eliteBreak: '玄铁石傀精英', n8_caveKing: '洞主',
   };
@@ -178,7 +180,9 @@ export function mountWorkbench(host: Host) {
     if (finished) {
       const outcome = finished.settlement?.outcome;
       const message = outcome === 'lost' ? '阵门失守' : outcome === 'timeout' ? '试剑超时' : '试剑得胜';
-      result.textContent = `${message} · ${finished.battleReports[0].elapsedMs / 1000} 秒`;
+      const dao = trial!.scenario === 'dao' ? trial!.daoTally : null;
+      result.textContent = dao ? `问道试剑（试剑台）· 总伤害 ${Math.round(dao.damage)} · 峰值秒伤 ${Math.round(dao.peakDps)} · ${daoRank(dao.damage)}` :
+        `${message} · ${finished.battleReports[0].elapsedMs / 1000} 秒`;
     }
     button('exit').hidden = !trial || !!finished;
     button('close').textContent = finished ? '退出试剑' : trial ? '继续试剑' : '关闭';

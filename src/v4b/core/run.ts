@@ -9,21 +9,31 @@ import {
 } from './ids.js';
 import { battleSpec, createMap, decisions, isFight, type ActMapGraph, type RunNode } from './map.js';
 import { artOffer, availableArts, drawLot, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffer, relicOffers, type Offer } from './offers.js';
-import { createProfile, isFutureProfile, migrate, settleProfile, type ProfileState, type Storage, type UnlockBatch } from './profile.js';
+import {
+  createProfile, isFutureProfile, migrate, recordDao, settleProfile, type ProfileState, type Storage, type UnlockBatch,
+} from './profile.js';
+import type { DaoEntry } from './dao.js';
 import { createStreams, pick, random, stateHash, type RngStreams } from './rng.js';
 import {
-  chargeCap, createSlots, isFar, isSlot, PASSIVE_PHYSICS, PASSIVE_SLOT_DEFAULTS, passiveCum, passiveGracePulses,
+  chargeCap, createSlots, isFar, isSlot, passiveMaxTier, PASSIVE_PHYSICS, PASSIVE_SLOT_DEFAULTS, passiveCum, passiveGracePulses,
   SLOT_INDICES, slotCap, WHEEL_PHYSICS, wrapSlot, type SlotIndex, type Slots, type WheelSlot,
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-const CONTENT_VERSION = 'v4b-expedition-3';
+const CONTENT_VERSION = 'v4b-expedition-4';
 /** 行囊 holds at most this many spare artifacts. */
 export const BAG_ART_MAX = 3;
 export const RUN_SAVE_KEY = 'v4b.expedition';
 /** 2: passive (蓄势) slot fields. Version 1 saves migrate by filling them with their defaults. */
 const RUN_SCHEMA_VERSION = 2;
 const SKIP_STONES = 15;
+/** 战后白送的回血：普通 / 精英战与首领战。 */
+export const BATTLE_HEAL = { fight: 4, boss: 16 } as const;
+/** 战间保留底势：本战最高被动阶 ≥ 8 / 5 / 3 时，下一战分别从 5 / 3 / 1 阶起势。 */
+export const PASSIVE_CARRY: readonly (readonly [number, number])[] = [[8, 5], [5, 3], [3, 1]];
+export function passiveCarryTier(peak: number) {
+  return PASSIVE_CARRY.find(([reached]) => peak >= reached)?.[1] ?? 0;
+}
 const DEFAULT_ARTS = ['sword', 'fire', 'greatsword'] as const;
 
 type Phase = 'lot' | 'map' | 'battle' | 'event' | 'offer' | 'settlement';
@@ -486,6 +496,22 @@ export class Run {
     return run;
   }
 
+  /** The profile on disk (for the 问道榜 at the title), or null when none can be read. */
+  static readProfile(storage: Storage) {
+    try {
+      const data = readEnvelope(storage);
+      return data && !hasFutureProfile(data) && isRecord(data.profile) ? migrate(data.profile) : null;
+    } catch { return null; }
+  }
+
+  /** Records one 问道试剑 result on this run's profile and saves it with the next boundary write. */
+  recordDao(entry: DaoEntry) {
+    const result = recordDao(this.profile, entry);
+    this.checkpointPending = true;
+    this.flushCheckpoint();
+    return result;
+  }
+
   static isProfileReadOnly(storage: Storage) {
     return hasFutureProfile(readEnvelope(storage));
   }
@@ -841,8 +867,10 @@ export class Run {
       const played = battle.wheel.slots[index];
       slot.chargeMilli = battle.wheel.kindOf(index) === 'manual' && played.chargeMilli === slotCap(played) ?
         played.chargeMilli : 0;
-      // Passives restart every battle (战间清零), like Auto.
       Object.assign(slot, PASSIVE_SLOT_DEFAULTS);
+      // 战间保留底势：从本战最高阶折算的起势阶数，落在该阶中段，不重复溅珠（开场即记为已过里程碑）。
+      const base = isPassiveArt(slot.art) ? Math.min(passiveCarryTier(battle.passivePeak[index]), passiveMaxTier(slot.mod)) : 0;
+      if (base) slot.chargeMilli = (passiveCum(base, slot.mod) + passiveCum(base + 1, slot.mod)) / 2;
       s.carryOver.manualSealedChargeMilli[index] = slot.chargeMilli;
     }
     s.battleReports.push({ ...battle.stats, node: node.id, elapsedMs: battle.elapsedMs, clouds: battle.clouds.length });
@@ -859,8 +887,8 @@ export class Run {
     if (node.kind === 'boss') {
       s.realm = node.act === 1 ? 'zhuji' : 'jindan';
       this.events.push({ type: 'realm', id: s.realm });
-      this.heal(27);
-    } else this.heal(8);
+      this.heal(BATTLE_HEAL.boss);
+    } else this.heal(BATTLE_HEAL.fight);
     this.reward(node);
   }
 
@@ -875,16 +903,23 @@ export class Run {
     const mod = pick(elite ? ['abyss', 'gourd', 'hover'] as const : this.profile.unlockedMods,
       s.rngStreams, 'lootStream');
     if (mod) s.offers[1] = modOffer(mod, context);
-    if (!elite) {
-      const arts = availableArts(context, this.profile.unlockedArtifacts);
-      // Put an unlocked passive in the first draft, then use the regular pool.
-      const passives = arts.filter(isPassiveArt);
-      const art = pick(node.step === 1 && passives.length ? passives : arts, s.rngStreams, 'lootStream');
+    // 前两步的战利品稳定出被动法宝与新槽法宝，开局两分钟就能把五槽填到四五件。
+    const early = node.step <= 2;
+    const arts = availableArts(context, this.profile.unlockedArtifacts);
+    const passives = arts.filter(isPassiveArt);
+    const actives = arts.filter(id => !isPassiveArt(id));
+    if (!elite || early) {
+      const art = pick(early && passives.length ? passives : arts, s.rngStreams, 'lootStream');
       if (art) s.offers[2] = artOffer(art, context);
-      if (s.isFirstRunCurated && node.step === 1) {
-        const routeRelic = node.id === 'n1_batRaid' ? 'thunderBell' : 'stoneLion';
-        s.offers = [relicOffer('splitSword', context), relicOffer(routeRelic, context), artOffer('bell', context)];
+      if (!elite && early && passives.includes(art!) && actives.length) {
+        s.offers[1] = artOffer(pick(actives, s.rngStreams, 'lootStream')!, context);
       }
+    }
+    if (s.isFirstRunCurated && node.step === 1) {
+      const routePassive = node.id === 'n1_batRaid' ? 'thunderBanner' : 'swordStele';
+      s.offers = [relicOffer('splitSword', context), artOffer('bell', context),
+        artOffer(passives.includes(routePassive) ? routePassive : 'bell', context)];
+      if (s.offers[2].id === 'bell') s.offers[2] = relicOffer(node.id === 'n1_batRaid' ? 'thunderBell' : 'stoneLion', context);
     }
     s.phase = 'offer';
     this.events.push({ type: 'offers', offers: s.offers });
@@ -947,7 +982,7 @@ export class Run {
       this.state.bagMods.splice(bagIndex, 1);
       if (slot.mod) this.state.bagMods.push(slot.mod);
       slot.mod = mod;
-      // 浅口装上时已超过 6 阶的被动钳到 cum_shallow(6)；被动战间清零，这只会在调阵预览里出现。
+      // 浅口装上时已超过 6 阶的被动钳到 cum_shallow(6)（战间保留的底势最高 5 阶，通常不触发）。
       slot.chargeMilli = Math.min(slot.chargeMilli, isPassiveArt(slot.art) ?
         passiveCum(mod === 'shallow' ? PASSIVE_PHYSICS.SHALLOW_MAX_TIER : PASSIVE_PHYSICS.HARD_MAX_TIER, mod) : slotCap(slot));
     }

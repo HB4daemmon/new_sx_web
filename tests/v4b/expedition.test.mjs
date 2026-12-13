@@ -69,14 +69,15 @@ test('three four-step acts show only the next hand and always end in a single bo
 });
 
 test('the first tap starts the advertised fight and its draft includes the promised relic', () => {
-  for (const [id, relic] of [['n1_firstFight', 'stoneLion'], ['n1_batRaid', 'thunderBell']]) {
+  // 被动首局前移：首战大卡即给一件新槽法宝与一件路线被动。
+  for (const [id, passive] of [['n1_firstFight', 'swordStele'], ['n1_batRaid', 'thunderBanner']]) {
     const run = new Run(42);
     assert.equal(run.apply({ op: 'choose_node', targetNodeId: 'n4_mountainLord' }), false);
     enter(run, run.availableNodes.find(n => n.id === id));
     assert.equal(run.state.phase, 'battle');
     assert.equal(run.state.commandLog.length, 1);
     win(run);
-    assert.deepEqual(run.state.offers.map(o => o.id), ['splitSword', relic, 'bell']);
+    assert.deepEqual(run.state.offers.map(o => o.id), ['splitSword', 'bell', passive]);
     snapshot(run);
   }
 });
@@ -86,8 +87,10 @@ test('elite always pays the extra bounty and drafts only superior relics or rare
   const before = run.state.spiritStones;
   win(run);
   assert.ok(run.state.spiritStones >= before + 80);
-  assert.ok(run.state.offers.every(o => o.kind === 'mod' ? ['abyss', 'gourd', 'hover'].includes(o.id) :
-    o.kind === 'relic' && HIGH_RELICS.includes(o.id)));
+  // 前两步的精英战利品另给一件法宝（被动优先），让五槽尽早填满。
+  const early = run.currentNode.step <= 2;
+  assert.ok(run.state.offers.every((o, i) => o.kind === 'mod' ? ['abyss', 'gourd', 'hover'].includes(o.id) :
+    o.kind === 'art' ? early && i === 2 : o.kind === 'relic' && HIGH_RELICS.includes(o.id)));
   snapshot(run);
 });
 
@@ -305,7 +308,9 @@ test('the last gate schedules exactly the displayed number of strikes', () => {
     assert.equal(run.tribulationPressure, clouds);
     enter(run, run.availableNodes[0]);
     assert.equal(run.battle.clouds.length, clouds);
-    assert.ok(run.battle.clouds.every(cloud => cloud.strikeMs < run.battle.spec.minMs));
+    // 不再有 minMs 罚站：劫云都在 45 秒内落下，首领倒地则随之消散。
+    assert.equal(run.battle.spec.minMs, undefined);
+    assert.ok(run.battle.clouds.every(cloud => cloud.strikeMs <= 45_000));
   }
 });
 
@@ -313,7 +318,7 @@ test('expedition 2 checkpoints expire without losing permanent unlocks or settin
   const storage = new Map();
   const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
   const run = new Run(27, { storage, profile });
-  assert.equal(run.state.contentVersion, 'v4b-expedition-3');
+  assert.equal(run.state.contentVersion, 'v4b-expedition-4');
   const old = JSON.parse(storage.get(RUN_SAVE_KEY));
   old.run.contentVersion = 'v4b-expedition-2';
   storage.set(RUN_SAVE_KEY, JSON.stringify(old));

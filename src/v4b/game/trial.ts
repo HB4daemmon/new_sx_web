@@ -6,12 +6,13 @@ import { RELIC_IDS, type ArtId, type BodyId, type ModId, type NodeId, type Realm
 import { createMap, isFight } from '../core/map.js';
 import { createStreams } from '../core/rng.js';
 import { Run } from '../core/run.js';
+import { DAO_SPEC, daoSetup } from '../core/dao-run.js';
 import {
   ALL_GRACE_ARMED, createSlots, isPassiveSlot, passiveCum, passiveMaxTier, slotCap, WHEEL_PHYSICS as P,
 } from '../core/slots.js';
 
 export const FIGHTS = createMap(true, createStreams(0)).filter(isFight);
-export type Scenario = NodeId | 'training';
+export type Scenario = NodeId | 'training' | 'dao';
 export const TRIAL_TIERS = [3, 5, 8, 10] as const;
 export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'boss'] as const;
 
@@ -140,11 +141,14 @@ class TrainingBattle extends TrialBattle {
 
 export class TrialRun extends Run {
   declare battle: TrialBattle | null;
+  private played: TrialBattle | null = null;
+  /** 问道试剑 tallies, still readable after the battle ended. */
+  get daoTally() { return this.played?.dao ?? null; }
 
   constructor(loadout: Loadout, readonly scenario: Scenario, warm = false) {
     // Fixed seed for comparable attempts. Never pass storage or an expedition profile.
     super(7, { bodyId: loadout.bodyId });
-    const node = scenario === 'training' ? 'n2a_crowTide' : scenario;
+    const node = scenario === 'training' ? 'n2a_crowTide' : scenario === 'dao' ? 'n12_tribulation' : scenario;
     if (!FIGHTS.some(fight => fight.id === node)) throw new RangeError('请选择战斗节点');
     this.state.realm = loadout.realm;
     this.state.slots = createSlots(loadout.slots.map(s => trialSlot(s.art, s.mod, s.honed)));
@@ -152,6 +156,8 @@ export class TrialRun extends Run {
       const n = relicCount(id, loadout.relics[id] ?? 0);
       if (n) this.state.relics[id] = n;
     }
+    // 问道试剑：满丹田起手（试剑台成绩只在台内显示，不写入正式问道榜）。
+    if (scenario === 'dao') this.state.carryOver.dantianChargeMilli = P.DANTIAN_CAP;
     this.state.visibleNodeIds = [node];
     this.apply({ op: 'choose_node', targetNodeId: node });
     if (warm && this.battle) {
@@ -162,6 +168,7 @@ export class TrialRun extends Run {
 
   protected override createBattle(spec: BattleSpec, setup: BattleSetup) {
     const streams = this.state.rngStreams;
+    if (this.scenario === 'dao') return this.played = new TrialBattle(DAO_SPEC, daoSetup(setup), streams);
     return this.scenario === 'training' ?
       new TrainingBattle({ title: '自由木桩', groups: [], minMs: Infinity, maxMs: Infinity }, setup, streams) :
       new TrialBattle(spec, setup, streams);

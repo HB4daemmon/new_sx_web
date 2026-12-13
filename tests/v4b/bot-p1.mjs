@@ -4,6 +4,7 @@ import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
 
 function rotate(run, target) {
+  if (!run.battle) return;
   const top = run.battle.wheel.top;
   if (target === top) return;
   const clockwise = wrapSlot(target - top);
@@ -14,22 +15,28 @@ function rotate(run, target) {
 export function fight(run) {
   const { battle } = run;
   const wheel = battle.wheel;
+  // A boss kill routs the field and ends the battle inside any command: stop issuing orders then.
+  const act = command => run.battle === battle && !battle.outcome && run.apply(command);
   const red = wheel.slots.find(slot => slot.art === 'greatsword');
-  const elite = battle.enemies.find(enemy => ['banner', 'golem', 'boss', 'caveKing', 'heartDemon'].includes(enemy.kind));
+  // 先锁后排幡主，再锁正在蓄力的精锐，最后是首领与重甲。
+  const elites = battle.enemies.filter(enemy => ['banner', 'golem', 'boss', 'caveKing', 'heartDemon'].includes(enemy.kind));
+  const elite = elites.find(enemy => enemy.kind === 'banner') ??
+    elites.find(enemy => enemy.breakUntil > battle.elapsedMs) ?? elites[0];
   const cloud = battle.clouds.find(item => item.status === 'gathering' &&
     item.strikeMs - battle.elapsedMs < 3200 && item.strikeMs > battle.elapsedMs);
   if (elite?.kind === 'heartDemon' && wheel.puzzleLockActive && elite.breakUntil > battle.elapsedMs) {
-    run.apply({ op: 'tap_enemy', enemyUid: elite.uid });
+    act({ op: 'tap_enemy', enemyUid: elite.uid });
   } else if (cloud && !battle.breakWindow) {
-    if (battle.cloudLock !== cloud.index) run.apply({ op: 'tap_cloud', cloud: cloud.index });
+    if (battle.cloudLock !== cloud.index) act({ op: 'tap_cloud', cloud: cloud.index });
   } else if (elite && battle.lockId !== elite.uid) {
-    run.apply({ op: 'tap_enemy', enemyUid: elite.uid });
+    act({ op: 'tap_enemy', enemyUid: elite.uid });
   }
-  if (wheel.canUseUltimate && battle.enemies.length >= 2) run.apply({ op: 'tap_dantian' });
+  if (wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });
   if (red && wheel.canRelease(red.index) && (battle.breakWindow || (!elite && battle.enemies.length >= 4) ||
       (elite && elite.breakUntil === 0 && elite.nextActionMs - battle.elapsedMs > 1900))) {
-    run.apply({ op: 'tap_slot', slotIdx: red.index });
+    act({ op: 'tap_slot', slotIdx: red.index });
   }
+  if (run.battle !== battle || battle.outcome) return;
   const holdRed = red && !wheel.canRelease(red.index) &&
     (elite || ['elite', 'boss'].includes(run.currentNode.kind)) && !cloud;
   if (holdRed && (!battle.enemies.some(enemy => enemy.z > 0.83 && enemy.armor === 0) || elite?.z > 0.8)) {
@@ -40,9 +47,9 @@ export function fight(run) {
     if (target) rotate(run, target.index);
   }
   if (red && wheel.pipePending && !wheel.puzzleLockActive && red.chargeMilli < slotCap(red)) {
-    run.apply({ op: 'tap_slot', slotIdx: red.index });
+    act({ op: 'tap_slot', slotIdx: red.index });
   }
-  run.step(0.25);
+  if (run.battle === battle) run.step(0.25);
 }
 
 export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, style = 'rotation' } = {}) {
@@ -75,8 +82,8 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
         const wheel = run.battle.wheel;
         if (style === 'random' && pulse % 8 === 0) rotate(run, Math.floor(random(inputs, 'combatStream') * 3));
         if (style === 'light' && pulse % 32 === 0) rotate(run, wheel.top === 0 ? 2 : 0);
-        if (style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(2)) run.apply({ op: 'tap_slot', slotIdx: 2 });
-        run.step(.25);
+        if (run.battle && style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(2)) run.apply({ op: 'tap_slot', slotIdx: 2 });
+        if (run.battle) run.step(.25);
         pulse++;
       }
     }
@@ -95,6 +102,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const mean = read => (runs.reduce((sum, state) => sum + read(state), 0) / count).toFixed(2);
     const wins = runs.filter(state => state.settlement?.won).length;
     const lost = mean(state => state.battleReports.reduce((sum, battle) => sum + battle.wallLost, 0));
-    console.log(`${style}: ${wins}/${count} clears, mean gate HP ${mean(s => s.gateHp)}, damage before healing ${lost}, mean nodes ${mean(s => s.visitedNodeIds.length)}`);
+    const normal = runs.flatMap(state => state.battleReports.filter(report =>
+      state.actGraph.find(node => node.id === report.node).kind === 'battle'));
+    const idle = 100 * normal.reduce((n, r) => n + r.idleMs, 0) / Math.max(1, normal.reduce((n, r) => n + r.elapsedMs, 0));
+    const fallen = [1, 2, 3].map(act => runs.filter(state => !state.settlement?.won && state.actIndex === act).length);
+    console.log(`${style}: ${wins}/${count} clears, mean gate HP ${mean(s => s.gateHp)}, damage before healing ${lost}, ` +
+      `mean nodes ${mean(s => s.visitedNodeIds.length)}, defeats by act ${fallen.join('/')}, normal-fight idle ${idle.toFixed(1)}%`);
   }
 }

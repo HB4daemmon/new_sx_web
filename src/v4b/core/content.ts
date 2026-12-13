@@ -58,10 +58,11 @@ export const PASSIVE_FORBIDDEN_MODS: readonly ModId[] = ['lock', 'burst', 'hover
 export const PASSIVE_MAX_EQUIPPED = 2;
 /** 首发版本：盘上和行囊合计同时只给 1 件被动。 */
 export const PASSIVE_LAUNCH_OFFER_LIMIT = 1;
-/** 解锁队列（07 §一，待拍板）：第 4 趟剑碑、雷旗；第 7 趟玉壶、镇碑、龟甲。 */
+/** 被动首局前移：新玩家开局即有剑碑、雷旗、龟甲三件代表被动。 */
+export const PASSIVE_STARTERS: readonly ArtId[] = ['swordStele', 'thunderBanner', 'turtleShell'];
+/** 解锁队列：第 1 趟结算解锁玉壶、镇碑。 */
 export const PASSIVE_UNLOCKS: readonly (readonly [number, readonly ArtId[]])[] = [
-  [4, ['swordStele', 'thunderBanner']],
-  [7, ['riverVase', 'sealStele', 'turtleShell']],
+  [1, ['riverVase', 'sealStele']],
 ];
 
 export const BODY: Record<BodyId, UltId> = { sanxiu: 'guiyuan', yaotong: 'jiuzhuan', leigu: 'zixiao' };

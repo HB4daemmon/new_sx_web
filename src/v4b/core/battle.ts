@@ -1,5 +1,6 @@
 import { ART, BANNER_CAST, BELL_MIN_Z, FIRE_MIN_Z, FOX_DASH } from './content.js';
 import { ENEMIES as BASE_ENEMIES } from './data.js';
+import { DAO_BREAK_DAMAGE, DAO_MS, DAO_STAGES, DAO_STELE, DAO_TIDE, daoTide, daoTideHp } from './dao.js';
 import type { ArtId, EnemyId } from './ids.js';
 import {
   assertLedger, Wheel, type BusEvent, type CastKind, type EffectId, type ProjectileKind, type TickLedger,
@@ -29,6 +30,10 @@ const SHIELD_CHIP = .08;
 const VULNERABLE_FACTOR = 1.35;
 const LEFT_WALL_LANE = -0.35;
 const RIGHT_WALL_LANE = 2.35;
+/** 清场后下一波最迟这么久就压上来（动态清波）。 */
+export const PACE_LEAD_MS = 800;
+/** 清场提前拉下波时的小额灵石。 */
+export const PACE_STONES = 3;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
   { op: 'tap_cloud'; cloud: number | null } | { op: 'retreat' } | { op: 'puzzle_stop' };
 
@@ -40,17 +45,29 @@ export interface SpawnGroup {
   lane?: number;
   hp?: number;
   hitShield?: number;
+  /** Tactical wave (1-based). Untagged groups count as wave 1; the HUD and pacing read it. */
+  wave?: number;
 }
 
 export interface BattleSpec {
   groups: readonly SpawnGroup[];
   /** Optional title for battles outside the map. */
   title?: string;
+  /** Fixtures and the training dummy only: map fights end the moment the field is clear (no stand-still). */
   minMs?: number;
   maxMs?: number;
   puzzle?: Puzzle;
   puzzleTargetKind?: EnemyId;
   clouds?: number;
+  /** Boss fight: slaying this enemy routs the field and wins at once. */
+  boss?: EnemyId;
+  /** While the boss lives it calls these adds every `bossCallMs`. */
+  bossCall?: readonly EnemyId[];
+  bossCallMs?: number;
+  /** Act scaling for every spawn without an explicit hp (boss calls included). */
+  hpScale?: number;
+  /** 问道试剑: an immortal stele, an invincible gate and a fixed clock (see dao.ts). */
+  dao?: boolean;
 }
 
 export interface BattleSetup extends WheelSetup {
@@ -73,14 +90,15 @@ interface EnemyDef {
   hitShield?: number;
 }
 
-const ENEMIES: Record<EnemyId, EnemyDef> = {
-  crow: { ...BASE_ENEMIES.crow, hp: 56 },
-  bat: { ...BASE_ENEMIES.bat, hp: 40, speed: .165 },
-  fox: { ...BASE_ENEMIES.fox, hp: 180, speed: .125 },
-  golem: { ...BASE_ENEMIES.golem, hp: 330 },
-  banner: { ...BASE_ENEMIES.banner, hp: 270, armor: 0, hitShield: 3 },
-  boss: { ...BASE_ENEMIES.boss, hp: 1700 },
-  caveKing: { hp: 3000, speed: 0.025, armor: 2, dmg: 19, stays: true, elite: true },
+// 推进速度上调：开战 1–2 秒内妖物便进入中场，攻防拉扯不再等远景慢走。
+export const ENEMIES: Record<EnemyId, EnemyDef> = {
+  crow: { ...BASE_ENEMIES.crow, hp: 56, speed: .11 },
+  bat: { ...BASE_ENEMIES.bat, hp: 40, speed: .19 },
+  fox: { ...BASE_ENEMIES.fox, hp: 180, speed: .14 },
+  golem: { ...BASE_ENEMIES.golem, hp: 330, speed: .055 },
+  banner: { ...BASE_ENEMIES.banner, hp: 270, armor: 0, hitShield: 3, speed: .08 },
+  boss: { ...BASE_ENEMIES.boss, hp: 1700, speed: .022 },
+  caveKing: { hp: 3000, speed: 0.025, armor: 2, dmg: 16, stays: true, elite: true },
   heartDemon: { hp: 3500, speed: 0.021, armor: 2, dmg: 18, stays: true, elite: true },
 };
 
@@ -186,9 +204,12 @@ export type BattleEvent =
   | { type: 'wall'; damage: number; lane: number }
   | { type: 'shield'; remaining: number }
   | { type: 'puzzleUnlocked'; puzzle: Puzzle }
+  | { type: 'waveAdvance'; wave: number; stones: number }
+  | { type: 'bossRout'; uid: number; cleared: number }
+  | { type: 'daoBreak'; stage: number; armor: number; hitShield: number }
   | { type: 'finished'; outcome: Exit };
 
-type Spawn = Omit<SpawnGroup, 'count' | 'gapMs'> & { lane: number };
+type Spawn = Omit<SpawnGroup, 'count' | 'gapMs'> & { lane: number; wave: number };
 
 interface PuzzleProgress {
   condition: typeof PUZZLE_CONDITION[Puzzle];
@@ -232,9 +253,20 @@ export class Battle {
   private readonly projectileCounts = new Map<number, number>();
   private readonly arcHits = new Map<number, Set<number>>();
   private turtleShields = 0;
+  /** Highest wave already spawned (0 before the first). */
+  waveSpawned = 0;
+  readonly waveTotal: number;
+  private bossSlain: number | null = null;
+  private nextBossCallMs: number;
+  /** Highest passive tier per slot during this battle (战间保留底势). */
+  readonly passivePeak = [0, 0, 0, 0, 0];
+  /** 问道试剑 tallies; null outside the trial. */
+  readonly dao: { damage: number; peakDps: number; stage: number; stageDamage: number; steleUid: number;
+    recent: [number, number][]; tides: number } | null = null;
   readonly stats = {
     voidedMilli: 0, timeFullDantianMs: 0, redCount: 0, redTotalMs: 0,
     wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0, passiveTierTotal: 0, passivePulses: 0,
+    idleMs: 0, pacedMs: 0,
   };
 
   constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
@@ -268,13 +300,28 @@ export class Battle {
       for (let i = 0; i < group.count; i++) {
         this.spawns.push({
           atMs: group.atMs + i * group.gapMs, kind: group.kind,
-          lane: group.lane ?? Math.floor(random(streams, 'combatStream') * 3), hp: group.hp,
-          hitShield: group.hitShield ?? (veteran ? 3 : undefined),
+          lane: group.lane ?? Math.floor(random(streams, 'combatStream') * 3), hp: group.hp ?? this.scaledHp(group.kind),
+          hitShield: group.hitShield ?? (veteran ? 3 : undefined), wave: group.wave ?? 1,
         });
       }
     }
     this.spawns.sort((a, b) => a.atMs - b.atMs);
+    this.waveTotal = spec.groups.reduce((most, group) => Math.max(most, group.wave ?? 1), spec.groups.length ? 1 : 0);
+    this.nextBossCallMs = spec.bossCallMs ?? Infinity;
+    if (spec.dao) {
+      const stele = this.spawn(DAO_STELE.kind, DAO_STELE.lane, DAO_STELE.z, 1e9, { stones: 0 }, DAO_STAGES[0].hitShield);
+      stele.armor = DAO_STAGES[0].armor;
+      stele.controlledUntil = stele.immuneUntil = stele.nextActionMs = Infinity;
+      this.dao = { damage: 0, peakDps: 0, stage: 0, stageDamage: 0, steleUid: stele.uid, recent: [], tides: 0 };
+    }
   }
+
+  private scaledHp(kind: EnemyId) {
+    return this.spec.hpScale ? Math.round(ENEMIES[kind].hp * this.spec.hpScale) : undefined;
+  }
+
+  /** Current wave for the HUD: the newest spawned wave (1-based), never above the total. */
+  get waveCurrent() { return Math.max(1, Math.min(this.waveTotal, this.waveSpawned)); }
 
   get breakWindow() { return this.enemies.some(enemy => enemy.breakUntil > this.elapsedMs); }
   get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
@@ -380,8 +427,13 @@ export class Battle {
     this.elapsedMs += FRAME_MS;
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
       this.spawns.shift();
+      this.waveSpawned = Math.max(this.waveSpawned, spawn.wave);
       this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield);
     }
+    if (this.dao) this.daoFrame();
+    this.callBossAdds();
+    this.pace();
+    if (!this.enemies.length) this.stats.idleMs += FRAME_MS;
     this.guardGate();
     this.advanceEnemies();
     this.advanceEnemyProjectiles();
@@ -399,10 +451,80 @@ export class Battle {
     this.checkExit();
   }
 
+  /** Dynamic wave pacing: once the field is clear, the next spawn arrives within PACE_LEAD_MS. */
+  private pace() {
+    const next = this.spawns[0];
+    if (!next || this.dao || this.enemies.length || this.enemyProjectiles.length || this.wheel.puzzleLockActive) return;
+    const lead = next.atMs - this.elapsedMs;
+    if (lead <= PACE_LEAD_MS) return;
+    const shift = lead - PACE_LEAD_MS;
+    for (const spawn of this.spawns) spawn.atMs -= shift;
+    this.stats.pacedMs += shift;
+    if (next.wave <= this.waveSpawned) return;
+    const stones = this.suppressStones ? 0 : PACE_STONES;
+    this.events.push({ type: 'waveAdvance', wave: next.wave, stones });
+    if (stones) {
+      this.stonesEarned += stones;
+      this.events.push({ ...this.wheel.cause(), type: 'onEconomyOrHp', resource: 'stones', amount: stones });
+    }
+  }
+
+  /** A living boss calls adds on a fixed period; they carry no stones of their own. */
+  private callBossAdds() {
+    if (this.elapsedMs < this.nextBossCallMs) return;
+    this.nextBossCallMs += this.spec.bossCallMs ?? Infinity;
+    const boss = this.enemies.find(enemy => enemy.kind === this.spec.boss);
+    if (!boss) return;
+    (this.spec.bossCall ?? []).forEach((kind, i) => {
+      this.spawn(kind, (boss.lane + i) % 3, Math.max(0, Math.min(boss.z, .55) - .06 * (i % 2)), this.scaledHp(kind), { stones: 0 });
+    });
+  }
+
+  private daoFrame() {
+    const dao = this.dao!;
+    const stele = this.enemies.find(enemy => enemy.uid === dao.steleUid);
+    if (stele) stele.z = DAO_STELE.z;
+    const since = this.elapsedMs - DAO_TIDE.firstMs;
+    if (since >= 0 && since % DAO_TIDE.everyMs === 0 && this.enemies.length < DAO_TIDE.maxEnemies) {
+      const cycle = dao.tides++;
+      for (const lane of [0, 2]) {
+        daoTide(cycle).forEach((kind, i) => {
+          const enemy = this.spawn(kind, lane, Math.max(0, .12 - i * .03), undefined, { stones: 0 });
+          enemy.hp = enemy.maxHp = Math.round(enemy.maxHp * daoTideHp(cycle));
+        });
+      }
+    }
+    dao.recent = dao.recent.filter(([at]) => at > this.elapsedMs - 1000);
+  }
+
+  private daoHit(enemy: Enemy, damage: number) {
+    const dao = this.dao!;
+    const dealt = enemy.uid === dao.steleUid ? damage : Math.min(damage, Math.max(0, enemy.hp));
+    dao.damage += dealt;
+    dao.recent.push([this.elapsedMs, dealt]);
+    dao.peakDps = Math.max(dao.peakDps, dao.recent.reduce((sum, [, n]) => sum + n, 0));
+    if (enemy.uid !== dao.steleUid) return;
+    dao.stageDamage += damage;
+    if (dao.stageDamage < DAO_BREAK_DAMAGE) return;
+    // 破境波纹：碑换一身护体，伴生小怪被震退。
+    dao.stageDamage = 0;
+    dao.stage++;
+    const next = DAO_STAGES[dao.stage % DAO_STAGES.length];
+    enemy.armor = next.armor;
+    enemy.hitShield = next.hitShield;
+    for (const other of this.enemies) if (other !== enemy) other.z = Math.max(0, other.z - .06);
+    this.events.push({ type: 'daoBreak', stage: dao.stage, armor: next.armor, hitShield: next.hitShield });
+  }
+
   /** Explicit pulse entry point for headless fixtures. The frame driver calls this every 250 ms. */
   pulse(extraNaturalMilli = 0) {
     this.wheel.breakWindow = this.breakWindow;
     const ledger = this.wheel.pulse(extraNaturalMilli);
+    for (const slot of this.wheel.slots) {
+      if (this.wheel.kindOf(slot.index) === 'passive') {
+        this.passivePeak[slot.index] = Math.max(this.passivePeak[slot.index], this.wheel.passiveTier(slot.index));
+      }
+    }
     const passive = this.wheel.slots.reduce((best, slot) =>
       this.wheel.kindOf(slot.index) === 'passive' ? Math.max(best, this.wheel.passiveTier(slot.index)) : best, -1);
     if (passive >= 0) {
@@ -555,6 +677,7 @@ export class Battle {
   }
 
   protected damageGate(damage: number, lane: number) {
+    if (this.dao && this.shield <= 0) return; // 问道试剑：阵门无敌，护盾仍可被击碎以触发反震
     if (this.shield > 0) {
       this.shield--;
       this.turtleShields = Math.min(this.turtleShields, this.shield);
@@ -1014,7 +1137,9 @@ export class Battle {
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;
     if (armorBroken) enemy.armor = 0;
+    if (this.dao) this.daoHit(enemy, damage);
     enemy.hp -= damage;
+    if (enemy.uid === this.dao?.steleUid) enemy.hp = enemy.maxHp;
     this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken,
       ...(shielded ? { shieldRemaining: enemy.hitShield } : {}) });
     this.events.push({ type: 'onEnemyHit', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
@@ -1023,6 +1148,7 @@ export class Battle {
       this.unlockPuzzle();
     }
     if (enemy.hp <= 0) {
+      if (enemy.kind === this.spec.boss && this.bossSlain === null) this.bossSlain = enemy.uid;
       this.events.push({ type: 'kill', uid: enemy.uid, kind: enemy.kind, src: attack.src, lane: enemy.lane, z: enemy.z });
       this.events.push({ type: 'onEnemyKill', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
         enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind });
@@ -1072,15 +1198,35 @@ export class Battle {
   }
 
   private checkExit() {
+    if (this.dao) {
+      if (this.elapsedMs >= DAO_MS) this.finish('won');
+      return;
+    }
     if (this.gateHp <= 0) this.finish('lost');
+    else if (this.bossSlain !== null) this.rout();
     else if (this.elapsedMs >= (this.spec.minMs ?? FRAME_MS) && !this.spawns.length &&
-        !this.enemies.length && !this.enemyProjectiles.length) this.finish('won');
+        !this.enemies.length && !this.enemyProjectiles.length && !this.cloudsRemaining) this.finish('won');
     else if (this.elapsedMs >= (this.spec.maxMs ?? (this.spec.puzzle === 'treasure' ? 25_000 : 90_000))) {
       this.finish('timeout');
     }
   }
 
-  private finish(outcome: Exit) {
+  /** The boss has fallen: its retinue scatters, the tribulation clouds disperse, the battle is won. */
+  private rout() {
+    const cleared = this.enemies.length;
+    this.enemies.length = this.enemyProjectiles.length = this.zones.length = this.spawns.length = 0;
+    this.lockId = this.cloudLock = null;
+    for (const cloud of this.clouds) {
+      if (cloud.status !== 'gathering') continue;
+      cloud.status = 'severed';
+      this.events.push({ type: 'cloud', index: cloud.index, status: cloud.status });
+    }
+    this.events.push({ type: 'bossRout', uid: this.bossSlain!, cleared });
+    this.syncBreakWindow();
+    this.finish('won');
+  }
+
+  protected finish(outcome: Exit) {
     if (this.outcome) return;
     this.outcome = outcome;
     this.wheel.puzzleLockActive = false;

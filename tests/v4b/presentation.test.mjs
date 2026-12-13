@@ -228,10 +228,10 @@ test('clay interpolates live charge and entrance without changing combat or repl
 
     run.step(.35);
     draw(.01);
-    const enemy = run.battle.enemies[0];
+    const enemy = run.battle.enemies.at(-1); // the newest arrival is still fading in
     const sprite = view.foes.get(enemy.uid).sprite;
     const start = sprite.width;
-    assert.ok(sprite.alpha > 0 && sprite.alpha < .1);
+    assert.ok(sprite.alpha > 0 && sprite.alpha < .15);
     const hash = run.hash();
     draw(.5);
     assert.equal(run.hash(), hash);
@@ -241,8 +241,8 @@ test('clay interpolates live charge and entrance without changing combat or repl
     assert.equal(sprite.alpha, 1);
     const hit = view.enemies[0];
     assert.ok(hit.w >= 44 && hit.h >= 44);
-    assert.equal(hit.x + hit.w / 2, sprite.x);
-    assert.equal(hit.y + hit.h / 2, sprite.y - sprite.height / 2);
+    assert.ok(Math.abs(hit.x + hit.w / 2 - sprite.x) < 1e-6);
+    assert.ok(Math.abs(hit.y + hit.h / 2 - (sprite.y - sprite.height / 2)) < 1e-6);
     run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
     run.step(.15);
     draw(.125);

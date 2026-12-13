@@ -490,6 +490,19 @@ export class BattleView {
           }
           break;
         }
+        case 'waveAdvance':
+          // 清场即拉下波：轻快提示，不停帧。
+          this.stamp(event.stones ? `速清！下波来袭 +${event.stones}` : '速清！下波来袭', 44);
+          this.play('tier2');
+          break;
+        case 'bossRout':
+          this.stamp('首领伏诛 · 群妖溃散', 56);
+          break;
+        case 'daoBreak':
+          this.effects.burst({ x: L.cx, y: L.lineY - 60 }, 130, 'ring', event.hitShield ? '#58fff1' : C.gold, true, this.simple);
+          this.stamp(event.armor ? '破境波纹 · 碑覆重甲' : event.hitShield ? '破境波纹 · 玄符护碑' : '破境波纹', 48);
+          this.play('drum', true, 30);
+          break;
         case 'fireField':
           for (const lane of event.lanes) this.fireAge[lane] = 0;
           this.play('fire');

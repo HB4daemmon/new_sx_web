@@ -271,7 +271,7 @@ test('node checkpoints reload atomically and profile migration reveals first-set
   assert.equal(storage.writes, 2);
   resumed.apply({ op: 'retreat' });
   assert.equal(storage.writes, 3);
-  assert.deepEqual(resumed.state.settlement.unlocks, FIRST_UNLOCKS);
+  assert.deepEqual(resumed.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
   assert.equal(resumed.profile.totalRuns, 1);
   const saved = Run.resume(storage);
   assert.equal(saved.hash(), resumed.hash());
@@ -305,7 +305,8 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
     assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
     assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.tribulationClouds, 3);
-    assert.ok(run.state.frame * 10 >= 270_000 && run.state.frame * 10 <= 520_000);
+    // 无罚站、动态清波：八场战斗合计约三分半钟。
+    assert.ok(run.state.frame * 10 >= 170_000 && run.state.frame * 10 <= 330_000);
     assert.equal(run.profile.clearedAct3Count, 1);
   }
   const run = new Run(3, { profile: createProfile() });
@@ -383,7 +384,7 @@ test('death settlement emits numeric diagnoses and the concrete next-run items',
   assert.ok(run.apply({ op: 'drag', dir: -1, teethPassed: 1, targetSlotIdx: 4 }));
   run.step(70);
   assert.equal(run.state.settlement.outcome, 'lost');
-  assert.deepEqual(run.state.settlement.unlocks, FIRST_UNLOCKS);
+  assert.deepEqual(run.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
   assert.equal(run.state.gateHp, 0);
   assert.deepEqual(run.state.settlement.diagnoses.find(item => item.id === 'gateLeak')?.params,
     { node: 'n1_firstFight', hp: 100 });
@@ -505,11 +506,16 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
   assert.equal(run.battle.wheel.emberPoolMilli, 4000);
   const [kill] = run.drainLedgers().flatMap(ledger => ledger.embers.lines);
   assert.equal(kill.kind, 'kill_income');
+  // The opening fight is no longer survivable idle: dismiss the remaining waves, then let the field clear.
+  run.step(1);
+  run.battle.spawns.length = 0;
+  run.battle.enemies.length = 0;
   run.step(50);
   assert.equal(run.state.phase, 'offer');
   assert.ok(run.apply({ op: 'skip' }));
   assert.equal(run.state.phase, 'map');
-  assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 0, 36_000, 0, 36_000]);
+  // 雷印已出手且战斗清场即结束，来不及蓄满：只有未动的满封（槽 2）带入下一战。
+  assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 0, 36_000, 0, 0]);
   assert.equal(run.state.emberPoolMilli, 4000);
   assert.equal(run.drainLedgers().at(-1).tick, Math.floor(run.state.battleReports[0].elapsedMs / 250));
   const resumed = Run.resume(storage);
@@ -566,7 +572,7 @@ const tapEnemy = (battle, enemy) => battle.apply({ op: 'tap_enemy', enemyUid: en
 test('a pipe bound to an empty slot can tap through the real heart demon first window', () => {
   const setup = { bodyId: 'yaotong', realm: 'jindan', slots: [{ art: 'pipe', boundTargetSlotIdx: 2 }] };
   const battle = new Battle(heartSpec, setup, createStreams(2));
-  battle.step(4.49);
+  battle.step(4.09); // the demon now appears at 0.1 s and telegraphs 4 s later
   const demon = battle.enemies.find(enemy => enemy.kind === 'heartDemon');
   assert.ok(tapEnemy(battle, demon));
   assert.equal(battle.wheel.puzzleLockActive, true);
@@ -588,7 +594,7 @@ test('a pipe bound to an empty slot can tap through the real heart demon first w
   assert.equal(battle.outcome, null);
 
   const untapped = new Battle(heartSpec, setup, createStreams(2));
-  untapped.step(5.75);
+  untapped.step(5.35);
   assert.equal(untapped.wheel.puzzleLockActive, true);
   assert.ok(untapped.gateHp < battle.gateHp);
   untapped.step(90);

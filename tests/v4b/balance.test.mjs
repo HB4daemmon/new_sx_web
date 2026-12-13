@@ -4,36 +4,37 @@ import { playFirstRun } from './bot-p1.mjs';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
 
-test('both openings punish inaction and reward timed rotation across the 24 bot seeds', () => {
-  const samples = [];
-  for (let seed = 1; seed <= 24; seed++) {
-    const idle = playFirstRun(seed, { style: 'idle' }).run.state;
-    assert.equal(idle.settlement?.outcome, 'lost', `seed ${seed}: idle must lose to gate damage`);
-    assert.equal(idle.gateHp, 0);
-    assert.equal(idle.visitedNodeIds.length, 2, 'the opening is recoverable, the second fight needs armor break');
-
-    const active = playFirstRun(seed).run.state;
-    assert.equal(active.settlement?.won, true, `seed ${seed}: scripted bot must clear`);
-    assert.equal(active.visitedNodeIds.length, 12);
-    assert.ok(active.gateHp >= 70);
-    assert.ok(active.battleReports.reduce((n, b) => n + b.interrupts, 0) >= 10);
-    for (const style of ['light', 'random']) {
-      const lazy = playFirstRun(seed, { style }).run.state;
-      assert.equal(lazy.phase, 'settlement');
-      assert.equal(lazy.settlement?.won, true, `seed ${seed}: ${style} must clear`);
-      assert.deepEqual(lazy.visitedNodeIds, active.visitedNodeIds);
-      const hpCost = active.gateHp - lazy.gateHp;
-      const wallLost = lazy.battleReports.reduce((n, b) => n + b.wallLost, 0);
-      assert.ok(hpCost >= 10 && wallLost >= 20, `seed ${seed}: ${style} should cost gate HP`);
-      samples.push({ route: seed % 2, style, hpCost, wallLost });
+test('difficulty gradient over the 24 bot seeds: idle falls in act 1, lazy play breaks in acts 2–3, rotation clears under pressure', () => {
+  const play = style => Array.from({ length: 24 }, (_, i) => playFirstRun(i + 1, { style }).run.state);
+  for (const state of play('idle')) {
+    assert.equal(state.settlement?.outcome, 'lost', `${state.seed}: idle must lose to gate damage`);
+    assert.equal(state.gateHp, 0);
+    assert.ok(state.visitedNodeIds.length <= 2, `${state.seed}: idle falls in the first two fights of act 1`);
+  }
+  for (const style of ['light', 'random']) {
+    const runs = play(style);
+    const wins = runs.filter(state => state.settlement?.won).length;
+    assert.ok(wins <= 12, `${style}: ${wins}/24 clears, lazy play must not clear at will`);
+    for (const state of runs.filter(state => !state.settlement?.won)) {
+      assert.equal(state.settlement?.outcome, 'lost');
+      assert.ok(state.actIndex >= 2, `${style} seed ${state.seed}: the real defeats come in acts 2–3`);
     }
   }
-  // 全屏飞剑能提前清掉个别波次。按路线分别核对两种操作的平均代价。
-  for (const route of [0, 1]) for (const style of ['light', 'random']) {
-    const group = samples.filter(s => s.route === route && s.style === style);
-    assert.ok(group.reduce((n, s) => n + s.hpCost, 0) >= 15 * group.length);
-    assert.ok(group.reduce((n, s) => n + s.wallLost, 0) >= 30 * group.length);
+  const rotation = play('rotation');
+  const cleared = rotation.filter(state => state.settlement?.won);
+  assert.ok(cleared.length >= 22, `rotation ${cleared.length}/24`);
+  const meanHp = cleared.reduce((n, state) => n + state.gateHp, 0) / cleared.length;
+  assert.ok(meanHp >= 45 && meanHp <= 85, `rotation mean gate HP ${meanHp}`);
+  assert.ok(cleared.some(state => state.gateHp < 100), 'no longer a full-HP stroll');
+  for (const state of cleared) {
+    assert.equal(state.visitedNodeIds.length, 12);
+    assert.ok(state.battleReports.reduce((n, b) => n + b.interrupts, 0) >= 10);
   }
+  // 普通战空场率 < 12%：动态清波把发呆压到每次换波的 0.8 秒。
+  const normal = rotation.flatMap(state => state.battleReports.filter(report =>
+    state.actGraph.find(node => node.id === report.node).kind === 'battle'));
+  const idle = normal.reduce((n, r) => n + r.idleMs, 0) / normal.reduce((n, r) => n + r.elapsedMs, 0);
+  assert.ok(idle < .12, `normal-fight idle ${idle}`);
 });
 
 test('one full seal interrupts and cracks the locked golem without erasing the elite wave', () => {

@@ -1,4 +1,5 @@
-import { PASSIVE_UNLOCKS } from './content.js';
+import { PASSIVE_STARTERS, PASSIVE_UNLOCKS } from './content.js';
+import { DAO_BOARD_MAX, DAO_RANK_NAMES, type DaoEntry } from './dao.js';
 import {
   ART_IDS, BODY_IDS, LOT_IDS, MOD_IDS, RELIC_IDS, ULT_IDS,
   type ArtId, type BodyId, type LotId, type ModId, type RelicId, type UltId,
@@ -29,6 +30,8 @@ export interface ProfileState {
   veinContract: { mode: 'none'; bannedEngine: null; preferredEngine: null };
   season: { activeSeasonId: 's1'; seasonPoints: number; claimedSeasonMilestones: string[] };
   settings: { spiritSlowCruise: boolean; sfxEnabled: boolean; screenShakeLevel: 0 | 1 | 2 };
+  /** 问道榜：本地 Top 10，按总伤害降序。 */
+  daoBoard: DaoEntry[];
 }
 
 export interface UnlockBatch {
@@ -36,7 +39,7 @@ export interface UnlockBatch {
   mods: ModId[];
   relics: RelicId[];
   shortShare: boolean;
-  /** Passive artifacts unlocked by this settlement (第 4 / 7 趟); omitted when none. */
+  /** Passive artifacts unlocked by this settlement (第 1 趟); omitted when none. */
   arts?: ArtId[];
 }
 
@@ -50,13 +53,35 @@ export const FIRST_UNLOCKS = {
 export function createProfile(): ProfileState {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION, totalRuns: 0, clearedAct3Count: 0, bestEndlessFloor: 0,
-    unlockedBodies: ['sanxiu'], unlockedArtifacts: ['sword', 'fire', 'greatsword', 'bell'],
+    unlockedBodies: ['sanxiu'], unlockedArtifacts: ['sword', 'fire', 'greatsword', 'bell', ...PASSIVE_STARTERS],
     unlockedMods: [], unlockedRelics: [], unlockedDantians: ['guiyuan'], unlockedOmens: [],
     unlockedActs: [1, 2, 3], shortShareUnlocked: false, enlightenments: [],
     veinContract: { mode: 'none', bannedEngine: null, preferredEngine: null },
     season: { activeSeasonId: 's1', seasonPoints: 0, claimedSeasonMilestones: [] },
     settings: { spiritSlowCruise: false, sfxEnabled: true, screenShakeLevel: 2 },
+    daoBoard: [],
   };
+}
+
+const finite = (value: unknown, max = 1e12): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
+
+function daoEntry(value: unknown): DaoEntry | null {
+  const item = record(value);
+  if (!finite(item.damage) || !finite(item.peakDps) || !finite(item.at, 8.64e15) ||
+      !DAO_RANK_NAMES.includes(item.rank as DaoEntry['rank']) || !BODY_IDS.includes(item.bodyId as BodyId)) return null;
+  return { damage: item.damage, peakDps: item.peakDps, rank: item.rank as DaoEntry['rank'], bodyId: item.bodyId as BodyId,
+    arts: ids(item.arts, ART_IDS).slice(0, 5), at: item.at };
+}
+
+const byDamage = (a: DaoEntry, b: DaoEntry) => b.damage - a.damage || a.at - b.at;
+
+/** Inserts one 问道试剑 result. Returns its 1-based rank on the board (0 when it fell off) and whether it beat the best. */
+export function recordDao(profile: ProfileState, entry: DaoEntry) {
+  const best = profile.daoBoard[0]?.damage ?? 0;
+  const board = [...profile.daoBoard, entry].sort(byDamage).slice(0, DAO_BOARD_MAX);
+  profile.daoBoard = board;
+  return { place: board.indexOf(entry) + 1, record: entry.damage > best };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -93,7 +118,8 @@ export function migrate(value: unknown): ProfileState {
     ...base,
     totalRuns, clearedAct3Count: counter(old.clearedAct3Count), bestEndlessFloor: counter(old.bestEndlessFloor),
     unlockedBodies: ids(old.unlockedBodies, BODY_IDS, base.unlockedBodies),
-    unlockedArtifacts: ids(old.unlockedArtifacts, ART_IDS, base.unlockedArtifacts),
+    unlockedArtifacts: ids(old.unlockedArtifacts, ART_IDS,
+      [...base.unlockedArtifacts, ...(totalRuns ? PASSIVE_UNLOCKS.flatMap(([runs, arts]) => runs <= totalRuns ? arts : []) : [])]),
     unlockedMods: ids(old.unlockedMods, MOD_IDS, totalRuns ? FIRST_UNLOCKS.mods : []),
     unlockedRelics: ids(old.unlockedRelics, RELIC_IDS, totalRuns ? FIRST_UNLOCKS.relics : []),
     unlockedDantians: ids(old.unlockedDantians, ULT_IDS, base.unlockedDantians),
@@ -108,6 +134,8 @@ export function migrate(value: unknown): ProfileState {
       sfxEnabled: settings.sfxEnabled !== false,
       screenShakeLevel: settings.screenShakeLevel === 0 || settings.screenShakeLevel === 1 ? settings.screenShakeLevel : 2,
     },
+    daoBoard: (Array.isArray(old.daoBoard) ? old.daoBoard.map(daoEntry).filter((e): e is DaoEntry => !!e) : [])
+      .sort(byDamage).slice(0, DAO_BOARD_MAX),
   };
 }
 
