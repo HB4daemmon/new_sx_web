@@ -362,7 +362,7 @@ export class WheelView {
 
     this.drawSweep(L.cx, y, geometry, dt);
     const total = wheel?.dantianTotalMilli ?? run.state.carryOver.dantianChargeMilli + run.state.carryOver.pipeMilli;
-    const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / 15 : total / WHEEL_PHYSICS.DANTIAN_CAP;
+    const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP : total / WHEEL_PHYSICS.DANTIAN_CAP;
     this.drawDantian(L.cx, y, L.danR, ratio, wheel?.canUseUltimate ? COPY.ults[wheel.ultId].verb : '',
       seconds, dt, !!options.simple, run.battle?.guardRemainingMs ?? null);
 

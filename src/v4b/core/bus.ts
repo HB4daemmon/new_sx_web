@@ -187,7 +187,7 @@ export class Wheel {
   private nextCausalId = 1;
   private readonly delayed: ScheduledCast[] = [];
   /** Last reported passive tier per slot, so every rise or drop is announced exactly once. */
-  private readonly passiveSeen: number[];
+  private readonly passiveSeen: number[] = [];
   events: BusEvent[] = [];
   ledger: TickLedger;
 
@@ -206,15 +206,28 @@ export class Wheel {
     this.abacusMilli = setup.abacusMilli ?? 0;
     this.emberPoolMilli = setup.emberPoolMilli ?? 0;
     this.mainProjectiles = setup.mainProjectiles ?? 0;
+    this.syncTiers();
+    this.ledger = this.newLedger();
+  }
+
+  private syncTiers() {
     this.triActive = this.hasThreeColors();
-    this.passiveSeen = this.slots.map(slot => isPassiveSlot(slot) ? passiveTierOf(slot) : 0);
     for (const slot of this.slots) {
-      // A pre-battle starting state (起势符, 顺风签) never pays out milestone beads.
+      // Starting or restored charges never pay out milestone beads.
+      const tier = this.passiveSeen[slot.index] = this.passiveTier(slot.index);
       if (!isPassiveSlot(slot)) continue;
-      const tier = passiveTierOf(slot);
       PP.MILESTONES.forEach((milestone, bit) => { if (tier >= milestone) slot.passiveMilestonesHit |= 1 << bit; });
     }
+  }
+
+  /** Restore between actions only. Prior ledgers stay immutable and any ready bursts pay from the new opening. */
+  rebaseCharges() {
+    this.syncTiers();
+    this.pipePending = this.pipeMilli > 0;
+    if (this.dantianTotalMilli === P.DANTIAN_CAP) this.awaitingSpill = false;
+    this.events = [];
     this.ledger = this.newLedger();
+    return this.resolveExpiredBursts() ?? this.end();
   }
 
   stacks(id: RelicId) {
@@ -691,7 +704,7 @@ export class Wheel {
   private milestoneBead(bit: number) {
     if (this.bodyId === 'leigu') {
       // 雷骨道体不用丹田灵量：溅珠改为雷势。
-      this.leiguMomentum = Math.min(15, this.leiguMomentum + PP.LEIGU_BEAD_MOMENTUM[bit]);
+      this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + PP.LEIGU_BEAD_MOMENTUM[bit]);
       return;
     }
     const issued = this.issue(PP.BEAD_MILLI[bit]);
@@ -723,7 +736,7 @@ export class Wheel {
           if (tier < 8) { slot.passiveTimer = 0; break; }
           slot.passiveTimer++;
           if (this.bodyId === 'leigu') {
-            if (slot.passiveTimer % 8 === 0) this.leiguMomentum = Math.min(15, this.leiguMomentum + 1);
+            if (slot.passiveTimer % 8 === 0) this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
             break;
           }
           // 百川归海：守恒搬运，丹田满就停。
@@ -944,7 +957,7 @@ export class Wheel {
     this.lastLeiguInputMs = elapsedMs;
     if (reversed || this.lastLeiguPulse >= this.tick || teethPassed <= this.stagedTeeth) return;
     this.lastLeiguPulse = this.tick;
-    this.leiguMomentum = Math.min(15, this.leiguMomentum + teethPassed - this.stagedTeeth);
+    this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + teethPassed - this.stagedTeeth);
     this.stagedTeeth = teethPassed;
   }
 

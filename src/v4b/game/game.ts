@@ -21,6 +21,7 @@ import { battleHud, eventScreen, hud, lotScreen, nodePanel, realmScreen, routeMa
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
 import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
+import type { mountWorkbench } from './workbench.js';
 
 extensions.add(TickerPlugin);
 type Scene = Run['state']['phase'] | 'loading' | 'title' | 'realm' | 'tune';
@@ -94,7 +95,7 @@ const validStats = (value: unknown): value is ReturnType<typeof emptyStats> =>
     return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   });
 
-export function startGame(platform: PlatformAdapter, wechat = false) {
+export function startGame(platform: PlatformAdapter, wechat = false, mount?: typeof mountWorkbench) {
   const app = new Application<WebGLRenderer>();
   const viewportLayer = new Container();
   const viewportClip = ink();
@@ -191,6 +192,42 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   let stagedSlots = [...SLOT_INDICES];
   const swaps: { left: SlotIndex; right: SlotIndex }[] = [];
 
+  // Keep the live expedition (including unsaved edits) separate from every in-memory trial.
+  let restoreExpedition: (() => void) | undefined;
+  const workbench = mount?.({
+    get paused() { return paused; },
+    pause,
+    play(trial) {
+      platform.audio.unlock();
+      if (!restoreExpedition) {
+        const previous = { run, stats, streak: { ...streak }, lastVoidedMilli, tune, bagPage, eventSlot,
+          selectedCard, selectedNode, stagedSlots, swaps: [...swaps], timeScale, holdPresentation };
+        const destination = scene === 'battle' && !run?.battle ? afterBattle : scene === 'loading' ? 'title' : scene;
+        restoreExpedition = () => {
+          restoreExpedition = undefined;
+          ({ run, stats, lastVoidedMilli, timeScale, holdPresentation } = previous);
+          Object.assign(streak, previous.streak);
+          simBacklog = simResidue = simStall = 0;
+          pause(destination === 'battle');
+          void show(destination, () => {
+            ({ tune, bagPage, eventSlot, selectedCard, selectedNode, stagedSlots } = previous);
+            swaps.splice(0, swaps.length, ...previous.swaps);
+          });
+        };
+      }
+      run = trial;
+      stats = emptyStats();
+      streak.combo = 0;
+      streak.lastKill = -1000;
+      simBacklog = simResidue = simStall = lastVoidedMilli = 0;
+      timeScale = 1;
+      holdPresentation = false;
+      pause(false);
+      void show('battle');
+    },
+    exit() { restoreExpedition?.(); },
+  });
+
   const clear = (layer: Container) => {
     // mapPanel is a long-lived layer: detach it, never destroy it.
     for (const child of layer.removeChildren()) if (child !== mapPanel) child.destroy({ children: true });
@@ -247,7 +284,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     book = undefined;
     clear(overlay);
     overlay.scale.set(1);
-    if (!paused) return;
+    workbench?.sync(scene, paused);
+    if (!paused || workbench?.openNow) return;
     modalAge = 0;
     if (visible) app.start();
     const { x, y, w, h } = stage.safe;
@@ -275,7 +313,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       return;
     }
     const settings = pausePage === 'settings';
-    const items = settings ? 2 : run ? 3 : 2;
+    const items = settings ? 2 : 2 + Number(!!run) + Number(!!workbench);
     const r = { x: x + 24, y: y + h / 2 - (76 + items * 53) / 2, w: w - 48, h: 76 + items * 53 };
     panel(overlay, r);
     rule(overlay, center, r.y + 36, 47, 113);
@@ -292,6 +330,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     } else {
       control('resume', COPY.ui.resume, row(0), () => pause(false));
       if (run) control('art-book', COPY.ui.artBook, row(1), () => redraw('book'), false);
+      if (workbench) control(workbench.id, workbench.label, row(items - 2), workbench.open, false);
       control('settings', COPY.ui.settings, row(items - 1), () => redraw('settings'), false);
     }
   }
@@ -629,7 +668,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     }
   }
 
-  async function show(next: Exclude<Scene, 'loading'>) {
+  async function show(next: Exclude<Scene, 'loading'>, restoreDraft?: () => void) {
     intended = next;
     loadFailed = null;
     confirmStart = false;
@@ -651,7 +690,8 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       stagedSlots = [...SLOT_INDICES];
       swaps.length = 0;
     }
-    const retainBattle = combatScene(scene) && combatScene(next) && !!battleView && next !== 'battle';
+    restoreDraft?.();
+    const retainBattle = !restoreDraft && combatScene(scene) && combatScene(next) && !!battleView && next !== 'battle';
     if (!retainBattle) {
       battleView?.destroy();
       battleView = undefined;
@@ -670,6 +710,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       atlas = undefined;
       useMaterials(undefined);
       scene = 'loading';
+      workbench?.sync(scene, paused);
       refresh();
       if (visible && paused) app.render();
       let loaded: SceneAtlas;
@@ -1193,7 +1234,10 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (scene === 'battle' && run) {
       if (!run.battle) {
         slowRemaining -= dt * Math.max(1, Math.sqrt(timeScale));
-        if (slowRemaining <= 0) void show(afterBattle);
+        if (slowRemaining <= 0) {
+          if (restoreExpedition) workbench!.open();
+          else void show(afterBattle);
+        }
       } else if (timeScale) {
         simulating = true;
         // ticker.elapsedMS is the uncapped wall delta (deltaMS is clamped by minFPS); the 35 ms cap on dt is for
@@ -1233,6 +1277,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     if (!paused) app.start();
     const audio = platform.audio.playCue ? Promise.resolve() : platform.audio.preloadSfx(SOUND_FILE);
     await Promise.all([show('title'), audio]);
+    workbench?.ready(platform.launchQuery());
   });
 
   const debug = Object.freeze({

@@ -10,6 +10,57 @@
 </head>
 <body style="--safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px)">
 <div id="stage"><canvas id="game" aria-label="{subtitle}"></canvas></div>
+<button id="trial-launch" type="button" aria-haspopup="dialog" aria-controls="trial-drawer" disabled>试剑台</button>
+<dialog id="trial-drawer" aria-labelledby="trial-title">
+  <header>
+    <div><h1 id="trial-title">试剑台</h1><small>独立试炼 · 不写入历练存档</small></div>
+    <button id="trial-close" autofocus>关闭</button>
+  </header>
+  <div class="trial-scroll">
+    <p id="trial-result" role="status" hidden></p>
+    <h2>体验预设</h2>
+    <div id="trial-presets"></div>
+    <p id="trial-hint"></p>
+    <div class="trial-pair">
+      <label>道体<select id="trial-body"></select></label>
+      <label>境界<select id="trial-realm"></select></label>
+    </div>
+    <h2>五槽配装 <small>首槽起手</small></h2>
+    <div id="trial-slots"></div>
+    <p id="trial-rules"></p>
+    <label class="trial-warm"><input id="trial-warm" type="checkbox" checked>起手满红封、被动 8 阶</label>
+    <small>浅口窍被动最高 6 阶，心魔入场仍会清空红封。</small>
+    <details>
+      <summary>修仙奇珍 <small id="trial-count"></small></summary>
+      <div id="trial-relics"></div>
+    </details>
+  </div>
+  <footer>
+    <label>战场<select id="trial-scene"></select></label>
+    <div class="trial-row">
+      <button id="trial-exit" hidden>退出试剑</button>
+      <button id="trial-start">立即试剑</button>
+    </div>
+  </footer>
+</dialog>
+<aside id="trial-tools" aria-label="试剑工具" hidden>
+  <button id="trial-toggle" aria-controls="trial-actions" aria-expanded="false">试剑台 ▸</button>
+  <div id="trial-actions" hidden>
+    <div class="trial-row">
+      <button id="trial-dantian">满丹田</button>
+      <button id="trial-seals">满红封</button>
+      <button id="trial-heal">阵门回满</button>
+      <button id="trial-lock" aria-label="阵门锁血" aria-pressed="false">锁血</button>
+    </div>
+    <div class="trial-row" id="trial-tiers"><span>被动</span></div>
+    <div class="trial-row">
+      <select id="trial-enemy" aria-label="刷怪种类"></select>
+      <button id="trial-spawn">刷怪</button>
+      <button id="trial-clear">清场</button>
+      <button id="trial-back">返回配装</button>
+    </div>
+  </div>
+</aside>
 <script type="module" src="game.js"></script>
 </body>
 </html>

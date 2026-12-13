@@ -170,10 +170,10 @@ export class BattleView {
     this.cut.mask = this.cutMask;
     this.cut.visible = false;
     const node = run.currentNode && COPY.nodes[run.currentNode.id];
-    this.intro.text = node?.banner ?? node?.title ?? '';
+    this.intro.text = run.battle?.spec.title ?? node?.banner ?? node?.title ?? '';
     const affairs = run.state.worldState.unfinishedAffairs.map(a => a.kind === 'ambush' ? '守墓伏兵来袭' :
       a.kind === 'debt' ? '商盟催债' : a.kind === 'escort_vow' ? '客剑驰援' : '山野献礼');
-    this.subtitle.text = affairs.join(' · ') || node?.bannerSub || '';
+    this.subtitle.text = run.battle?.spec.title ? '' : affairs.join(' · ') || node?.bannerSub || '';
     this.original = run.battle ?? undefined;
     this.danTotal = run.battle?.wheel.dantianTotalMilli ?? 0;
     this.danReady = !!run.battle?.wheel.canUseUltimate;

@@ -23,7 +23,8 @@ export async function makeDriver(browser, { width = 393, height = 852, seed = 7,
     return read();
   };
   const load = (style = theme) => {
-    const url = new URL(`index.html?seed=${seed}&debug=1`, base);
+    // Enable the simulation clock controls while keeping the expedition canvas interactive on launch.
+    const url = new URL(`index.html?seed=${seed}&debug=1&workbench=0`, base);
     if (style) url.searchParams.set('theme', style);
     return page.goto(url.href);
   };

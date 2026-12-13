@@ -79,7 +79,7 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
 export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, pause: () => void) {
   const { x, y, w } = s.safe;
   const battle = run.battle!;
-  const title = run.currentNode ? COPY.nodes[run.currentNode.id].title : '';
+  const title = battle.spec.title ?? (run.currentNode ? COPY.nodes[run.currentNode.id].title : '');
   const starts = [...new Set(battle.spec.groups.map(group => group.atMs))].sort((a, b) => a - b);
   const header = w - 73;
   ceramic(root, { x, y, w: header, h: 55 }, 'teal');
@@ -103,7 +103,7 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
   let delay = 0;
   const update = (dt = 0) => {
     const current = Math.max(1, starts.filter(time => time <= battle.elapsedMs).length);
-    wave.text = format(COPY.ui.wave, { current, total: starts.length });
+    wave.text = starts.length ? format(COPY.ui.wave, { current, total: starts.length }) : `${Math.floor(battle.elapsedMs / 1000)} s`;
     const hp = Math.max(0, Math.ceil(battle.gateHp));
     const limit = run.state.gateMaxHp;
     const ratio = Math.min(1, hp / limit);

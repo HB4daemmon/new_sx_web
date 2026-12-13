@@ -1,4 +1,4 @@
-import { Battle, type BattleCommand, type BattleEvent } from './battle.js';
+import { Battle, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
 import type { RelicStacks, TickLedger } from './bus.js';
 import { FrameClock } from './clock.js';
 import { ART, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_LAUNCH_OFFER_LIMIT, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
@@ -734,7 +734,7 @@ export class Run {
         s.carryOver.manualSealedChargeMilli[slot.index] = 0;
       }
     }
-    this.battle = new Battle(spec, {
+    this.battle = this.createBattle(spec, {
       slots: s.slots, bodyId: s.bodyId, realm: s.realm, top: s.activeSlotIndex, lastPlayerDir: s.lastPlayerDir,
       relics: s.relics, bridgeTarget: s.bridgeTarget, dantianMilli: s.carryOver.dantianChargeMilli,
       pipeMilli: s.carryOver.pipeMilli, emberPoolMilli: s.emberPoolMilli,
@@ -743,9 +743,13 @@ export class Run {
       shield: (isFirstBattle && s.omenId === 'shouzhuo' ? 2 : 0) + Number(node.kind !== 'boss' && world.factions[node.faction] === 'ally'),
       suppressStones: s.actIndex === 1 && s.omenId === 'shouzhuo',
       guestSword: s.worldState.righteousGuestSwordNextFight,
-    }, s.rngStreams);
+    });
     s.carryOver.puzzleLockActive = this.battle.wheel.puzzleLockActive;
     return true;
+  }
+
+  protected createBattle(spec: BattleSpec, setup: BattleSetup) {
+    return new Battle(spec, setup, this.state.rngStreams);
   }
 
   private buy(index: number, credit: boolean, slotIdx?: SlotIndex) {

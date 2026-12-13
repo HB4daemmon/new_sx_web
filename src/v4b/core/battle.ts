@@ -41,6 +41,8 @@ export interface SpawnGroup {
 
 export interface BattleSpec {
   groups: readonly SpawnGroup[];
+  /** Optional title for battles outside the map. */
+  title?: string;
   minMs?: number;
   maxMs?: number;
   puzzle?: Puzzle;
@@ -194,7 +196,7 @@ export class Battle {
   refundedStones = 0;
   stonesEarned = 0;
   private readonly spawns: Spawn[] = [];
-  private zones: Zone[] = [];
+  protected zones: Zone[] = [];
   private nextId = 1;
   private readonly clock = new FrameClock();
   private preStakedStones: 0 | 25;
@@ -386,7 +388,7 @@ export class Battle {
     return ledger;
   }
 
-  private syncBreakWindow() {
+  protected syncBreakWindow() {
     const wasOpen = this.wheel.breakWindow;
     this.wheel.breakWindow = this.breakWindow;
     if (wasOpen && !this.wheel.breakWindow && this.gateHp > 0) {
@@ -483,7 +485,7 @@ export class Battle {
     }
   }
 
-  private damageGate(damage: number, lane: number) {
+  protected damageGate(damage: number, lane: number) {
     if (this.shield > 0) {
       this.shield--;
       this.turtleShields = Math.min(this.turtleShields, this.shield);
@@ -508,7 +510,7 @@ export class Battle {
     this.events.push({ ...this.wheel.cause(), type: 'onEconomyOrHp', resource: 'gateHp', amount: -actual });
   }
 
-  private consumeWheelEvents(ledger: TickLedger) {
+  protected consumeWheelEvents(ledger: TickLedger) {
     this.lastLedger = ledger;
     this.ledgers.push(ledger);
     this.stats.voidedMilli += ledger.voided;
@@ -966,7 +968,7 @@ export class Battle {
     if (this.lockId === enemy.uid) this.lockId = null;
   }
 
-  private unlockPuzzle() {
+  protected unlockPuzzle() {
     if (!this.wheel.puzzleLockActive || !this.spec.puzzle) return;
     this.wheel.puzzleLockActive = false;
     this.events.push({ type: 'puzzleUnlocked', puzzle: this.spec.puzzle });
