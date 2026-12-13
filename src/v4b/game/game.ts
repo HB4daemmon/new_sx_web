@@ -5,6 +5,7 @@ import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type NodeId } from '../core/ids.js';
+import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
 import { SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
@@ -518,6 +519,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       label(content, '调阵易位', cx, y - 3, { size: 27, kai: true, color: C.gold, outline: true });
       label(content, tune.selectedBag ? COPY.ui.bagHint : COPY.ui.tuneHint, cx, y + 29, { size: 13, outline: 3 });
       rows = tuneRows(content, art, stage, tune.slots, run.state.activeSlotIndex, tune.selected);
+      if (notice) bubble(content, { x: x + 9, y: stage.bottom - 104, w: w - 18, h: 50 }, notice);
       wheelView = new WheelView(art);
       content.addChild(wheelView.root);
       const bagItems = tune.bag;
@@ -707,7 +709,14 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
       command = { ...command, slotIdx: stagedSlots[command.slotIdx] };
     }
     if (!safeApply(command)) {
-      if (command.op === 'choose_offer' && run.state.offers[command.index]?.kind === 'art') {
+      const offer = command.op === 'choose_offer' ? run.state.offers[command.index] : undefined;
+      if (offer?.kind === 'art' && command.op === 'choose_offer' && command.slotIdx !== undefined &&
+          !run.canEquipArt(offer.id, command.slotIdx)) {
+        notice = run.state.slots[command.slotIdx].mod && ART[offer.id].kind === 'passive' &&
+          PASSIVE_FORBIDDEN_MODS.includes(run.state.slots[command.slotIdx].mod!) ? COPY.ui.passiveModForbidden : COPY.ui.passiveLimit;
+        noticeUntil = age + 1.8;
+        refresh();
+      } else if (offer?.kind === 'art') {
         notice = COPY.hints.bagFull;
         noticeUntil = age + 1.8;
         refresh();
@@ -947,8 +956,12 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
   function tuneItem(index: SlotIndex) {
     if (!tune || bagPage !== null) return;
     if (tune.selectedBag) {
-      tune.equip(index);
-      play('tap');
+      const refused = tune.equip(index);
+      if (refused) {
+        notice = COPY.ui[refused];
+        noticeUntil = age + 1.8;
+        play('clank');
+      } else play('tap');
     } else if (tune.selected === index) tune.selected = null;
     else if (tune.selected === null) tune.selected = index;
     else { swapTune(tune.selected, index); return; }
@@ -1087,7 +1100,7 @@ export function startGame(platform: PlatformAdapter, wechat = false) {
     const target = gesture.inspect;
     if (target !== undefined) {
       const canPipe = sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive &&
-        sim.slots[target].chargeMilli < slotCap(sim.slots[target]);
+        sim.kindOf(target) !== 'passive' && sim.slots[target].chargeMilli < slotCap(sim.slots[target]);
       if (sim.canRelease(target) || canPipe) {
         dispatch({ op: 'tap_slot', slotIdx: target });
       } else {

@@ -7,9 +7,14 @@ import {
 } from './bus.js';
 import { FRAME_MS, FrameClock } from './clock.js';
 import { random, type RngStreams } from './rng.js';
-import { WHEEL_PHYSICS, type SlotIndex } from './slots.js';
+import { PASSIVE_PHYSICS, WHEEL_PHYSICS, type SlotIndex } from './slots.js';
 
 const P = WHEEL_PHYSICS;
+const PP = PASSIVE_PHYSICS;
+/** 三大首领：势区对它们减半。 */
+export const BOSS_KINDS: readonly EnemyId[] = ['boss', 'caveKing', 'heartDemon'];
+/** 龟甲来源的护盾同时最多 2 层。 */
+const TURTLE_SHIELD_MAX = 2;
 export { FRAME_MS } from './clock.js';
 type Cause = Pick<BusEvent, 'originCausalId' | 'chainDepth'>;
 type CombatSource = ArtId | EffectId | 'splitSword' | 'puzzleTap';
@@ -105,6 +110,9 @@ interface Attack extends Cause {
   slotIdx?: SlotIndex;
   rowImpact?: boolean;
   narrowLane?: number;
+  /** 势区加成（基点），只在命中时乘一次；对首领减半。派生弹继承，不重复乘。 */
+  zoneBp?: number;
+  extraPierce?: number;
 }
 
 export interface Projectile extends Attack {
@@ -198,9 +206,10 @@ export class Battle {
   private fullSinceMs: number | null = null;
   private readonly projectileCounts = new Map<number, number>();
   private readonly arcHits = new Map<number, Set<number>>();
+  private turtleShields = 0;
   readonly stats = {
     voidedMilli: 0, timeFullDantianMs: 0, redCount: 0, redTotalMs: 0,
-    wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0,
+    wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0, passiveTierTotal: 0, passivePulses: 0,
   };
 
   constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
@@ -366,6 +375,12 @@ export class Battle {
   pulse(extraNaturalMilli = 0) {
     this.wheel.breakWindow = this.breakWindow;
     const ledger = this.wheel.pulse(extraNaturalMilli);
+    const passive = this.wheel.slots.reduce((best, slot) =>
+      this.wheel.kindOf(slot.index) === 'passive' ? Math.max(best, this.wheel.passiveTier(slot.index)) : best, -1);
+    if (passive >= 0) {
+      this.stats.passivePulses++;
+      this.stats.passiveTierTotal += passive;
+    }
     this.consumeWheelEvents(ledger);
     this.syncBreakWindow();
     return ledger;
@@ -471,9 +486,21 @@ export class Battle {
   private damageGate(damage: number, lane: number) {
     if (this.shield > 0) {
       this.shield--;
+      this.turtleShields = Math.min(this.turtleShields, this.shield);
       this.events.push({ type: 'shield', remaining: this.shield });
+      const turtle = this.wheel.passiveOf('turtleShell');
+      if (turtle && turtle.tier >= 5) {
+        // 玄甲反震：护盾被击碎时，对这一路所有敌人反震。
+        const cause = this.wheel.cause();
+        const recoil = { ...cause, chainDepth: 1, type: 'onProjectileFire' as const, effect: 'turtleRecoil' as const,
+          slotIdx: turtle.index, count: 1, amountMilli: lane * 1000 };
+        this.events.push(recoil);
+        this.castEffect(recoil);
+      }
       return;
     }
+    const reduction = this.wheel.passiveBuffs().gateReductionBp;
+    if (reduction > 0) damage = Math.floor(damage * (10_000 - reduction) / 100) / 100;
     const actual = Math.min(this.gateHp, damage);
     this.gateHp -= actual;
     this.stats.wallLost += actual;
@@ -524,8 +551,9 @@ export class Battle {
     if (this.wheel.slots[slotIdx].honed) power *= 1.25;
     if (castKind === 'projection') power *= 0.65;
     if (mod === 'abyss') power *= 1.45;
+    const zoneBp = event.zoneBp ?? 0;
     const attack: Attack = {
-      originCausalId: event.originCausalId, chainDepth: event.chainDepth, src: art, power, castKind, slotIdx,
+      originCausalId: event.originCausalId, chainDepth: event.chainDepth, src: art, power, castKind, slotIdx, zoneBp,
       armorBreak: tier === 3 ? 1 : 0, rowImpact: mod === 'abyss',
       narrowLane: mod === 'shallow' && art === 'sword' ? target?.lane : undefined,
     };
@@ -623,13 +651,87 @@ export class Battle {
   private castEffect(event: Extract<BusEvent, { effect: EffectId }>) {
     const { effect, count, amountMilli, slotIdx } = event;
     const attack: Attack = { ...event, src: effect, power: 26, slotIdx };
+    const buffs = this.wheel.passiveBuffs();
+    const thunderZone = Math.min(PP.ZONE_CAP_BP, buffs.thunderBp);
+    const swordZone = Math.min(PP.ZONE_CAP_BP, buffs.swordBp);
     switch (effect) {
       case 'lightning':
       case 'zixiao':
-        this.thunder({ ...attack, power: effect === 'zixiao' ? 85 : 64, armorBreak: 1 }, count, false, slotIdx % 3);
+        this.thunder({ ...attack, power: effect === 'zixiao' ? 85 : 64, armorBreak: 1, zoneBp: thunderZone },
+          count, false, slotIdx % 3);
         break;
       case 'arcRing':
-        this.sweep({ ...attack, power: (amountMilli ?? 0) / 1000 * 3, armorBreak: 2, thunder: true });
+        this.sweep({ ...attack, power: (amountMilli ?? 0) / 1000 * 3, armorBreak: 2, thunder: true, zoneBp: thunderZone });
+        break;
+      case 'swordGleam':
+      case 'swordShard': {
+        const stele = this.wheel.passiveOf('swordStele');
+        const shard = effect === 'swordShard';
+        this.launch(this.primary(), { ...attack, power: shard ? 16 : 18, armorBreak: shard ? 1 : 0, zoneBp: swordZone,
+          extraPierce: shard && stele && stele.tier >= 8 ? 1 : 0 });
+        break;
+      }
+      case 'swordRain': {
+        const honed = this.wheel.passiveOf('swordStele')?.honed ?? false;
+        const targets = this.targetList();
+        // 剑雨不享受势区；分落不同目标，继承穿云灵翎。
+        for (let i = 0; i < count; i++) {
+          this.launch(targets[i % Math.max(1, targets.length)], { ...attack, power: 36, armorBreak: honed ? 2 : 1 });
+        }
+        break;
+      }
+      case 'dragBolt':
+        this.thunder({ ...attack, power: 30, armorBreak: 1, zoneBp: thunderZone }, 1, false, slotIdx % 3);
+        break;
+      case 'heavenBolt': {
+        const banner = this.wheel.passiveOf('thunderBanner');
+        const honed = banner?.honed ?? false;
+        const focus = honed ? this.lockId ?? this.enemies.find(enemy => enemy.breakUntil > this.elapsedMs)?.uid : undefined;
+        const bolt = { ...attack, power: 36, armorBreak: honed ? 2 : 1, zoneBp: thunderZone };
+        const struck = this.thunder(bolt, 1, false, undefined, focus);
+        const first = this.enemies.find(enemy => struck.has(enemy.uid));
+        if (banner && banner.tier >= 8 && first) {
+          // 五雷正法：连雷再跳到 1 个其他路的目标（×0.5）。
+          const next = this.targetList().find(enemy => enemy.lane !== first.lane && !struck.has(enemy.uid));
+          if (next) this.hit(next, { ...bolt, power: bolt.power * 0.5, thunder: true });
+        }
+        break;
+      }
+      case 'thunderPool':
+        this.sweep({ ...attack, power: 24, armorBreak: 2, thunder: true, zoneBp: thunderZone });
+        break;
+      case 'sealQuake':
+        this.sweep({ ...attack, power: 30, knock: 0.05, armorBreak: 1 });
+        break;
+      case 'sealCrush':
+        for (const enemy of this.targetList()) this.hardControl(enemy, BOSS_KINDS.includes(enemy.kind) ? 300 : 600);
+        break;
+      case 'turtleShield': {
+        const cap = 3 + this.wheel.stacks('stoneLion');
+        if (this.turtleShields < TURTLE_SHIELD_MAX && this.shield < cap) {
+          this.shield++;
+          this.turtleShields++;
+          this.events.push({ type: 'shield', remaining: this.shield });
+        }
+        break;
+      }
+      case 'turtleRecoil': {
+        const lane = Math.round((amountMilli ?? 0) / 1000);
+        this.sweep({ ...attack, power: 50, knock: 0.1, armorBreak: 1 }, enemy => enemy.lane === lane);
+        break;
+      }
+      case 'turtleMend': {
+        const amount = Math.min(count, this.gateMaxHp - this.gateHp);
+        if (amount > 0) {
+          this.gateHp += amount;
+          this.events.push({ ...this.wheel.cause(), type: 'onEconomyOrHp', resource: 'gateHp', amount });
+        }
+        break;
+      }
+      case 'sealRefill':
+      case 'vaseFloor':
+      case 'vaseFlow':
+      case 'vaseReturn':
         break;
       case 'quakeDrum':
         for (let i = 0; i < count; i++) {
@@ -664,8 +766,8 @@ export class Battle {
   }
 
   private thunder(attack: Attack, count: number, highest: boolean, lane?: number, onlyUid?: number) {
-    if (this.cloudLock !== null) this.hitCloud(attack);
     const struck = new Set<number>();
+    if (this.cloudLock !== null) this.hitCloud(attack);
     for (let i = 0; i < count; i++) {
       const targets = onlyUid === undefined ? this.targetList() : this.enemies.filter(enemy => enemy.uid === onlyUid);
       const ordered = highest ? targets.sort((a, b) => b.hp - a.hp || a.uid - b.uid) :
@@ -676,6 +778,7 @@ export class Battle {
       struck.add(enemy.uid);
       this.hit(enemy, { ...attack, thunder: true });
     }
+    return struck;
   }
 
   private sweep(attack: Attack, filter: (target: Enemy) => boolean = () => true) {
@@ -701,7 +804,7 @@ export class Battle {
       ...attack, uid, projectileKind, targetUid, cloudIndex,
       lane, z: 1, fromLane: 1, toLane: lane, fromZ: 1,
       bornMs: this.elapsedMs, arriveMs: this.elapsedMs + 180,
-      bounces: this.wheel.stacks('prism'), pierce: this.wheel.stacks('pierceFeather'),
+      bounces: this.wheel.stacks('prism'), pierce: this.wheel.stacks('pierceFeather') + (attack.extraPierce ?? 0),
       returning: returning && this.wheel.stacks('whirlTassel') > 0,
     });
     this.events.push({ type: 'shot', uid, src: attack.src, targetUid,
@@ -807,7 +910,10 @@ export class Battle {
       }
       if (++puzzle.hits >= PUZZLE_BREAK_HITS) this.completeBreak(enemy, attack.slotIdx ?? this.wheel.top);
     }
-    const power = armorBroken || !enemy.armor ? attack.power : attack.power * ARMOR_CHIP;
+    const zone = attack.zoneBp ? (BOSS_KINDS.includes(enemy.kind) ?
+      Math.floor(attack.zoneBp * PP.BOSS_ZONE_PERMILLE / 1000) : attack.zoneBp) : 0;
+    const base = zone ? attack.power * (10_000 + zone) / 10_000 : attack.power;
+    const power = armorBroken || !enemy.armor ? base : base * ARMOR_CHIP;
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;

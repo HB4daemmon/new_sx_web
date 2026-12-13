@@ -1,13 +1,26 @@
 // Design ledger 2 starts at the post-warm-up snapshot, after the pulse gate is live.
 // Design ledger 4 supplies a manual initial state. Run checkpoints carry only full seals.
 import { ART, BODY, RELIC } from './content.js';
-import type { ArtId, BodyId, RealmId, RelicId, UltId } from './ids.js';
+import type { ArtId, BodyId, PassiveProcId, RealmId, RelicId, UltId } from './ids.js';
 import {
-  createSlots, isSlot, neighbours, redLine, SLOT_INDICES, slotCap, splitMilli, tierOf, tierStep,
-  WHEEL_PHYSICS, wrapSlot, type BonusEchoSource, type SlotIndex, type SlotSetup, type Tier,
+  ALL_GRACE_ARMED, createSlots, isPassiveSlot, isSlot, neighbours, passiveCum, passiveDecay, passiveGain,
+  passiveGracePulses, passiveHardCap, passiveIntakeCap, passiveMilestoneIndex, passiveTierOf, PASSIVE_PHYSICS,
+  redLine, SLOT_INDICES, slotCap, splitMilli, tierOf, tierStep, WHEEL_PHYSICS, wrapSlot,
+  type BonusEchoSource, type PassiveTier, type SlotIndex, type SlotSetup, type Tier,
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
+const PP = PASSIVE_PHYSICS;
+export type PassiveMilestone = typeof PASSIVE_PHYSICS.MILESTONES[number];
+
+/** 势区：所有被动增伤按目标类型合计，统一套 ZONE_CAP_BP 上限后供 battle 读取。 */
+export interface PassiveBuffs {
+  swordBp: number;
+  thunderBp: number;
+  manualBp: number;
+  gateReductionBp: number;
+  vaseInflow: number;
+}
 export type CastKind = 'auto_base' | 'player_manual' | 'free_cast' | 'projection';
 export type ProjectileKind = 'main' | 'echo' | 'projection';
 export type RotationSource = 'player_drag' | 'system';
@@ -19,7 +32,7 @@ export type WheelCommand =
 
 export type EffectId =
   | 'wenPill' | 'wuPill' | 'lightning' | 'thunderArc' | 'chimeJade' | 'arcRing' | 'twinChannel'
-  | 'bridge' | 'triBell' | 'quakeDrum' | 'swordManual' | 'ladle' | 'abacus' | UltId;
+  | 'bridge' | 'triBell' | 'quakeDrum' | 'swordManual' | 'ladle' | 'abacus' | UltId | PassiveProcId;
 
 interface Causal {
   originCausalId: number;
@@ -33,12 +46,14 @@ type BusPayload =
   | { type: 'onOverflowPulse'; slotIdx: SlotIndex; amountMilli: number; receipts: readonly Receipt[]; fast: boolean }
   | ({ type: 'onOverflowHop' } & OverflowHop)
   | { type: 'onCast'; castKind: CastKind; slotIdx: SlotIndex; tier: Tier; art: ArtId;
-      spentMilli: number; echoSource?: BonusEchoSource }
+      spentMilli: number; echoSource?: BonusEchoSource; zoneBp?: number }
   | { type: 'onProjectileFire'; effect: EffectId; slotIdx: SlotIndex; count: number; amountMilli?: number }
   | { type: 'onProjectileFire'; projectileUid: number; targetUid: number | null; projectileKind: ProjectileKind;
       castKind?: CastKind; slotIdx?: SlotIndex }
   | { type: 'onEnemyHit' | 'onEnemyKill'; enemyUid: number; amount?: number; slotIdx?: SlotIndex; castKind?: CastKind }
-  | { type: 'onEconomyOrHp'; amount: number; resource: 'stones' | 'gateHp' };
+  | { type: 'onEconomyOrHp'; amount: number; resource: 'stones' | 'gateHp' }
+  | { type: 'onPassiveTier'; slotIdx: SlotIndex; from: number; to: number; milestone?: PassiveMilestone; lost?: boolean }
+  | { type: 'onPassiveGrace'; slotIdx: SlotIndex; milestone: PassiveMilestone; pulses: number };
 
 export type BusEvent = Causal & BusPayload;
 
@@ -63,7 +78,7 @@ export type EmberAudit = Causal & (
 );
 
 export interface Transfer {
-  source: 'natural' | 'inflow' | 'kill' | 'drag' | 'abacus' | 'dantian' | 'pipe' | SlotIndex;
+  source: 'natural' | 'inflow' | 'kill' | 'drag' | 'abacus' | 'dantian' | 'pipe' | 'milestone' | SlotIndex;
   sourceDecrease: number;
   received: number;
   voided: number;
@@ -171,6 +186,8 @@ export class Wheel {
   private issuanceWindow = 0;
   private nextCausalId = 1;
   private readonly delayed: ScheduledCast[] = [];
+  /** Last reported passive tier per slot, so every rise or drop is announced exactly once. */
+  private readonly passiveSeen: number[];
   events: BusEvent[] = [];
   ledger: TickLedger;
 
@@ -190,6 +207,13 @@ export class Wheel {
     this.emberPoolMilli = setup.emberPoolMilli ?? 0;
     this.mainProjectiles = setup.mainProjectiles ?? 0;
     this.triActive = this.hasThreeColors();
+    this.passiveSeen = this.slots.map(slot => isPassiveSlot(slot) ? passiveTierOf(slot) : 0);
+    for (const slot of this.slots) {
+      // A pre-battle starting state (起势符, 顺风签) never pays out milestone beads.
+      if (!isPassiveSlot(slot)) continue;
+      const tier = passiveTierOf(slot);
+      PP.MILESTONES.forEach((milestone, bit) => { if (tier >= milestone) slot.passiveMilestonesHit |= 1 << bit; });
+    }
     this.ledger = this.newLedger();
   }
 
@@ -197,9 +221,59 @@ export class Wheel {
     return Math.min(this.relics[id] ?? 0, RELIC[id].max ?? Infinity);
   }
 
-  kindOf(index: SlotIndex) {
+  kindOf(index: SlotIndex): 'auto' | 'manual' | 'passive' | null {
     const { art, mod } = this.slots[index];
-    return art ? (mod === 'lock' ? 'manual' : ART[art].kind) : null;
+    if (!art) return null;
+    if (ART[art].kind === 'passive') return 'passive';
+    return mod === 'lock' ? 'manual' : ART[art].kind;
+  }
+
+  /** Passive tier (0..30) of a passive slot, 0 for every other slot. */
+  passiveTier(index: SlotIndex): PassiveTier {
+    const slot = this.slots[index];
+    return isPassiveSlot(slot) ? passiveTierOf(slot) : 0;
+  }
+
+  /** The equipped passive of this art and its current tier, if any. */
+  passiveOf(art: ArtId): { index: SlotIndex; tier: PassiveTier; honed: boolean } | null {
+    const slot = this.slots.find(item => item.art === art);
+    return slot && isPassiveSlot(slot) ? { index: slot.index, tier: passiveTierOf(slot), honed: slot.honed } : null;
+  }
+
+  /** Off the top, the highest reached milestone falls within WARN_PULSES pulses of decay (UI 掉档预警). */
+  passiveWarning(index: SlotIndex) {
+    const slot = this.slots[index];
+    if (!isPassiveSlot(slot) || index === this.top) return null;
+    const tier = passiveTierOf(slot);
+    const reached = passiveMilestoneIndex(tier);
+    if (reached < 0) return null;
+    const milestone = PP.MILESTONES[reached];
+    const buffer = slot.chargeMilli - passiveCum(milestone, slot.mod);
+    const warning = buffer <= PP.WARN_PULSES * passiveDecay(tier, slot.mod);
+    return warning || slot.passiveGraceTicks > 0 ?
+      { milestone, bufferMilli: buffer, grace: slot.passiveGraceTicks } : null;
+  }
+
+  /** 势区：按法宝引擎与出手类型合计后套总上限（对首领减半在命中时处理）。 */
+  castZone(index: SlotIndex, castKind: CastKind, art: ArtId) {
+    if (!this.slots.some(isPassiveSlot)) return 0;
+    const buffs = this.passiveBuffs();
+    const { engine, kind } = ART[art];
+    const manual = (castKind === 'player_manual' || castKind === 'free_cast') && (kind === 'manual' || this.kindOf(index) === 'manual');
+    return Math.min(PP.ZONE_CAP_BP, (engine === 'sword' ? buffs.swordBp : 0) +
+      (engine === 'thunder' ? buffs.thunderBp : 0) + (manual ? buffs.manualBp : 0));
+  }
+
+  passiveBuffs(): PassiveBuffs {
+    const sum = (target: string) => this.slots.reduce((total, slot) =>
+      slot.art && ART[slot.art].passive?.target === target ? total + passiveGain(slot) : total, 0);
+    return {
+      swordBp: Math.min(PP.ZONE_CAP_BP, sum('swordDamage')),
+      thunderBp: Math.min(PP.ZONE_CAP_BP, sum('thunderDamage')),
+      manualBp: Math.min(PP.ZONE_CAP_BP, sum('manualDamage')),
+      gateReductionBp: sum('gateDamageTaken'),
+      vaseInflow: sum('topInflow'),
+    };
   }
 
   canRelease(index: SlotIndex) {
@@ -247,6 +321,14 @@ export class Wheel {
     this.ledger.closing = this.totalSpirit();
     this.ledger.embers.closingMilli = this.emberPoolMilli;
     assertLedger(this.ledger);
+    for (const slot of this.slots) {
+      if (!isPassiveSlot(slot)) continue;
+      if (!Number.isSafeInteger(slot.chargeMilli) || slot.chargeMilli < 0 || slot.chargeMilli > passiveHardCap(slot) ||
+          !Number.isSafeInteger(slot.passiveGraceTicks) || slot.passiveGraceTicks < 0 ||
+          slot.passiveGraceTicks > passiveGracePulses(slot.mod)) {
+        throw new Error('Passive slot out of range');
+      }
+    }
     if (!this.breakWindow && SLOT_INDICES.some(index => this.isBurstReady(index))) {
       throw new Error('Unresolved burst outside a break window');
     }
@@ -302,6 +384,7 @@ export class Wheel {
   private settleRises(before: readonly Tier[], cause: Causal, nativePulse = false) {
     for (const index of SLOT_INDICES) {
       const slot = this.slots[index];
+      if (isPassiveSlot(slot)) continue; // passive tiers are announced by settlePassive()
       const after = tierOf(slot);
       for (let tier = before[index] + 1; tier <= after; tier++) {
         this.emit({ type: 'onTierUp', slotIdx: index, tier: tier as Tier }, cause);
@@ -312,6 +395,7 @@ export class Wheel {
         }
       }
     }
+    this.settlePassive(cause);
     const tri = this.hasThreeColors();
     if (tri && !this.triActive && this.stacks('triBell')) {
       this.effect('triBell', this.top, this.stacks('triBell'), cause);
@@ -328,6 +412,7 @@ export class Wheel {
     if (this.bodyId !== 'yaotong' || !this.lastPlayerDir) return;
     for (const index of [...neighbours(this.top)].sort((a, b) => a - b)) {
       const slot = this.slots[index];
+      if (isPassiveSlot(slot)) continue; // 丹药是给会出手的印准备的
       const room = 3 - slot.wenPills - slot.wuPills;
       const total = slot.pillProgressMilli + milli[index];
       const pills = Math.min(room, Math.floor(total / 12_000));
@@ -417,7 +502,10 @@ export class Wheel {
   }
 
   private naturalPulse(bonus: number, cause: Causal) {
-    const requested = P.BASE_INFLOW_PER_PULSE[this.realm] + this.pendingInflow + bonus;
+    // 玉壶：坐顶的其他槽每拍原生入流请求加成，和响齿鸣玉同一个口子，受红线截断。
+    const vase = this.slots.find(slot => slot.art === 'riverVase');
+    const vaseBonus = vase && vase.index !== this.top ? passiveGain(vase) : 0;
+    const requested = P.BASE_INFLOW_PER_PULSE[this.realm] + this.pendingInflow + bonus + vaseBonus;
     this.pendingInflow = 0;
     const actual = this.issue(requested);
     this.emit({ type: 'onNaturalPulse', slotIdx: this.top, requestedMilli: requested, amountMilli: actual }, cause);
@@ -448,7 +536,19 @@ export class Wheel {
       return [0, 0, 0, 0, 0];
     }
 
-    const excess = topShare - this.deposit(this.top, topShare, record);
+    let excess: number;
+    if (isPassiveSlot(top)) {
+      if (top.mod === 'twin') {
+        // 双溢窍「分润」：先把 30% 按 15/15 分给两邻（余数归下标小的槽），不算溢渡事件。
+        const parts = splitMilli(topShare, [[this.top, 70], [left, 15], [right, 15]]);
+        for (const part of parts) if (part.index !== this.top) this.deposit(part.index, part.amount, record);
+        topShare = parts.find(part => part.index === this.top)!.amount;
+      }
+      const intake = Math.min(topShare, passiveIntakeCap(passiveTierOf(top)));
+      excess = topShare - this.deposit(this.top, intake, record, passiveHardCap(top));
+    } else {
+      excess = topShare - this.deposit(this.top, topShare, record);
+    }
     const pillCredit = [0, 0, 0, 0, 0];
     if (excess) {
       const receiptStart = record.receipts.length;
@@ -507,18 +607,183 @@ export class Wheel {
     this.condense(pillCredit);
     if (this.tick - this.lastLeiguPulse >= 4 && this.leiguMomentum > 0) this.leiguMomentum--;
 
+    if (this.tick % 4 === 0) for (const slot of this.slots) slot.passiveProcWindow = 0;
+    const flow = this.passiveOf('riverVase');
+    const autoKeepPermille = flow && flow.tier >= 5 ? (flow.honed ? 400 : 600) : 1000;
     for (const index of SLOT_INDICES) {
       const slot = this.slots[index];
       if (this.kindOf(index) === 'auto' && index !== this.top) {
-        const loss = Math.min(slot.chargeMilli, slot.mod === 'gourd' ? P.GOURD_DECAY_PER_PULSE : P.AUTO_DECAY_PER_PULSE);
+        const base = slot.mod === 'gourd' ? P.GOURD_DECAY_PER_PULSE : P.AUTO_DECAY_PER_PULSE;
+        const loss = Math.min(slot.chargeMilli, Math.floor(base * autoKeepPermille / 1000));
         slot.chargeMilli -= loss;
         if (!slot.chargeMilli) slot.autoPulses = 0;
         this.ledger.decayed += loss;
+      } else if (isPassiveSlot(slot)) {
+        if (index === this.top) {
+          slot.passiveGraceArmed = ALL_GRACE_ARMED;
+          slot.passiveGraceTicks = 0;
+        } else this.decayPassive(index, cause);
       }
     }
+    this.settlePassive(cause);
     this.settleCasts(cause, pumpCount);
+    this.settlePassiveTimers(cause);
+    this.settlePassive(cause);
     this.triActive &&= this.hasThreeColors();
     return this.end();
+  }
+
+  /** 离顶慢衰减：守境息倒计时 → 门槛钳位并开启守境息 → 回流底 1/3 回丹田，其余记 decayed。 */
+  private decayPassive(index: SlotIndex, cause: Causal) {
+    const slot = this.slots[index];
+    if (slot.passiveGraceTicks > 0) {
+      slot.passiveGraceTicks--;
+      return;
+    }
+    if (!slot.chargeMilli) return;
+    const tier = passiveTierOf(slot);
+    let loss = Math.min(slot.chargeMilli, passiveDecay(tier, slot.mod));
+    for (let bit = PP.MILESTONES.length - 1; bit >= 0; bit--) {
+      const threshold = passiveCum(PP.MILESTONES[bit], slot.mod);
+      if (!(slot.passiveGraceArmed & 1 << bit) || slot.chargeMilli < threshold || slot.chargeMilli - loss >= threshold) continue;
+      loss = slot.chargeMilli - threshold;
+      slot.passiveGraceArmed &= ~(1 << bit);
+      slot.passiveGraceTicks = passiveGracePulses(slot.mod);
+      this.emit({ type: 'onPassiveGrace', slotIdx: index, milestone: PP.MILESTONES[bit], pulses: slot.passiveGraceTicks }, cause);
+      break;
+    }
+    if (!loss) return;
+    slot.chargeMilli -= loss;
+    const room = this.puzzleLockActive ? 0 : P.DANTIAN_CAP - this.dantianTotalMilli;
+    const back = slot.mod === 'backflow' ? Math.min(Math.floor(loss / 3), room) : 0;
+    if (back) {
+      this.dantianMilli += back;
+      this.receipt(this.transfer(index, back), 'dantian', back);
+    }
+    this.ledger.decayed += loss - back;
+  }
+
+  /** Announces every passive tier change once; first arrivals at 3 / 5 / 8 pay a red-line-limited bead. */
+  private settlePassive(cause: Causal) {
+    for (const index of SLOT_INDICES) {
+      const slot = this.slots[index];
+      if (!isPassiveSlot(slot)) continue;
+      const from = this.passiveSeen[index];
+      const to = passiveTierOf(slot);
+      if (from === to) continue;
+      this.passiveSeen[index] = to;
+      if (to < from) {
+        const lost = [...PP.MILESTONES].reverse().find(m => m <= from && m > to);
+        this.emit({ type: 'onPassiveTier', slotIdx: index, from, to, lost: true, ...(lost ? { milestone: lost } : {}) }, cause);
+        continue;
+      }
+      const crossed = PP.MILESTONES.filter(m => m > from && m <= to);
+      this.emit({ type: 'onPassiveTier', slotIdx: index, from, to, ...(crossed.length ? { milestone: crossed[crossed.length - 1] } : {}) }, cause);
+      for (const milestone of crossed) {
+        const bit = PP.MILESTONES.indexOf(milestone);
+        if (slot.passiveMilestonesHit & 1 << bit) continue;
+        slot.passiveMilestonesHit |= 1 << bit;
+        this.milestoneBead(bit);
+      }
+    }
+  }
+
+  private milestoneBead(bit: number) {
+    if (this.bodyId === 'leigu') {
+      // 雷骨道体不用丹田灵量：溅珠改为雷势。
+      this.leiguMomentum = Math.min(15, this.leiguMomentum + PP.LEIGU_BEAD_MOMENTUM[bit]);
+      return;
+    }
+    const issued = this.issue(PP.BEAD_MILLI[bit]);
+    if (!issued) return;
+    const record = this.transfer('milestone', issued);
+    const received = this.puzzleLockActive ? 0 : Math.min(issued, P.DANTIAN_CAP - this.dantianTotalMilli);
+    this.dantianMilli += received;
+    this.receipt(record, 'dantian', received);
+  }
+
+  /** 剑雨、龟息、阵门回复、玉壶转灵：在 settleCasts 之后结算。 */
+  private settlePassiveTimers(cause: Causal) {
+    const derived = { ...cause, chainDepth: cause.chainDepth + 1 };
+    for (const index of SLOT_INDICES) {
+      const slot = this.slots[index];
+      if (!isPassiveSlot(slot)) continue;
+      const tier = passiveTierOf(slot);
+      switch (slot.art) {
+        case 'swordStele':
+          slot.passiveTimer = tier >= 8 ? slot.passiveTimer + 1 : 0;
+          if (tier >= 8 && slot.passiveTimer % (slot.honed ? 18 : 24) === 0) this.effect('swordRain', index, 8, derived);
+          break;
+        case 'turtleShell':
+          slot.passiveTimer = tier >= 3 ? slot.passiveTimer + 1 : 0;
+          if (tier >= 3 && slot.passiveTimer % (slot.honed ? 28 : 40) === 0) this.effect('turtleShield', index, 1, derived);
+          if (tier >= 8 && slot.passiveTimer % 32 === 0) this.effect('turtleMend', index, 2, derived);
+          break;
+        case 'riverVase': {
+          if (tier < 8) { slot.passiveTimer = 0; break; }
+          slot.passiveTimer++;
+          if (this.bodyId === 'leigu') {
+            if (slot.passiveTimer % 8 === 0) this.leiguMomentum = Math.min(15, this.leiguMomentum + 1);
+            break;
+          }
+          // 百川归海：守恒搬运，丹田满就停。
+          const amount = this.puzzleLockActive ? 0 :
+            Math.min(500, slot.chargeMilli, P.DANTIAN_CAP - this.dantianTotalMilli);
+          if (!amount) break;
+          slot.chargeMilli -= amount;
+          this.dantianMilli += amount;
+          this.receipt(this.transfer(index, amount), 'dantian', amount);
+          break;
+        }
+      }
+    }
+  }
+
+  /** 被动对出手的反应：效果一律 chainDepth + 1 以 onProjectileFire 发出，不进 onCast。 */
+  private passiveOnCast(castIndex: SlotIndex, castKind: CastKind, tier: Tier, art: ArtId, cause: Causal) {
+    if (!ART[art].power || castKind === 'projection') return;
+    const derived = { ...cause, chainDepth: cause.chainDepth + 1 };
+    const struck = castKind === 'auto_base' || castKind === 'player_manual';
+    for (const index of SLOT_INDICES) {
+      const slot = this.slots[index];
+      if (!isPassiveSlot(slot) || index === castIndex) continue;
+      const level = passiveTierOf(slot);
+      if (level < 3) continue;
+      switch (slot.art) {
+        case 'swordStele':
+          if (castKind === 'auto_base' && ART[art].engine === 'sword' && ART[art].kind === 'auto' &&
+              ++slot.passiveProcCount % 3 === 0) this.effect('swordGleam', index, 1, derived);
+          if (level >= 5 && struck && slot.passiveProcWindow < 4) {
+            slot.passiveProcWindow++;
+            this.effect('swordShard', index, 1, derived);
+          }
+          break;
+        case 'thunderBanner':
+          if (level >= 5 && (struck || castKind === 'free_cast') && this.tick - slot.passiveLastProcTick >= 2) {
+            slot.passiveLastProcTick = this.tick;
+            this.effect('heavenBolt', index, 1, derived);
+            if (level >= 8 && ++slot.passiveProcCount % 6 === 0) this.effect('thunderPool', index, 1, derived);
+          }
+          break;
+        case 'sealStele': {
+          if (castKind !== 'player_manual') break;
+          if (this.tick - slot.passiveLastProcTick >= 8) {
+            // 镇势回灌：把自身灵能转给刚放空的槽，镇碑因此掉阶。
+            const target = this.slots[castIndex];
+            const amount = Math.min(slot.honed ? 9_000 : 6_000, slot.chargeMilli);
+            if (amount) {
+              slot.passiveLastProcTick = this.tick;
+              slot.chargeMilli -= amount;
+              const received = this.deposit(castIndex, amount, this.transfer(index, amount), slotCap(target));
+              this.effect('sealRefill', castIndex, 1, derived, received);
+            }
+          }
+          if (tier === 3 && level >= 5) this.effect('sealQuake', castIndex, 1, derived);
+          if (tier === 3 && level >= 8) this.effect('sealCrush', castIndex, 1, derived);
+          break;
+        }
+      }
+    }
   }
 
   /** Replicas preserve the original slot and its freshly accumulated charge. */
@@ -538,7 +803,8 @@ export class Wheel {
         this.tapDantian(cause);
         break;
       case 'tap_slot': {
-        if (!isSlot(command.slotIdx)) break;
+        // 被动槽点了没有反应，也不吞手势。
+        if (!isSlot(command.slotIdx) || this.kindOf(command.slotIdx) === 'passive') break;
         const slot = this.slots[command.slotIdx];
         const hasRoom = slot.chargeMilli < slotCap(slot);
         if (this.canRelease(command.slotIdx) && (this.canUseUltimate || !hasRoom)) {
@@ -551,7 +817,9 @@ export class Wheel {
         break;
       }
     }
+    this.settlePassive(cause);
     this.settleCasts(cause);
+    this.settlePassive(cause);
     return this.end();
   }
 
@@ -605,6 +873,11 @@ export class Wheel {
       old.autoPulses = 0;
     }
     this.top = index;
+    const slot = this.slots[index];
+    if (isPassiveSlot(slot)) {
+      slot.passiveGraceArmed = ALL_GRACE_ARMED;
+      slot.passiveGraceTicks = 0;
+    }
   }
 
   private rotate(command: Extract<WheelCommand, { op: 'drag' }>, cause: Causal, elapsedMs: number) {
@@ -650,6 +923,9 @@ export class Wheel {
     if (!command.reversed && this.lastDragPulse < this.tick) {
       this.lastDragPulse = this.tick;
       if (this.stacks('thunderBell')) this.effect('lightning', wrapSlot(oldTop + dir), this.stacks('thunderBell'), cause);
+      // 雷旗 3 阶「引雷随拨」：在旧顶窍对应的那一路落 1 道雷，和引雷铜铃同一处“每拍最多 1 次”。
+      const banner = this.passiveOf('thunderBanner');
+      if (banner && banner.tier >= 3) this.effect('dragBolt', oldTop, 1, { ...cause, chainDepth: cause.chainDepth + 1 });
       if (teethPassed >= 3 && this.stacks('chimeJade')) {
         this.pendingInflow += Math.floor(P.BASE_INFLOW_PER_PULSE[this.realm] / 2);
         this.effect('chimeJade', targetSlotIdx, this.stacks('chimeJade'), cause);
@@ -751,7 +1027,10 @@ export class Wheel {
       slot.chargeMilli -= paid;
     }
 
-    this.emit({ type: 'onCast', castKind, slotIdx: index, art, tier, spentMilli: paid }, cause);
+    // The zone is read before any passive reaction (镇碑回灌) can change the tiers it depends on.
+    const zoneBp = this.castZone(index, castKind, art);
+    this.emit({ type: 'onCast', castKind, slotIdx: index, art, tier, spentMilli: paid, ...(zoneBp ? { zoneBp } : {}) }, cause);
+    this.passiveOnCast(index, castKind, tier, art, cause);
     if (consuming && art === 'ladle') {
       const [left, right] = neighbours(index);
       const record = this.transfer(index, paid);
@@ -786,8 +1065,10 @@ export class Wheel {
       const echoSource = slot.bonusEchoQueue.shift();
       if (echoSource) {
         projected = true;
+        const zone = this.castZone(index, 'projection', art);
         this.emit({
           type: 'onCast', castKind: 'projection', slotIdx: index, art, tier, spentMilli: 0, echoSource,
+          ...(zone ? { zoneBp: zone } : {}),
         }, { ...cause, chainDepth: cause.chainDepth + 1 });
       }
     }

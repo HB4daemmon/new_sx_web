@@ -1,12 +1,18 @@
 import { Container, Sprite, Texture } from 'pixi.js';
 import type { Run } from '../core/run.js';
-import { SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS, type SlotIndex, type WheelSlot } from '../core/slots.js';
+import {
+  isPassiveSlot, passiveCum, passiveMaxTier, passiveTierOf, PASSIVE_PHYSICS, SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS,
+  type SlotIndex, type WheelSlot,
+} from '../core/slots.js';
 import { flashMark, ParticleBudget } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { SLOT_STEP } from '../ui/layout.js';
-import { C, TIER } from '../ui/theme.js';
+import { C, PASSIVE_TONE, TIER, TIER_APEX } from '../ui/theme.js';
 import { COPY, manualArt } from './copy.js';
-import { ceramic, contact, ink, image, label, PressFace, sealStamp, tierRing, tierTrack, type Art, type Point } from './components/index.js';
+import {
+  ceramic, contact, ink, image, label, milestoneStars, passiveBand, passiveRing, passiveTrack, PressFace, sealStamp,
+  tierRing, tierTrack, type Art, type Point,
+} from './components/index.js';
 import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
@@ -21,6 +27,15 @@ type WheelOptions = {
   flow?: boolean;
   simple?: boolean;
 };
+
+const MILESTONES = PASSIVE_PHYSICS.MILESTONES;
+/** Display data of one passive slot, computed from a charge (the interpolated one while it animates). */
+export function passiveProgress(slot: Pick<WheelSlot, 'mod'>, chargeMilli: number) {
+  const tier = passiveTierOf({ chargeMilli, mod: slot.mod });
+  const low = passiveCum(tier, slot.mod);
+  const high = passiveCum(Math.min(passiveMaxTier(slot.mod), tier + 1), slot.mod);
+  return { tier, low, high, progress: high > low ? (chargeMilli - low) / (high - low) : 1 };
+}
 
 export class WheelView {
   readonly root = new Container();
@@ -44,6 +59,10 @@ export class WheelView {
   private wasDragging = false;
   private dragAnchor = 0;
   private frameFlash = 0;
+  private readonly sweepFx = ink();
+  private sweepAge = 9;
+  private sweepRings = 1;
+  private sweepSlot: SlotIndex = 0;
 
   constructor(private readonly atlas: Art, private readonly budget = new ParticleBudget()) {
     this.lights = new Lights(atlas, 14);
@@ -74,8 +93,20 @@ export class WheelView {
       const seal = root.addChild(sealStamp(COPY.ui.seal, 22));
       seal.rotation = -.29;
       seal.position.set(-31, -27);
-      return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, level, sparks, seal, rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0, elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
+      // 翡翠色黏土小方印「势」：同尺寸 22px，转正不斜放。
+      const shi = root.addChild(sealStamp(COPY.ui.passiveTag, 22, 'jade'));
+      shi.position.set(-31, -27);
+      const stars = root.addChild(ink());
+      const alert = root.addChild(new Container());
+      alert.addChild(ink().circle(0, 0, 9).fill(PASSIVE_TONE.warn).stroke({ color: C.paperHi, width: 1.6 })
+        .poly([-3, 6, 3, 6, 0, 11], true).fill(PASSIVE_TONE.warn));
+      label(alert, '!', 0, 0, { size: 13, kai: true }).anchor.y = .5;
+      root.addChild(level);
+      return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, level, sparks, seal, shi, stars, alert,
+        starPop: [1, 1, 1], starBreak: [1, 1, 1], rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0,
+        elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
+    this.root.addChild(this.sweepFx);
     this.hub = image(this.root, atlas, 'ui-center', 0, 0, 66, 66);
     this.root.addChild(this.charge);
     this.dantian = image(this.root, atlas, 'ic-dantian', 0, 0, 44, 44);
@@ -98,6 +129,22 @@ export class WheelView {
   }
 
   rise(index: SlotIndex) { this.items[index].rise = 0; }
+  /** A passive reached milestone 3 / 5 / 8: the star squashes in; 5 and 8 sweep one or two rings around the wheel. */
+  milestone(index: SlotIndex, milestone: number) {
+    const which = MILESTONES.indexOf(milestone as typeof MILESTONES[number]);
+    if (which < 0) return;
+    this.items[index].starPop[which] = 0;
+    if (milestone >= 5) {
+      this.sweepAge = 0;
+      this.sweepSlot = index;
+      this.sweepRings = milestone >= 8 ? 2 : 1;
+    }
+  }
+  /** Dropped below a milestone: that star cracks in two and falls, once. */
+  loseMilestone(index: SlotIndex, milestone: number) {
+    const which = MILESTONES.indexOf(milestone as typeof MILESTONES[number]);
+    if (which >= 0) this.items[index].starBreak[which] = 0;
+  }
   unseal(index: SlotIndex) { this.items[index].broken = 0; }
   gather() { this.danPulse = 0; }
   release() { this.releaseAge = 0; }
@@ -141,7 +188,9 @@ export class WheelView {
     this.shine.scale.set(1 + this.frameFlash * .064);
     this.stream.clear();
     this.lights.clear();
-    if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple);
+    // 玉壶 5 阶起：灵丝带的光点密度提高 30%。
+    if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple,
+      (wheel.passiveOf('riverVase')?.tier ?? 0) >= 5);
 
     const geometry = slots.map(slot => {
       const item = this.items[slot.index];
@@ -150,13 +199,19 @@ export class WheelView {
       const magnify = 1 + (TOP_SCALE - 1) * atTop;
       const r = L.slotR;
       const ready = wheel?.canRelease(slot.index) ?? false;
-      const sealed = wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art) || slot.mod === 'lock';
+      const passive = isPassiveSlot(slot);
+      const sealed = !passive && (wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art) || slot.mod === 'lock');
       item.mount.position.set(p.x, p.y);
       item.rise += dt;
       item.absorb += dt;
       item.broken += dt;
       const tier = tierOf(slot);
-      const full = tier === 3;
+      const ptier = passive ? passiveTierOf(slot) : 0;
+      const full = !passive && tier === 3;
+      for (let i = 0; i < 3; i++) {
+        item.starPop[i] += dt;
+        item.starBreak[i] += dt;
+      }
       const hit = Math.sin(Math.min(1, item.absorb / .22) * Math.PI * 2) * Math.max(0, 1 - item.absorb / .22);
       const pop = Math.sin(Math.PI * Math.min(1, item.rise / .29)) * .074;
       item.mount.scale.set(magnify * (1 + pop + hit * .052), magnify * (1 + pop - hit * .068));
@@ -182,16 +237,33 @@ export class WheelView {
         item.badge.position.set(30 - 18 * left + 5 * bottom, -26 - 10 * left + 11 * bottom);
         item.level.position.copyFrom(item.badge.position);
         item.seal.position.set(-30 + 18 * right - 5 * bottom, -26 - 10 * right + 11 * bottom);
+        item.shi.position.copyFrom(item.seal.position);
         item.enamel.visible = full && !!slot.art;
         item.enamel.position.copyFrom(item.badge.position);
       }
       const selected = options.selected === slot.index;
-      const plateKey = `${slot.art}:${slot.mod}:${tier}:${selected}`;
+      const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${selected}`;
       if (item.plateKey !== plateKey) {
         item.plateKey = plateKey;
         this.drawPlate(item.plate.clear(), r, slot, selected);
         item.level.visible = !!slot.art;
-        item.level.text = String(tier);
+        // Two-digit tier plates shrink with the digit count so they never reach the stars or the neighbour.
+        item.level.text = String(passive ? ptier : tier);
+        item.level.style.fontSize = passive && ptier >= 10 ? 13 : passive ? 15 : 16;
+      }
+      const warning = passive && wheel && !options.preview ? wheel.passiveWarning(slot.index) : null;
+      const grace = passive && slot.passiveGraceTicks > 0;
+      // 守境息：阶牌做“憋气”挤压动画（纵向 0.92 / 横向 1.06，呼吸）。
+      const hold = grace ? (1 + Math.sin(seconds * 9)) / 2 : 0;
+      item.level.scale.set(1 + .06 * hold, 1 - .08 * hold);
+      if (item.badge) {
+        const base = Math.min(26 / item.badge.texture.orig.width, 28 / item.badge.texture.orig.height);
+        item.badge.scale.set(base * (1 + .06 * hold), base * (1 - .08 * hold));
+      }
+      item.alert.visible = !!warning;
+      if (warning) {
+        item.alert.position.set(item.level.x + 12, item.level.y - 15 + Math.sin(seconds * 6) * 1.5);
+        item.alert.scale.set(grace ? 1.1 : 1);
       }
       const aura = item.aura.clear(), sparks = item.sparks.clear();
       contact(aura, 0, 5, 40, 38, 1.8);
@@ -210,7 +282,18 @@ export class WheelView {
         item.elapsed += dt;
         const t = Math.min(1, item.elapsed * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
         item.shown = item.from + (item.to - item.from) * t;
-        const tip = tierRing(ring, r - 1, item.shown / tierStep(slot));
+        let tip: Point | undefined;
+        if (passive) {
+          const view = passiveProgress(slot, item.shown);
+          let dash: { from: number; to: number } | undefined;
+          if (warning) {
+            const threshold = passiveCum(warning.milestone, slot.mod);
+            dash = { from: threshold > view.low ? (threshold - view.low) / (view.high - view.low) : 0, to: view.progress };
+          }
+          tip = passiveRing(ring, r - 1, view.progress, view.tier, seconds, dash);
+          const blink = warning ? MILESTONES.indexOf(warning.milestone) : -1;
+          milestoneStars(item.stars.clear(), r + 3, MILESTONES.map(m => ptier >= m), item.starPop, blink, seconds, item.starBreak);
+        } else tip = tierRing(ring, r - 1, item.shown / tierStep(slot));
         if (tip) {
           const { x, y } = tip;
           sparks.circle(x, y, 8 + breathe).fill({ color: '#ffd046', alpha: .27 })
@@ -234,8 +317,15 @@ export class WheelView {
       }
       item.icon.scale.set(item.iconScale * (1 + pop + (full ? .025 * breathe : 0)));
       item.icon.y = -6 + (full ? breathe * 1.3 : 0);
-      if (slot.art && !options.simple && (full || item.rise < .33)) {
-        this.lights.add(p.x, p.y, 82, 82, TIER[tier], item.rise < .33 ? 1 : .6 + .18 * breathe);
+      if (slot.art && !options.simple && (full || item.rise < .33 || ptier >= 5)) {
+        this.lights.add(p.x, p.y, 82, 82, passive ? passiveBand(ptier) : TIER[tier],
+          item.rise < .33 ? 1 : passive ? .35 + .12 * breathe + (ptier >= 8 ? .2 : 0) : .6 + .18 * breathe);
+      }
+      if (passive && ptier >= 8) aura.circle(0, 0, 40).stroke({ color: TIER_APEX.edge, width: 2.5, alpha: .55 + .2 * breathe });
+      // 镇碑 5 阶起：红封槽下方淡淡的碑形底印。
+      if (sealed && slot.art && wheel && (wheel.passiveOf('sealStele')?.tier ?? 0) >= 5) {
+        aura.roundRect(-13, 14, 26, 24, 7).fill({ color: PASSIVE_TONE.sealEdge, alpha: .16 })
+          .roundRect(-16, 12, 32, 5, 2.5).fill({ color: PASSIVE_TONE.seal, alpha: .22 });
       }
       if (slot.art && full) {
         aura.circle(0, 0, 40).stroke({ color: C.gold, width: 3.5, alpha: .78 });
@@ -263,10 +353,14 @@ export class WheelView {
       }
       item.icon.visible = !!slot.art;
       item.seal.visible = !!slot.art && !!sealed;
+      item.shi.visible = passive;
+      item.stars.visible = passive;
+      if (!passive) item.alert.visible = false;
       item.seal.scale.set(ready ? 1.24 + Math.sin(seconds * 13) * .13 : Math.min(1, item.broken * 3));
       return { ...p, index: slot.index, radius: r * magnify, art: slot.art, charge: slot.chargeMilli, ready };
     });
 
+    this.drawSweep(L.cx, y, geometry, dt);
     const total = wheel?.dantianTotalMilli ?? run.state.carryOver.dantianChargeMilli + run.state.carryOver.pipeMilli;
     const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / 15 : total / WHEEL_PHYSICS.DANTIAN_CAP;
     this.drawDantian(L.cx, y, L.danR, ratio, wheel?.canUseUltimate ? COPY.ults[wheel.ultId].verb : '',
@@ -275,10 +369,40 @@ export class WheelView {
     return { angle, center: { x: L.cx, y }, frame, slots: geometry };
   }
 
+  /** ★5 / ★8：一圈（两圈）色光沿齿轮外缘扫一周（0.5 秒），其余槽依次亮一下。 */
+  private drawSweep(cx: number, cy: number, slots: readonly (Point & { index: SlotIndex })[], dt: number) {
+    const g = this.sweepFx.clear();
+    this.sweepAge += dt;
+    const from = slots.find(item => item.index === this.sweepSlot);
+    if (!from) return;
+    const start = Math.atan2(from.y - cy, from.x - cx);
+    const radius = Math.hypot(from.x - cx, from.y - cy) + 2;
+    for (let ring = 0; ring < this.sweepRings; ring++) {
+      const t = (this.sweepAge - ring * .18) / .5;
+      if (t < 0 || t > 1.15) continue;
+      const head = start + Math.PI * 2 * Math.min(1, t);
+      const fade = t > 1 ? 1 - (t - 1) / .15 : 1;
+      const color = ring ? TIER_APEX.edge : '#fff3b0';
+      g.moveTo(cx + radius * Math.cos(head - .9), cy + radius * Math.sin(head - .9))
+        .arc(cx, cy, radius, head - .9, head).stroke({ color, width: 9, alpha: .3 * fade })
+        .moveTo(cx + radius * Math.cos(head - .5), cy + radius * Math.sin(head - .5))
+        .arc(cx, cy, radius, head - .5, head).stroke({ color: C.paperHi, width: 3.5, alpha: .9 * fade });
+      flashMark(g, cx + radius * Math.cos(head), cy + radius * Math.sin(head), 9 * fade, C.paperHi);
+      for (const slot of slots) {
+        if (slot.index === this.sweepSlot) continue;
+        let gap = Math.atan2(slot.y - cy, slot.x - cx) - start;
+        gap = ((gap % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const since = Math.min(1, t) * Math.PI * 2 - gap;
+        if (since > 0 && since < 1.2) g.circle(slot.x, slot.y, 38).fill({ color, alpha: .3 * (1 - since / 1.2) * fade });
+      }
+    }
+  }
+
   private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean) {
     if (slot.art) {
       contact(g, 0, 7, 19, 10, .7);
-      tierTrack(g, r - 1);
+      if (isPassiveSlot(slot)) passiveTrack(g, r - 1);
+      else tierTrack(g, r - 1);
       if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
     }
     if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
@@ -332,7 +456,7 @@ export class WheelView {
     }
   }
 
-  private drawFlow(stage: Stage, frame: Point, seconds: number, double: boolean, simple: boolean) {
+  private drawFlow(stage: Stage, frame: Point, seconds: number, double: boolean, simple: boolean, boost = false) {
     const g = this.stream;
     const beat = Math.min(1, this.pulseAge * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
     for (const side of [-1, 1]) for (let lane = 0; lane < (double ? 2 : 1); lane++) {
@@ -355,7 +479,7 @@ export class WheelView {
         g.moveTo(x, y - 21).bezierCurveTo(cx, cy - 18, dx, dy + 20, endX, endY)
           .stroke({ color: '#74ebc2', width: 1.4, alpha: .58 });
       }
-      const count = this.budget.take(simple ? 2 : 5);
+      const count = this.budget.take(simple ? 2 : boost ? 7 : 5);
       for (let i = 0; i < count; i++) {
         const phase = ((i + beat + lane * .35) / count) % 1;
         const t = phase * (.36 + .64 * phase), q = 1 - t;

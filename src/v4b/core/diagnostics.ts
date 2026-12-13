@@ -9,6 +9,7 @@ type DiagnosisParams = {
   skippedLock: { enemy: 'banner'; sec: number };
   cloudsHeavy: { clouds: number };
   overflowWaste: { points: number };
+  passiveLow: { art: ArtId; tier: number };
 };
 
 export type Diagnosis = { [K in DiagId]: { id: K; params: DiagnosisParams[K] } }[DiagId];
@@ -25,6 +26,9 @@ export interface BattleReport {
   redTotalMs: number;
   missedLockMs: number;
   clouds: number;
+  /** Sum of the equipped passive's tier over every pulse, and the pulse count (passive battles only). */
+  passiveTierTotal?: number;
+  passivePulses?: number;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -69,6 +73,12 @@ export function diagnose(
     const missing = set.relics.filter(id => !relics.includes(id));
     return missing.length === 1 && unlockedRelics.includes(missing[0]);
   });
+  const passiveArt = arts.find(art => ART[art].kind === 'passive');
+  const pulses = battles.reduce((total, battle) => total + (battle.passivePulses ?? 0), 0);
+  if (passiveArt && pulses >= 40) {
+    const avg = round(battles.reduce((total, battle) => total + (battle.passiveTierTotal ?? 0), 0) / pulses);
+    if (avg < 3) add({ id: 'passiveLow', params: { art: passiveArt, tier: Math.max(0.1, avg) } }, (3 - avg) * 8);
+  }
   if (near) add({ id: 'nearSet', params: { have: near.relics.length, need: 1 } }, 4);
   return candidates.sort((a, b) => b.score - a.score).slice(0, 3).map(entry => entry.item);
 }

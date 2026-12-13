@@ -10,7 +10,7 @@ import { drawLot, relicOffers } from '../../build/v4b/core/offers.js';
 import { createProfile, FIRST_UNLOCKS, migrate } from '../../build/v4b/core/profile.js';
 import { createStreams, random, stateHash } from '../../build/v4b/core/rng.js';
 import { RUN_SAVE_KEY, Run } from '../../build/v4b/core/run.js';
-import { redLine, slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
+import { chargeCap, redLine, slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
 import { playFirstRun } from './bot-p1.mjs';
 
 const memory = () => {
@@ -179,7 +179,7 @@ test('conservation fuzz · 12,000 pulses plus randomized wheel commands across a
         }
       }
       for (const slot of wheel.slots) {
-        assert.ok(Number.isSafeInteger(slot.chargeMilli) && slot.chargeMilli >= 0 && slot.chargeMilli <= slotCap(slot));
+        assert.ok(Number.isSafeInteger(slot.chargeMilli) && slot.chargeMilli >= 0 && slot.chargeMilli <= chargeCap(slot));
         assert.ok(slot.wenPills + slot.wuPills <= 3);
         assert.ok(slot.bonusEchoQueue.length <= 3);
       }

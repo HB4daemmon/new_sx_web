@@ -1,13 +1,14 @@
 import { Container, Sprite, Text } from 'pixi.js';
 import type { Battle, Enemy, Projectile } from '../core/battle.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
-import type { SlotIndex } from '../core/slots.js';
+import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
+import type { ArtId } from '../core/ids.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import { blade, flashMark, greatsword, ImpactField, ParticleBudget, lightning, shockwave, spriteEffect, type ImpactKind } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
-import { C, M } from '../ui/theme.js';
+import { C, M, PASSIVE_TONE, TIER_APEX } from '../ui/theme.js';
 import { cloudRow, contact, corners, image, label, pop, type Art, type Box, type Point } from './components/index.js';
 import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
@@ -29,7 +30,12 @@ const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string
   thunder: ['lightning', '#d2a5ff'], lightning: ['lightning', '#d2a5ff'], zixiao: ['lightning', '#d2a5ff'],
   arcRing: ['lightning', '#d2a5ff'], thunderArc: ['lightning', '#d2a5ff'], greatsword: ['greatsword', '#ffcf6a'], fire: ['fire', '#ff9c58'],
   bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], guiyuan: ['ring', '#9affd6'],
+  swordGleam: ['slash', JADE], swordShard: ['slash', JADE], swordRain: ['slash', '#b8ffd9'],
+  dragBolt: ['lightning', '#d2a5ff'], heavenBolt: ['lightning', '#e6c8ff'], thunderPool: ['lightning', '#d2a5ff'],
+  sealQuake: ['ring', '#ffcf6a'], turtleRecoil: ['ring', '#84fbff'],
 };
+const SWORDLIKE = new Set<string>(['sword', 'splitSword', 'swordGleam', 'swordShard', 'swordRain']);
+const PASSIVE_LEVEL = ['', '', '', '三', '', '五', '', '', '八'];
 type Contact = Extract<RunEvent, { type: 'hit' | 'kill' }>;
 type Strike = { art: 'greatsword' | 'guiyuan'; point: Point; tier: number; remaining: number; drum: boolean; contacts: Contact[] };
 const INK_TINT: Record<Enemy['kind'], string> = {
@@ -117,6 +123,10 @@ export class BattleView {
   /** Hit-stop request (s), consumed by the game loop as simulation stall debt right after the frame that raised it. */
   freeze = 0;
   private lastKillFrame = -1000;
+  private readonly passiveBanner: Text;
+  private bannerAge = 9;
+  private apex = 0;
+  private readonly graceClock = [0, 0, 0, 0, 0];
   enemies: Target[] = [];
   cloudTargets: CloudTarget[] = [];
 
@@ -148,6 +158,10 @@ export class BattleView {
     this.hint = label(this.root, '', 0, 0, { size: 13, color: C.paperHi, outline: true, wrap: 284 });
     this.intro = label(this.root, '', 0, 0, { size: 29, kai: true, color: C.gold, outline: true });
     this.subtitle = label(this.root, '', 0, 0, { size: 13, outline: true, wrap: 284 });
+    // 被动 5 / 8 阶突破：轮盘上方横幅 1.2 秒。
+    this.passiveBanner = label(this.root, '', 0, 0, { size: 19, kai: true, color: C.gold, outline: 5 });
+    this.passiveBanner.anchor.y = .5;
+    this.passiveBanner.visible = false;
     // One final, opaque inset over every world sprite, held victim, damage label, stamp and rain blade.
     this.root.addChild(this.cinematicLayer);
     this.cinematicLayer.addChild(this.bars);
@@ -387,6 +401,37 @@ export class BattleView {
             this.play(event.tier === 3 ? 'tier3' : event.tier === 2 ? 'tier2' : 'tier1', event.tier === 3, 20);
           }
           break;
+        case 'onPassiveTier': {
+          const art = beat?.wheel.slots[event.slotIdx].art;
+          if (!art) break;
+          if (event.lost) {
+            if (event.milestone) {
+              this.wheel.loseMilestone(event.slotIdx, event.milestone);
+              this.play('clank', false, 12);
+            }
+            break;
+          }
+          this.wheel.rise(event.slotIdx);
+          if (event.milestone) this.wheel.milestone(event.slotIdx, event.milestone);
+          if (event.milestone === 8) {
+            this.passiveHeadline(art, 8);
+            this.apex = .6; // 金红暗角，不停帧、不震屏
+            this.play('greatsword', true, 90);
+            this.play('bell', true);
+          } else if (event.milestone === 5) {
+            this.passiveHeadline(art, 5);
+            this.play('bell', true, 40);
+            this.play('tier3', true);
+          } else if (event.milestone === 3) {
+            this.play('tier2', false, 20);
+            this.play('bead');
+          } else this.play('tier1');
+          break;
+        }
+        case 'onPassiveGrace':
+          this.graceClock[event.slotIdx] = 0;
+          this.play('tooth', false, 10);
+          break;
         case 'onOverflowHop':
           this.bead(event.from, event.to, event.hop, event.receivedMilli, event.voidedMilli,
             beat?.wheel.slots[event.from].mod === 'twin' && !event.relay);
@@ -435,6 +480,30 @@ export class BattleView {
           break;
         }
         case 'onProjectileFire':
+          if ('effect' in event && (event.effect === 'dragBolt' || event.effect === 'heavenBolt' || event.effect === 'thunderPool')) {
+            const pool = event.effect === 'thunderPool';
+            const target = events.find(e => e.type === 'hit' && e.src === event.effect);
+            const at = target?.type === 'hit' ? project(L, target.lane, target.z) :
+              project(L, event.effect === 'dragBolt' ? event.slotIdx % 3 : 1, .7);
+            this.effects.burst(at, pool ? 90 : 44, 'lightning', '#e6c8ff', pool, this.simple);
+            if (pool) { this.screen('#efe0ff', .14); this.shake(.12); }
+            this.play('thunder', pool);
+          } else if ('effect' in event && event.effect === 'sealQuake') {
+            this.effects.burst({ x: L.cx, y: L.lineY - 40 }, 96, 'ring', '#ffcf6a', true, this.simple);
+            this.play('drum', true, 30);
+          } else if ('effect' in event && event.effect === 'sealCrush') {
+            this.effects.burst({ x: L.cx, y: L.horizonY + 40 }, 120, 'frost', '#a6e9f3', true, this.simple);
+            this.stamp(COPY.arts.sealStele.passive!.names[2], 58);
+          } else if ('effect' in event && (event.effect === 'turtleShield' || event.effect === 'turtleMend')) {
+            this.effects.burst({ x: L.cx, y: L.lineY - 18 }, 70, 'bell', '#84fbff', false, this.simple);
+            this.play(event.effect === 'turtleMend' ? 'orb' : 'bell');
+          } else if ('effect' in event && event.effect === 'turtleRecoil') {
+            this.effects.burst(project(L, Math.round((event.amountMilli ?? 0) / 1000), 1), 64, 'ring', '#84fbff', true, this.simple);
+            this.play('drum', true, 25);
+          } else if ('effect' in event && event.effect === 'swordRain') {
+            this.screen('#e6fff3', .08);
+            this.play('sword', true);
+          }
           if ('effect' in event && event.effect in COPY.ults) {
             const key = event.effect as keyof typeof COPY.ults;
             this.wheel.release();
@@ -480,6 +549,60 @@ export class BattleView {
     }
   }
 
+  private passiveHeadline(art: ArtId, milestone: 5 | 8) {
+    const copy = COPY.arts[art];
+    const name = copy.passive?.names[milestone === 8 ? 2 : 1] ?? '';
+    this.passiveBanner.text = format(COPY.ui.passiveBanner, { art: copy.short, tier: PASSIVE_LEVEL[milestone], name });
+    this.passiveBanner.style.fill = milestone === 8 ? TIER_APEX.edge : C.gold;
+    this.bannerAge = 0;
+  }
+
+  /** 战场法相：被动 5 阶以上持续显示，8 阶以上放大，都在小道长或阵门附近，不挡路线。 */
+  private avatars(fx: ReturnType<typeof batch>, glow: ReturnType<typeof batch>, stage: Stage) {
+    const beat = this.run.battle;
+    if (!beat) return;
+    const L = stage.layout;
+    for (const slot of beat.wheel.slots) {
+      if (!isPassiveSlot(slot)) continue;
+      const tier = beat.wheel.passiveTier(slot.index);
+      if (tier < 5) continue;
+      const big = tier >= 8;
+      const t = this.clock;
+      switch (slot.art) {
+        case 'swordStele': {
+          const count = big ? 6 : 3;
+          for (let i = 0; i < count; i++) {
+            const a = t * 2.2 + i * Math.PI * 2 / count;
+            const x = this.hero.x + Math.cos(a) * (big ? 46 : 38), y = this.hero.y - 10 + Math.sin(a) * 15;
+            blade(fx, glow, x, y, a + Math.PI / 2, big ? 26 : 21, 4, JADE, .9, !this.simple);
+          }
+          break;
+        }
+        case 'thunderBanner': {
+          const y = L.horizonY + (L.lineY - L.horizonY) * .18;
+          const w = big ? 1.35 : 1;
+          for (let i = -2; i <= 2; i++) {
+            fx.ellipse(L.cx + i * 21 * w, y + Math.abs(i) * 3 + Math.sin(t * 2 + i) * 2, 22 * w, 11 * w)
+              .fill({ color: i % 2 ? '#6d4bc4' : '#8b66e6', alpha: .5 });
+          }
+          if (Math.sin(t * 7.3) > .93) lightning(fx, glow, L.cx - 30, y + 6, L.cx - 10, y + 40, Math.floor(t * 10), 1.6, .7, this.simple);
+          break;
+        }
+        case 'turtleShell': {
+          const y = L.lineY - 6;
+          const alpha = (big ? .32 : .22) + .06 * Math.sin(t * 3);
+          for (let i = 0; i < 9; i++) {
+            const x = L.cx + (i - 4) * 33;
+            fx.regularPoly(x, y + (i % 2) * 8, 17, 6, Math.PI / 6).stroke({ color: PASSIVE_TONE.bevel, width: 2, alpha });
+          }
+          fx.rect(L.cx - 150, y - 20, 300, 34).fill({ color: '#84fbff', alpha: alpha * .25 });
+          break;
+        }
+        // 玉壶：灵丝带光点密度（wheel.ts）；镇碑：红封槽下的碑形底印（wheel.ts）。
+      }
+    }
+  }
+
   bead(from: Leg, to: Leg, hop: number, received: number, voided: number, fast: boolean) {
     const bead = this.beads[this.nextBead];
     this.nextBead = (this.nextBead + 1) % this.beads.length;
@@ -518,6 +641,7 @@ export class BattleView {
       for (const child of this.world.children) child.visible = child === this.background;
       this.world.position.set(0, 0);
       this.comboText.visible = this.hint.visible = this.intro.visible = this.subtitle.visible = this.cinematicLayer.visible = false;
+      this.passiveBanner.visible = false;
       this.beadLayer.clear();
       return this.wheel.draw(stage, this.run, this.clock, dt, lift, null, { order, flow: false, simple: this.simple });
     }
@@ -711,6 +835,7 @@ export class BattleView {
       sprite.visible = !!beat && (!!telegraph || beat.wheel.puzzleLockActive || this.clock < 4);
     });
     let trails = 0;
+    this.avatars(fx, glow, stage);
     for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
     this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights);
     const screen = this.screenFx.clear();
@@ -728,6 +853,29 @@ export class BattleView {
     }
     if (this.vignette) screen.rect(0, 0, stage.width, stage.height)
       .stroke({ color: '#c4161c', width: 16, alpha: this.vignette });
+    if (this.apex > 0) {
+      this.apex = Math.max(0, this.apex - raw);
+      const a = this.apex / .6;
+      screen.rect(0, 0, stage.width, stage.height).stroke({ color: '#ff8a2a', width: 22, alpha: .38 * a })
+        .rect(6, 6, stage.width - 12, stage.height - 12).stroke({ color: TIER_APEX.edge, width: 4, alpha: .6 * a });
+    }
+    // 守境息：每 0.5 秒一声木鱼轻响与轻触感。
+    if (beat) for (const slot of beat.wheel.slots) {
+      if (!slot.passiveGraceTicks) continue;
+      this.graceClock[slot.index] += raw;
+      if (this.graceClock[slot.index] >= .5) {
+        this.graceClock[slot.index] -= .5;
+        this.play('tooth', false, 10);
+      }
+    }
+    this.bannerAge += raw;
+    this.passiveBanner.visible = this.bannerAge < 1.2 && !this.cut.visible;
+    if (this.passiveBanner.visible) {
+      const t = this.bannerAge / 1.2;
+      this.passiveBanner.position.set(L.cx, L.wheelY - L.ringR - 96 - lift);
+      this.passiveBanner.alpha = Math.min(1, t * 8, (1 - t) * 5);
+      this.passiveBanner.scale.set(1 + .18 * Math.max(0, 1 - t * 6));
+    }
     if (this.flash) screen.rect(0, 0, stage.width, L.lineY).fill({ color: this.flashColor, alpha: this.flash * (this.simple ? .5 : 1) });
     for (const number of this.numbers) {
       number.age += dt;
@@ -942,7 +1090,7 @@ export class BattleView {
     }
     const from = project(stage.layout, shot.fromLane, shot.fromZ);
     const dx = p.x - from.x, dy = p.y - from.y;
-    const color = shot.src === 'sword' || shot.src === 'splitSword' ? JADE : C.gold;
+    const color = SWORDLIKE.has(shot.src) ? JADE : C.gold;
     const fan = color === JADE ? (shot.uid % 3 - 1) * Math.sin(Math.PI * t) * 31 : 0;
     const direction = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx + fan * .37) : -Math.PI / 2;
     const x = p.x + fan, y = p.y - 16;

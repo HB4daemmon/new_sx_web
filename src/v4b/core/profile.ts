@@ -1,3 +1,4 @@
+import { PASSIVE_UNLOCKS } from './content.js';
 import {
   ART_IDS, BODY_IDS, LOT_IDS, MOD_IDS, RELIC_IDS, ULT_IDS,
   type ArtId, type BodyId, type LotId, type ModId, type RelicId, type UltId,
@@ -35,6 +36,8 @@ export interface UnlockBatch {
   mods: ModId[];
   relics: RelicId[];
   shortShare: boolean;
+  /** Passive artifacts unlocked by this settlement (第 4 / 7 趟); omitted when none. */
+  arts?: ArtId[];
 }
 
 export const FIRST_UNLOCKS = {
@@ -121,6 +124,12 @@ export function settleProfile(profile: ProfileState, won: boolean): UnlockBatch 
     profile.unlockedMods.push(...unlocked.mods);
     profile.unlockedRelics.push(...unlocked.relics);
     profile.shortShareUnlocked = true;
+  }
+  const arts = PASSIVE_UNLOCKS.find(([runs]) => runs === profile.totalRuns)?.[1]
+    .filter(id => !profile.unlockedArtifacts.includes(id)) ?? [];
+  if (arts.length) {
+    unlocked.arts = [...arts];
+    profile.unlockedArtifacts.push(...arts);
   }
   return unlocked;
 }

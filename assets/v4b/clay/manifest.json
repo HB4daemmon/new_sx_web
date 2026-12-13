@@ -9,7 +9,9 @@
     "references": [
       "style-ingame/01-blindbox-3d.png",
       "style-explore/01-blindbox-3d.png"
-    ]
+    ],
+    "passivePrompts": "tools/v4b-art/passive.py",
+    "passiveProcessing": "tools/v4b-art/export_passive.mjs"
   },
   "assets": [
     {
@@ -263,6 +265,24 @@
       "sourceSha256": "724f01ac3f0b58478f9fcfb3e515c13b51f42ae426f3e1e89573a2fe9cb88382"
     },
     {
+      "id": "ic-riverVase",
+      "file": "assets/v4b/clay/ic-riverVase.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 21532,
+      "src": "ic-riverVase",
+      "sourceSha256": "62b50bfb06721283cb017bdb3504ab2648f5d9f749ab912701088cd3fb829423"
+    },
+    {
+      "id": "ic-sealStele",
+      "file": "assets/v4b/clay/ic-sealStele.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 24444,
+      "src": "ic-sealStele",
+      "sourceSha256": "396aec4910f46e47119ef6f887c955cb82a2e8fc67776eca447edcfc7d29b108"
+    },
+    {
       "id": "ic-stamp",
       "file": "assets/v4b/clay/ic-stamp.webp",
       "w": 256,
@@ -281,6 +301,15 @@
       "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
     },
     {
+      "id": "ic-swordStele",
+      "file": "assets/v4b/clay/ic-swordStele.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 17830,
+      "src": "ic-swordStele",
+      "sourceSha256": "af3a89224843f230e9b9359cc8ed1dc9432619a747f714f4e68c03ef36d45c21"
+    },
+    {
       "id": "ic-thunder",
       "file": "assets/v4b/clay/ic-thunder.webp",
       "w": 256,
@@ -288,6 +317,24 @@
       "bytes": 18320,
       "src": "arts",
       "sourceSha256": "4113cdc0f5787c8ed95b3daba5c0e184e5c10347593e41515da9e419dc0cf000"
+    },
+    {
+      "id": "ic-thunderBanner",
+      "file": "assets/v4b/clay/ic-thunderBanner.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 16488,
+      "src": "ic-thunderBanner",
+      "sourceSha256": "5c02930d3a9bfc45abfb1cccfba725bfb8c3b9bb5b754f09f9fa40d7e6a5b9fc"
+    },
+    {
+      "id": "ic-turtleShell",
+      "file": "assets/v4b/clay/ic-turtleShell.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 23348,
+      "src": "ic-turtleShell",
+      "sourceSha256": "9931a37e36db40b0817007ca7473a73e708af26ebe82371e10dccdcf01c441fb"
     },
     {
       "id": "mat-amethyst",

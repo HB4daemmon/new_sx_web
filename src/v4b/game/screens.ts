@@ -8,7 +8,7 @@ import type { SlotIndex } from '../core/slots.js';
 import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand, type Echo } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
 import { bambooCup, bambooSlip, ceramic, pop, image, label, PressFace, panel, rule, sealStamp, type Art, type Box, ink } from './components/index.js';
-import { COPY, diagnosisLine, format, honeEffect, offerFace } from './copy.js';
+import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect } from './copy.js';
 import type { Stage } from './layout.js';
 
 export type AddButton = (id: string, title: string, rect: Box, action: () => void, primary?: boolean) => void;
@@ -94,6 +94,9 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
   label(root, COPY.realms[run.state.realm], sign.x + sign.w / 2, sign.y + 2, { size: 16, kai: true, color: C.gold });
   const life = label(root, '', x + 8, y + 33, { size: 12, align: 'left', outline: 3 });
   const stones = label(root, '', x + 25, y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
+  // 顶部说明栏：被动坐顶时显示阶数与距下一里程碑的差额，离顶预警时显示「将跌落」。
+  const passiveLine = label(root, '', x + (w - 68) / 2 + 40, y + 60, { size: 12, kai: true, outline: 3 });
+  const passiveRoom = w - 68 - 100;
   add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
   let trailing = battle.gateHp / run.state.gateMaxHp;
   let lastHp = trailing;
@@ -118,6 +121,18 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
       if (width > 10) gate.roundRect(x + 8, by + 2, width - 2, 10, 5).fill({ color: '#cbffe9', alpha: .19 })
         .roundRect(x + 11, by + 2.5, width - 8, 2, 1).fill({ color: '#fff7df', alpha: .55 })
         .roundRect(x + 11, by + 14, width - 8, 3, 1.5).fill({ color: C.ink, alpha: .19 });
+    }
+    const wheel = battle.wheel;
+    const warned = wheel.slots.find(slot => wheel.kindOf(slot.index) === 'passive' && wheel.passiveWarning(slot.index));
+    const shown = wheel.kindOf(wheel.top) === 'passive' ? wheel.slots[wheel.top] : warned;
+    passiveLine.visible = !!shown;
+    if (shown) {
+      const text = slotEffect(shown, shown === warned);
+      if (passiveLine.text !== text) {
+        passiveLine.text = text;
+        passiveLine.scale.set(Math.min(1, passiveRoom / Math.max(1, passiveLine.width / passiveLine.scale.x)));
+      }
+      passiveLine.style.fill = shown === warned ? C.warn : C.paperHi;
     }
     life.text = `${COPY.ui.hp}  ${hp} / ${limit}`;
     stones.text = `${COPY.ui.stones}  ${run.state.spiritStones + battle.stonesEarned}`;
@@ -495,6 +510,7 @@ export function settlementScreen(
     ...unlocks.lots.map(id => ({ name: COPY.lots[id].name, shape: 'bamboo' as const, icon: '' })),
     ...unlocks.mods.map(id => ({ name: COPY.mods[id].name, shape: 'engraved' as const, icon: '' })),
     ...unlocks.relics.map(id => ({ name: COPY.relics[id].name, shape: 'octagon' as const, icon: `rl-${id}` })),
+    ...(unlocks.arts ?? []).map(id => ({ name: COPY.arts[id].short, shape: 'plain' as const, icon: `ic-${id}` })),
   ];
   if (items.length) {
     const row = h * .075;

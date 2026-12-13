@@ -17,8 +17,23 @@ export const ART_IDS = [
   'pipe',       // 虹吸灵管 Conduit(Auto)
   'ladle',      // 渡灵玉瓢 Conduit(Manual)
   'censer',     // 聚灵香炉 Conduit(Auto)
+  'swordStele',    // 太白剑意碑 Passive · sword
+  'thunderBanner', // 五雷令旗   Passive · thunder
+  'riverVase',     // 纳川玉壶   Passive · overflow
+  'sealStele',     // 玄武镇碑   Passive · seal
+  'turtleShell',   // 玄龟灵甲   Passive · blood
 ] as const;
 export type ArtId = typeof ART_IDS[number];
+
+/** 被动蓄势法宝的 3 / 5 / 8 阶里程碑效果 (11_PASSIVE_ARTIFACT_DESIGN §七.1). */
+export const PASSIVE_PROC_IDS = [
+  'swordGleam', 'swordShard', 'swordRain',          // 剑碑 3 / 5 / 8
+  'dragBolt', 'heavenBolt', 'thunderPool',          // 雷旗 3 / 5 / 8（8 阶连雷跳转在 battle 里实现）
+  'vaseFloor', 'vaseFlow', 'vaseReturn',            // 玉壶 3 / 5 / 8（没有弹道）
+  'sealRefill', 'sealQuake', 'sealCrush',           // 镇碑 3 / 5 / 8
+  'turtleShield', 'turtleRecoil', 'turtleMend',     // 龟甲 3 / 5 / 8
+] as const;
+export type PassiveProcId = typeof PASSIVE_PROC_IDS[number];
 
 /** 槽位拓窍 (07 §四 subset). */
 export const MOD_IDS = [
@@ -98,6 +113,7 @@ export const DIAG_IDS = [
   'skippedLock',    // 后排精英未锁头 {enemy}
   'cloudsHeavy',    // 渡劫墨云过多 {clouds}
   'overflowWaste',  // 作废灵点过多 {points}
+  'passiveLow',     // 被动法宝长期停在低阶 {art, tier}
 ] as const;
 export type DiagId = typeof DIAG_IDS[number];
 

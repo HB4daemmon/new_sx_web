@@ -36,7 +36,8 @@ export function fight(run) {
     rotate(run, red.index);
   } else {
     const art = battle.enemies.filter(enemy => enemy.z > 0.28).length >= 4 ? 'fire' : 'sword';
-    rotate(run, wheel.slots.find(slot => slot.art === art).index);
+    const target = wheel.slots.find(slot => slot.art === art) ?? wheel.slots.find(slot => slot.art);
+    if (target) rotate(run, target.index);
   }
   if (red && wheel.pipePending && !wheel.puzzleLockActive && red.chargeMilli < slotCap(red)) {
     run.apply({ op: 'tap_slot', slotIdx: red.index });
@@ -61,8 +62,10 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 
       run.apply({ op: 'choose_node', targetNodeId: target.id });
     } else if (phase === 'event') {
       const kind = run.currentNode.kind;
-      const slotIdx = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
-      const optionId = { forge: slotIdx === undefined ? 'reforge' : 'hone', spring: 'restFill',
+      const honeSlot = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
+      const emptySlot = run.state.slots.find(slot => !slot.art)?.index;
+      const slotIdx = kind === 'dojo' ? emptySlot : honeSlot;
+      const optionId = { forge: honeSlot === undefined ? 'reforge' : 'hone', spring: 'restFill',
         dojo: 'sword', ruins: 'withdraw', market: 'leave' }[kind];
       if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {

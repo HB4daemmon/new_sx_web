@@ -3,10 +3,12 @@ import { ART, BODY, RELIC } from '../core/content.js';
 import { RELIC_IDS } from '../core/ids.js';
 import { relicOffer, type Offer } from '../core/offers.js';
 import type { Run } from '../core/run.js';
-import { createSlots, tierOf, wrapSlot, type SlotIndex, type WheelSlot } from '../core/slots.js';
-import { C, TIER } from '../ui/theme.js';
-import { ceramic, image, ink, label, panel, PressFace, type Art, type Box } from './components/index.js';
-import { COPY, currentTier, format, honeEffect, offerFace, resonance, slotEffect } from './copy.js';
+import {
+  createSlots, isPassiveSlot, passiveColorTier, passiveTierOf, PASSIVE_PHYSICS, tierOf, wrapSlot, type SlotIndex, type WheelSlot,
+} from '../core/slots.js';
+import { C, PASSIVE_TONE, TIER } from '../ui/theme.js';
+import { ceramic, image, ink, label, panel, PressFace, starShape, type Art, type Box } from './components/index.js';
+import { COPY, currentTier, format, honeEffect, offerFace, passiveShare, passiveValue, resonance, slotEffect } from './copy.js';
 import type { Stage } from './layout.js';
 
 type Section = { title: string; entries: Entry[] };
@@ -25,7 +27,20 @@ export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {
   const artId = slot.art;
   const art = COPY.arts[artId];
   if (slot.honed) lines.push({ text: '已开锋 · ' + honeEffect(artId) });
-  art.tiers.forEach((text, tier) => lines.push({ text: `${words.tiers[tier]} · ${text || words.singleTier}`,
+  if (isPassiveSlot(slot) && art.passive) {
+    // 被动卡：每阶增益（当前数值高亮）、三颗星对应的质变（已达成的高亮）、守 5 / 8 阶需要的顶窍占比。
+    const tier = passiveTierOf(slot);
+    lines.push({ text: `${words.passiveKind} · ${words.passiveRow}` });
+    lines.push({ text: format(art.passive.perTier, { value: passiveValue(slot) }), tier: passiveColorTier(Math.max(1, tier)),
+      current: tier > 0 });
+    PASSIVE_PHYSICS.MILESTONES.forEach((milestone, i) => lines.push({
+      text: `★${milestone} ${art.passive!.names[i]} · ${art.passive!.milestones[i]}`,
+      tier: passiveColorTier(milestone), current: tier >= milestone,
+    }));
+    if (!slot.honed) lines.push({ text: `${words.passiveHoned} · ${art.passive.honed}` });
+    lines.push({ text: [5, 8].map(n => format(words.passiveShare,
+      { tier: n, share: passiveShare(n, slot.mod, run.state.realm) })).join('；') });
+  } else art.tiers.forEach((text, tier) => lines.push({ text: `${words.tiers[tier]} · ${text || words.singleTier}`,
     tier: tier + 1, current: tier === currentTier(slot) }));
   mods();
   const matches = RELIC_IDS.filter(id => {
@@ -163,15 +178,21 @@ export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readon
     else label(face, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
     const name = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : words.emptySlot;
     const nameLabel = label(face, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
-    if (slot.art) face.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
+    const passive = isPassiveSlot(slot);
+    // 调阵页：被动那一行色点换成星形。
+    if (slot.art && passive) face.addChild(starShape(ink(), x + 128 + nameLabel.width, 13 + pad, 5.5)
+      .fill(PASSIVE_TONE.star).stroke({ color: '#8a5a1c', width: 1 }));
+    else if (slot.art) face.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
     const modName = slot.mod ? COPY.mods[slot.mod].name : slot.art ? equipTarget ?? words.noMod : '';
     const mod = label(face, modName, 0, 6 + pad,
       { size: 12, color: C.night });
     mod.anchor.x = 1;
     mod.x = x + w - 12;
     const effects = slot.art ? COPY.arts[slot.art].tiers : undefined;
-    const effect = effects ? effects[currentTier(slot)] || effects[0] : words.emptySlotDesc;
-    const text = label(face, effect, x + 119, (21) + pad, { size: 12, color: C.ink, align: 'left' });
+    const names = slot.art ? COPY.arts[slot.art].passive?.names : undefined;
+    const effect = passive && names ? `${words.passiveRow} · ${names.join(' / ')}` :
+      effects ? effects[currentTier(slot)] || effects[0] : words.emptySlotDesc;
+    const text = label(face, effect, x + 119, 21 + pad, { size: 12, color: C.ink, align: 'left' });
     if (text.width > w - 130) text.scale.set((w - 130) / text.width);
     return { ...r, row, face, index, art: slot.art };
   });

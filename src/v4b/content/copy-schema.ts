@@ -17,6 +17,15 @@ export interface ArtCopy {
   tiers: [string, string, string];
   /** One-line flavour under the card name. */
   flavor: string;
+  /** 被动蓄势法宝：每阶增益、3 / 5 / 8 阶质变、开锋。 */
+  passive?: {
+    /** template {value}: the current linear gain, e.g. '剑系伤害 +{value}%' */
+    perTier: string;
+    milestones: [string, string, string];
+    /** Short names of the three milestones for the banner, e.g. 随手分剑. */
+    names: [string, string, string];
+    honed: string;
+  };
 }
 
 export interface NodeCopy {
@@ -47,6 +56,14 @@ export interface Copy {
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
+    /** Passive (蓄势) artifacts: corner seal, card tag, loadout row, top caption templates and refusals. */
+    passiveTag: string; passiveKind: string; passiveRow: string;
+    /** template {art} {tier} {next} {points} */ passiveNext: string;
+    /** template {art} {tier} */ passiveTop: string;
+    /** template {art} {tier} */ passiveWarn: string;
+    /** template {art} {tier} {name} */ passiveBanner: string;
+    /** template {tier} {share} */ passiveShare: string;
+    passiveMilestonesTitle: string; passiveHoned: string; passiveModForbidden: string; passiveLimit: string; passiveGrace: string;
     artBook: string; wheelSection: string; dantianSection: string; bodySection: string;
     manualsSection: string; relicsSection: string; none: string; back: string; resonanceTitle: string;
     previous: string; next: string;

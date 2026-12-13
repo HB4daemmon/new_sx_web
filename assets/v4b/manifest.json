@@ -212,6 +212,24 @@
    "source": "tools/v4b-art/icons/ic-pipe.svg"
   },
   {
+   "id": "ic-riverVase",
+   "file": "assets/v4b/ic-riverVase.webp",
+   "w": 256,
+   "h": 256,
+   "sourceSha256": "5aa9e90002aeb0ac9485676b58114056a91acc07097625290f6cbede8fc82644",
+   "bytes": 8364,
+   "source": "tools/v4b-art/icons/ic-riverVase.svg"
+  },
+  {
+   "id": "ic-sealStele",
+   "file": "assets/v4b/ic-sealStele.webp",
+   "w": 256,
+   "h": 256,
+   "sourceSha256": "e882064aec8e1d2b72ff439a6afbea2bddb34718b2ded0d8d51bb6c74ed14228",
+   "bytes": 7000,
+   "source": "tools/v4b-art/icons/ic-sealStele.svg"
+  },
+  {
    "id": "ic-stamp",
    "file": "assets/v4b/ic-stamp.webp",
    "w": 256,
@@ -230,6 +248,15 @@
    "source": "tools/v4b-art/icons/ic-sword.svg"
   },
   {
+   "id": "ic-swordStele",
+   "file": "assets/v4b/ic-swordStele.webp",
+   "w": 256,
+   "h": 256,
+   "sourceSha256": "b3aab23050dfc804347862a45da8af26ae62bafcad2808fa0468578ca926c831",
+   "bytes": 6308,
+   "source": "tools/v4b-art/icons/ic-swordStele.svg"
+  },
+  {
    "id": "ic-thunder",
    "file": "assets/v4b/ic-thunder.webp",
    "w": 256,
@@ -237,6 +264,24 @@
    "sourceSha256": "92cd343ac18863c8776ba3053c3051408c400ff7374fee90275ee5043c98c53f",
    "bytes": 13498,
    "source": "tools/v4b-art/icons/ic-thunder.svg"
+  },
+  {
+   "id": "ic-thunderBanner",
+   "file": "assets/v4b/ic-thunderBanner.webp",
+   "w": 256,
+   "h": 256,
+   "sourceSha256": "d46eee727276ea1e69d40ff10e684cf2d4b38cf7ceacb2546ac2d904c5c585c5",
+   "bytes": 6458,
+   "source": "tools/v4b-art/icons/ic-thunderBanner.svg"
+  },
+  {
+   "id": "ic-turtleShell",
+   "file": "assets/v4b/ic-turtleShell.webp",
+   "w": 256,
+   "h": 256,
+   "sourceSha256": "db1f4b6970305256446ec8bdff41af5658118f213265c4848d6b49070b899a32",
+   "bytes": 8764,
+   "source": "tools/v4b-art/icons/ic-turtleShell.svg"
   },
   {
    "id": "rl-abacus",

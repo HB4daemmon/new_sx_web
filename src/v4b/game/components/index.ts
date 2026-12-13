@@ -1,6 +1,6 @@
 import 'pixi.js/sprite-nine-slice';
 import { Container, Graphics, NineSliceSprite, Sprite, Text, Texture } from 'pixi.js';
-import { C, FONT_KAI, FONT_SANS, M, TIER, type Form } from '../../ui/theme.js';
+import { C, FONT_KAI, FONT_SANS, M, PASSIVE_TONE, TIER, TIER_APEX, type Form } from '../../ui/theme.js';
 
 /**
  * Every UI Graphics is forced into the batcher. Pixi 8.12 (and 8.23) gives "auto" graphics with ≥400 vertices
@@ -216,10 +216,92 @@ export function tierRing(g: Graphics, r: number, chargeTiers: number) {
   return tip;
 }
 
-export function sealStamp(value: string, size: number) {
+/** Passive (蓄势) channel: one continuous jade groove with a thin jade bevel, no tier dividers. */
+export function passiveTrack(g: Graphics, r: number) {
+  g.circle(0, .6, r).stroke({ color: '#aa652f', width: 11.5 })
+    .circle(0, -.4, r).stroke({ color: '#ffdf8c', width: 10.8 })
+    .circle(0, 0, r).stroke({ color: '#092333', width: 8.5 })
+    .circle(0, .5, r).stroke({ color: '#20474c', width: 6.3 })
+    .circle(0, 0, r + 5.2).stroke({ color: PASSIVE_TONE.bevel, width: 1.3, alpha: .8 });
+}
+
+/** Passive colour band: 1–2 青 / 3–4 金 / 5–7 朱 / 8+ 朱 with the gold apex edge. */
+export const passiveBand = (tier: number) => TIER[tier >= 5 ? 3 : tier >= 3 ? 2 : tier >= 1 ? 1 : 0];
+
+/** One loop per tier: progress ∈ [0, 1) of the current tier. Returns the luminous tip. */
+export function passiveRing(g: Graphics, r: number, progress: number, tier: number, seconds: number,
+  dash?: { from: number; to: number }) {
+  const start = -Math.PI / 2;
+  const color = passiveBand(Math.max(1, tier));
+  const end = start + Math.PI * 2 * Math.max(0, Math.min(.999, progress));
+  // A completed band stays faintly visible beneath the new loop so the colour stage reads at a glance.
+  if (tier > 0) g.circle(0, 0, r).stroke({ color: passiveBand(tier), width: 6, alpha: .28 });
+  if (progress > 0) {
+    g.moveTo(r * Math.cos(start), r * Math.sin(start)).arc(0, 0, r, start, end).stroke({ color, width: 6 })
+      .moveTo((r + 1.6) * Math.cos(start), (r + 1.6) * Math.sin(start)).arc(0, 0, r + 1.6, start, end)
+      .stroke({ color: '#ffffe8', width: 1.6, alpha: .56 });
+  }
+  if (tier >= 8) {
+    g.circle(0, 0, r + 4).stroke({ color: TIER_APEX.edge, width: 1.4 })
+      .circle(0, 0, r - 4).stroke({ color: TIER_APEX.edge, width: 1.1, alpha: .8 });
+    const glint = start + (seconds * 2.4 % 1) * Math.PI * 2;
+    g.moveTo(r * Math.cos(glint), r * Math.sin(glint)).arc(0, 0, r, glint, glint + .55)
+      .stroke({ color: TIER_APEX.glint, width: 3, alpha: .85 });
+  }
+  if (dash && dash.to > dash.from) {
+    // 朱砂虚线：从门槛到端点，直接告诉玩家还剩多少缓冲。
+    const a0 = start + Math.PI * 2 * dash.from, a1 = start + Math.PI * 2 * dash.to;
+    for (let a = a0; a < a1; a += .32) {
+      const b = Math.min(a1, a + .17);
+      g.moveTo((r + 6.5) * Math.cos(a), (r + 6.5) * Math.sin(a)).arc(0, 0, r + 6.5, a, b)
+        .stroke({ color: PASSIVE_TONE.warn, width: 2.4 });
+    }
+  }
+  return progress > 0 ? { x: r * Math.cos(end), y: r * Math.sin(end) } : undefined;
+}
+
+/** Three gold clay stars at 7, 6 and 5 o'clock for the 3 / 5 / 8 milestones. */
+export const STAR_ANGLES = [Math.PI * 2 / 3, Math.PI / 2, Math.PI / 3] as const;
+export function starShape(g: Graphics, x: number, y: number, r: number) {
+  const points: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r * .46 : r;
+    points.push(x + d * Math.cos(a), y + d * Math.sin(a));
+  }
+  return g.poly(points, true);
+}
+export function milestoneStars(g: Graphics, r: number, lit: readonly boolean[], pops: readonly number[], blink = -1,
+  seconds = 0, breaking: readonly number[] = [1, 1, 1]) {
+  STAR_ANGLES.forEach((angle, i) => {
+    const x = r * Math.cos(angle), y = r * Math.sin(angle);
+    const bounce = pops[i] < .3 ? Math.sin(Math.PI * pops[i] / .3) * .45 : 0;
+    const size = 5.2 * (1 + bounce);
+    if (breaking[i] < .3) {
+      // 跌破里程碑：黏土星碎成两半掉下（0.3 秒）。
+      const t = breaking[i] / .3, fall = 14 * t * t, spread = 5 * t;
+      g.poly([x - spread - 4, y + fall - 4, x - spread, y + fall + 4, x - spread - 1, y + fall - 5], true)
+        .fill({ color: PASSIVE_TONE.star, alpha: 1 - t })
+        .poly([x + spread + 4, y + fall - 4, x + spread, y + fall + 4, x + spread + 1, y + fall - 5], true)
+        .fill({ color: PASSIVE_TONE.star, alpha: 1 - t });
+    }
+    const flashing = i === blink && Math.sin(seconds * Math.PI * 6) > 0;
+    if (lit[i]) {
+      starShape(g, x, y + .8, size + 1.2).fill({ color: '#7a4a17', alpha: .55 });
+      starShape(g, x, y, size).fill(flashing ? PASSIVE_TONE.warn : PASSIVE_TONE.star).stroke({ color: '#fff7c8', width: 1, alpha: .9 });
+      g.circle(x - 1.4, y - 1.6, 1.2).fill({ color: '#ffffff', alpha: .8 });
+    } else {
+      starShape(g, x, y, size).fill({ color: '#3b2c1e', alpha: .35 }).stroke({ color: PASSIVE_TONE.starOff, width: 1.2 });
+    }
+  });
+}
+
+export function sealStamp(value: string, size: number, tone: 'seal' | 'jade' = 'seal') {
   const seal = new Container();
   const w = size * (value.length > 1 ? 1.58 : 1);
-  ceramic(seal, { x: -w / 2, y: -size / 2, w, h: size }, 'seal');
+  const jade = tone === 'jade';
+  ceramic(seal, { x: -w / 2, y: -size / 2, w, h: size }, jade ? 'jade' : 'seal');
+  if (jade) seal.addChild(ink().roundRect(-w / 2 + 2.5, -size / 2 + 2.5, w - 5, size - 5, 4)
+    .stroke({ color: PASSIVE_TONE.sealEdge, width: 1.2, alpha: .7 }));
   const font = Math.min(size * (value.length > 1 ? .50 : .68), (w - 6) / value.length);
   const words = label(seal, value, 0, 0, { size: font, kai: true });
   words.anchor.y = .5;
