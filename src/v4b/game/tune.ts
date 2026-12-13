@@ -10,6 +10,7 @@ export class TuneDraft {
   readonly slots;
   private readonly arts;
   private readonly mods;
+  private readonly honed;
   readonly edits: Edit[] = [];
   selected: SlotIndex | null = null;
   selectedBag: BagItem | null = null;
@@ -18,6 +19,7 @@ export class TuneDraft {
     const state = run.state;
     this.slots = state.slots.map(slot => ({ ...slot }));
     this.arts = [...state.bagArtifacts];
+    this.honed = new Set(state.honedBag);
     this.mods = [...state.bagMods];
   }
 
@@ -43,6 +45,8 @@ export class TuneDraft {
     if (item.kind === 'art') {
       this.arts.splice(item.index, 1);
       if (slot.art) this.arts.push(slot.art);
+      if (slot.art && slot.honed) this.honed.add(slot.art);
+      slot.honed = this.honed.delete(item.id);
       slot.art = item.id;
       slot.chargeMilli = 0;
     } else {

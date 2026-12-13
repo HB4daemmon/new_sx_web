@@ -2,6 +2,14 @@
 // Strict adherence to 05/07 design docs, 393px portrait budgets, and compliance terminology.
 import type { Copy } from './copy-schema.js';
 
+const market = { title: '仙家坊市', intro: '购宝、换货或散劫。灵石不足可签灵债契，限两战还清。' };
+const forge = { title: '器炉洞天', intro: '点选玉轮一槽，开锋、重铸拓窍或熔宝换取灵石。' };
+const dojo = { title: '悟道碑林', intro: '择一脉受传承，立护送誓。客剑助战，再访正道还可散劫。' };
+const ruins = { title: '古修秘境', intro: '首层稳获灵石与拓窍，深探可得上品，亦可能招来伏兵与劫云。' };
+const spring = { title: '灵泉洞府', intro: '引泉回血、吐纳满珠或散劫调阵，只取其一。' };
+const elite = { title: '镇妖破禁', intro: '击破重甲守卫，得80额外灵石，择上品奇珍或拓窍。', bannerSub: '守住红封，待破绽一击碎甲' };
+const patrol = { title: '山野伏妖', intro: '三路妖潮，镇守山门。斩妖取灵石，战后三选一。', bannerSub: '飞剑破阵，离火清群' };
+
 export const COPY: Copy = {
   ui: {
     gameTitle: '随时修仙',
@@ -31,7 +39,7 @@ export const COPY: Copy = {
     drawLot: '摇一签',
     lotTitle: '山门问签',
     lotHint: '抽取一支灵签，查看本次历练的机缘',
-    mapHint: '轻点朱红关卡，查看详情',
+    mapHint: '点亮起的印信择路，向上破境',
     offerHint: '轻点选择，再点一次收取。长按查看详情',
     equipHint: '点槽位装配，或再点卡片收入行囊',
     relicHint: '再点一次卡片，收取这件奇珍',
@@ -54,7 +62,7 @@ export const COPY: Copy = {
     bagHint: '选取法宝或拓窍，再点槽位装入',
     artBook: '法宝谱',
     wheelSection: '轮盘五槽',
-    dantianSection: '丹田 · 本命底牌',
+    dantianSection: '丹田 · 聚灵珠',
     bodySection: '本命心法',
     manualsSection: '已得心法',
     relicsSection: '已得奇珍',
@@ -94,9 +102,9 @@ export const COPY: Copy = {
   hints: {
     rotate: '拨转玉轮，把要充灵的法宝送入顶位',
     manual: '红封已满三阶，轻点印面立刻破封！',
-    dantian: '盘心丹田已盈，轻点掀出绝技清场！',
+    dantian: '点满珠放剑雨，敌近或满4秒自动护主',
     lock: '轻点上半屏强敌，可打上朱砂锁头标',
-    sanxiuDraw: '轻点丹田，抽走顶窍半数灵气暂存',
+    sanxiuDraw: '入窍聚灵两成，斩妖也能养满盘心珠',
     sanxiuPour: '再点任意外槽，把管中灵气灌进去',
     breakWindow: '强敌露朱砂破绽，快点红封打断！',
     breakTap: '心魔破绽已露，点它本体打断！',
@@ -124,8 +132,8 @@ export const COPY: Copy = {
   bodies: {
     sanxiu: {
       name: '空丹田散修',
-      tagline: '抽灵搬运，一念救场',
-      desc: '点丹田抽顶窍50%灵存管，再点外槽1:1灌入',
+      tagline: '入窍聚珠，剑雨护主',
+      desc: '入窍聚灵两成，击杀回灵。未满时点珠抽顶窍半数灵气，再点外槽灌入',
     },
     yaotong: {
       name: '丹鼎药童',
@@ -143,7 +151,7 @@ export const COPY: Copy = {
     guiyuan: {
       name: '诛邪剑雨',
       verb: '诛',
-      desc: '耗全部丹田与管灵，按全盘亮阶总数齐发三色剑幕',
+      desc: '满珠点按放剑雨，亮阶越多越强。敌近或满4秒有敌时自动护主',
     },
     jiuzhuan: {
       name: '九转开炉',
@@ -416,42 +424,17 @@ export const COPY: Copy = {
       banner: '幡主拦路',
       bannerSub: '轻点后排幡主，锁头斩断妖源',
     },
-    n3_teahouse: {
-      title: '山野茶肆',
-      intro: '路畔茅棚炉火正旺，老丈笑问：借缕真灵温壶茶，还是试一柄新器？',
-      banner: '茶肆借火',
-      bannerSub: '歇脚饮暖茶，或试炼择一新宝',
-    },
+    a1_market: market, a1_dojo: dojo, a1_ruins: ruins, a1_forge: forge, a1_spring: spring, a1_elite: elite,
     n4_mountainLord: {
       title: '山君破境',
       intro: '啸声震落松针，重甲山君踞道拦关！斩破此劫便可迈入筑基。',
       banner: '山君临门',
       bannerSub: '蓄满红封破重甲，一战踏入筑基',
     },
-    n5_omen: {
-      title: '双约临岔',
-      intro: '前路两桩急事并立：林间断角幼鹿哀鸣求援，官道执事急寻人护送药篓。',
-      banner: '江湖双约',
-      bannerSub: '善缘难两全，前路岔口定去向',
-    },
-    n6a_fawn: {
-      title: '随鹿觅径',
-      intro: '随断角幼鹿钻入荒原秘径，避开险隘直取破禁奇珍，却也爽了官道之约。',
-      banner: '秘径寻珍',
-      bannerSub: '得荒原善缘，抄近路直取奇珍',
-    },
-    n6b_escort: {
-      title: '护篓赴约',
-      intro: '替清微巡山执事护送灵药过关，换得一柄绕盘客剑相助下战。',
-      banner: '仗剑护篓',
-      bannerSub: '结清微善缘，下战得客剑助阵',
-    },
-    n7_eliteBreak: {
-      title: '破绽试剑',
-      intro: '山道悍妖蓄势欲发，周身将现朱砂破绽！留好红封，看准时机亲点打断。',
-      banner: '强敌蓄势',
-      bannerSub: '朱砂破绽一现，立刻亲点红封打断',
-    },
+    a2_pass: { ...patrol, title: '古道妖影' }, a2_market: market, a2_ruins: ruins,
+    a2_patrol: { ...patrol, title: '幽谷招魂', bannerSub: '锁定幡主，先斩后排' },
+    a2_dojo: { ...dojo, title: '宗门道场' }, n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge,
+    a2_tide: { ...patrol, title: '万妖奔袭' },
     n8_caveKing: {
       title: '古窟妖王',
       intro: '幽窟深处妖气翻涌，古窟妖王统众而来。克此大敌即成金丹双灵河！',
@@ -470,12 +453,8 @@ export const COPY: Copy = {
       banner: '镜湖问心',
       bannerSub: '入阵红封归零，破妄方见真我',
     },
-    n11_rest: {
-      title: '劫前调息',
-      intro: '天际墨云渐聚，趁雷劫未落前静坐片刻，整肃五槽站位或蓄满丹田。',
-      banner: '劫前歇脚',
-      bannerSub: '天劫将至，调妥玉轮蓄势迎雷',
-    },
+    a3_dojo: dojo, a3_market: market, a3_ruins: ruins, a3_forge: forge, a3_spring: spring,
+    a3_patrol: patrol, a3_elite: elite,
     n12_tribulation: {
       title: '九霄渡劫',
       intro: '九霄墨云压顶，天劫法相降临！拆散云结或强攻法相，渡过便成飞升！',
@@ -485,49 +464,37 @@ export const COPY: Copy = {
   },
 
   choices: {
-    teaWarm: {
-      name: '借火温茶',
-      desc: '送一缕真灵换暖茶，为山门阵门回复血量',
-    },
-    teaTrial: {
-      name: '炉畔试器',
-      desc: '应老丈小试一场，挑选1件新的自动法宝入盘',
-    },
-    restTune: {
-      name: '调阵易位',
-      desc: '调整法宝顺序，选定迎战天劫的起手法宝',
-    },
-    restFill: {
-      name: '吐纳满田',
-      desc: '静坐吐纳，将盘心丹田灵气一举补满迎劫',
-    },
+    refresh: { name: '换一架', desc: '重置三件货品' },
+    dispel: { name: '散劫', desc: '消一朵渡劫墨云' },
+    leave: { name: '离坊', desc: '保留灵石，继续上路' },
+    hone: { name: '开锋淬炼', desc: '法宝开锋，威力提高25%' },
+    reforge: { name: '重铸拓窍', desc: '原拓窍拆回行囊' },
+    salvage: { name: '熔宝化石', desc: '销毁法宝，保留槽上拓窍' },
+    sword: { name: '飞剑', desc: '以剑化影' },
+    thunder: { name: '雷法', desc: '引雷贯阵' },
+    overflow: { name: '溢灵', desc: '借灵渡窍' },
+    seal: { name: '红封', desc: '蓄满破禁' },
+    explore: { name: '再探深一层', desc: '或遇伏兵、伤及山门、染上劫云' },
+    pact: { name: '签魔契取宝', desc: '多取一件上品，添一云，下战招伏兵' },
+    withdraw: { name: '见好就收', desc: '带走所得，退出秘境' },
+    heal: { name: '引泉疗伤', desc: '恢复山门最大气血的35%' },
+    restTune: { name: '散劫清心', desc: '消一朵墨云，免费调阵易位' },
+    restFill: { name: '闭关吐纳', desc: '聚灵珠与一格红封蓄满入战' },
   },
 
   factions: {
-    zhengdao: {
-      name: '清微正道盟',
-      bond: '结缘：下战赠不占槽绕盘客剑助阵',
-      feud: '结仇：遭巡山剑执事半道截杀，击退即止',
-    },
-    guishi: {
-      name: '万宝鬼市坊',
-      bond: '结缘：坊会货架+1格，且允赊账1次',
-      feud: '结仇：截胡赃物上链封印，须斩供奉解封',
-    },
-    yaomeng: {
-      name: '荒原妖盟',
-      bond: '结缘：卷轴即刻显露荒原近路秘岔',
-      feud: '结仇：引来1波复仇妖潮，掉落双倍有限灵屑',
-    },
+    righteous: { name: '正道', bond: '护送灵药，客剑助阵，胜后赏25灵石', feud: '失信于宗门' },
+    market: { name: '坊市', bond: '如期还债，货品减价10灵石', feud: '商盟拒赊，每件加价20灵石' },
+    wild: { name: '山野', bond: '不扰古冢，下战得赏，深探风险降低', feud: '惊动守墓人，深探风险提高' },
   },
 
   diagnostics: {
     gateLeak: '第{node}节点阵门失血 {hp} 点：下次先蓄红封破甲或先退近怪',
     slowRed: '携 {count} 枚红封，均需 {avgSec} 秒才满：早补溢渡或双溢窍',
     nearSet: '已凑齐 {have}，仅差 {need} 便成联动：下趟留槽或跳过待它',
-    unusedDantian: '丹田满盈闲置 {sec} 秒：危机前早点掀绝技抢节奏',
+    unusedDantian: '满珠候机共 {sec} 秒，可点盘心提前释放剑雨',
     skippedLock: '后排 {enemy} 未被锁头放任施压：下次进战先点怪锁头',
-    cloudsHeavy: '渡劫携 {clouds} 朵墨云压力偏重：下趟少接凶签或改换素竹',
+    cloudsHeavy: '渡劫携 {clouds} 朵墨云，试试在坊市或灵泉散劫',
     overflowWaste: '整趟作废 {points} 点溢灵：早换顶位或配连环玉扣承接',
   },
 

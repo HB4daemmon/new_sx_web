@@ -4,14 +4,12 @@ import { SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS, type SlotIndex, type Whe
 import { flashMark, ParticleBudget } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { SLOT_STEP } from '../ui/layout.js';
-import { C, clay, TIER } from '../ui/theme.js';
+import { C, TIER } from '../ui/theme.js';
 import { COPY, manualArt } from './copy.js';
 import { ceramic, contact, ink, image, label, PressFace, sealStamp, tierRing, tierTrack, type Art, type Point } from './components/index.js';
 import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
-const JADE = '#099b91';
-const JADE_LIGHT = '#ffdd62';
 const TAU = Math.PI * 2;
 const TOP_SCALE = 1.12;
 
@@ -26,16 +24,15 @@ type WheelOptions = {
 
 export class WheelView {
   readonly root = new Container();
-  private readonly gear = ink();
   private readonly stream = ink();
   private readonly frame = ink();
   private readonly lights: Lights;
   private readonly shine = ink();
   private readonly charge = ink();
   private readonly items;
-  private readonly base?: Sprite;
-  private readonly hub?: Sprite;
-  private readonly shadow = clay ? ink() : undefined;
+  private readonly base: Sprite;
+  private readonly hub: Sprite;
+  private readonly shadow = ink();
   private readonly dantian: Sprite;
   private readonly invoke;
   private danPulse = 1;
@@ -50,33 +47,27 @@ export class WheelView {
 
   constructor(private readonly atlas: Art, private readonly budget = new ParticleBudget()) {
     this.lights = new Lights(atlas, 14);
-    this.root.addChild(this.gear, this.stream, this.lights.root, this.frame, this.shine);
-    if (this.shadow) {
-      this.root.addChildAt(this.shadow, 0);
-      this.base = image(this.root, atlas, 'ui-clay-wheel', 0, 0, 224, 224);
-      this.root.setChildIndex(this.base, 1);
-      this.frame.circle(0, 0, 43).stroke({ color: '#ffea85', width: 3, alpha: .72 });
-      this.shine.circle(0, 0, 44).stroke({ color: C.paperHi, width: 3.5 });
-    } else {
-      this.frame.regularPoly(0, 0, 47, 8, Math.PI / 8).fill(C.goldBtn).stroke({ color: C.ink, width: 3 })
-        .regularPoly(0, 0, 43, 8, Math.PI / 8).stroke({ color: C.gold, width: 1.5 });
-      this.shine.regularPoly(0, 0, 47, 8, Math.PI / 8).stroke({ color: C.paperHi, width: 3.5 });
-    }
+    this.root.addChild(this.stream, this.lights.root, this.frame, this.shine);
+    this.root.addChildAt(this.shadow, 0);
+    this.base = image(this.root, atlas, 'ui-clay-wheel', 0, 0, 224, 224);
+    this.root.setChildIndex(this.base, 1);
+    this.frame.circle(0, 0, 43).stroke({ color: '#ffea85', width: 3, alpha: .72 });
+    this.shine.circle(0, 0, 44).stroke({ color: C.paperHi, width: 3.5 });
     this.items = SLOT_INDICES.map(() => {
       const mount = this.root.addChild(new Container());
       const root = new PressFace(mount, { x: -33, y: -33, w: 66, h: 66 });
       const aura = root.addChild(ink());
-      const socket = clay ? image(root, atlas, 'ui-socket', 0, 0, 77, 77) : undefined;
+      const socket = image(root, atlas, 'ui-socket', 0, 0, 77, 77);
       const plate = root.addChild(ink());
       const ring = root.addChild(ink());
       const fire = root.addChild(ink().circle(0, 0, 41).stroke({ color: C.cinnabar, width: 3 }));
       const icon = root.addChild(new Sprite(Texture.EMPTY));
       icon.anchor.set(.5);
       icon.y = -6;
-      const badge = clay ? image(root, atlas, 'ui-tier', 30, -26, 26, 28) : undefined;
-      const enamel = clay ? root.addChild(ink().regularPoly(0, 0, 10.6, 6, Math.PI / 6).fill(C.cinnabarDeep)) : undefined;
-      const caption = clay ? ceramic(root, { x: -20, y: 11, w: 40, h: 19 }, 'teal') : undefined;
-      const name = label(root, '', 0, 12, { size: 13, kai: true, outline: !clay && 2 });
+      const badge = image(root, atlas, 'ui-tier', 30, -26, 26, 28);
+      const enamel = root.addChild(ink().regularPoly(0, 0, 10.6, 6, Math.PI / 6).fill(C.cinnabarDeep));
+      const caption = ceramic(root, { x: -20, y: 11, w: 40, h: 19 }, 'teal');
+      const name = label(root, '', 0, 12, { size: 13, kai: true });
       const sparks = root.addChild(ink());
       const level = label(root, '', 30, -26, { size: 16, kai: true, outline: 2 });
       level.anchor.y = .5;
@@ -85,14 +76,14 @@ export class WheelView {
       seal.position.set(-31, -27);
       return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, level, sparks, seal, rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0, elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
-    if (clay) this.hub = image(this.root, atlas, 'ui-center', 0, 0, 66, 66);
+    this.hub = image(this.root, atlas, 'ui-center', 0, 0, 66, 66);
     this.root.addChild(this.charge);
     this.dantian = image(this.root, atlas, 'ic-dantian', 0, 0, 44, 44);
     this.invoke = label(this.root, '', 0, 0, { size: 17, kai: true, outline: 3 });
   }
 
   behindHero(world: Container) {
-    if (clay) world.addChildAt(this.stream, 1);
+    world.addChildAt(this.stream, 1);
   }
 
   attachFlow(layer: ReturnType<typeof ink>) {
@@ -125,7 +116,6 @@ export class WheelView {
     if (!this.initialized || drag !== null) {
       this.angle = drag === null ? closest : this.dragAnchor + drag;
       this.velocity = 0;
-      if (!clay && !this.initialized) this.drawGear(L);
       this.initialized = true;
     } else {
       // Exact damped spring. First overshoot at 157 ms, stable even on a 30 Hz device.
@@ -138,14 +128,10 @@ export class WheelView {
     const angle = this.angle;
     const y = L.wheelY - lift;
     const frame = { x: L.cx, y: y - L.ringR };
-    this.gear.position.set(L.cx, y);
-    this.gear.rotation = angle;
-    if (this.base && this.hub && this.shadow) {
-      this.base.position.set(L.cx, y);
-      this.hub.position.set(L.cx, y);
-      this.base.rotation = angle;
-      contact(this.shadow.clear(), L.cx, y + 12, 114, 105, 1.65);
-    }
+    this.base.position.set(L.cx, y);
+    this.hub.position.set(L.cx, y);
+    this.base.rotation = angle;
+    contact(this.shadow.clear(), L.cx, y + 12, 114, 105, 1.65);
     this.pulseAge += dt;
     this.frameFlash = Math.max(0, this.frameFlash - dt * 4);
     this.frame.position.set(frame.x, frame.y);
@@ -179,15 +165,13 @@ export class WheelView {
         item.shown = item.from = item.to = slot.chargeMilli;
         if (slot.art) {
           item.icon.texture = this.atlas.get(`ic-${slot.art}`)!;
-          item.iconScale = (clay ? 42 : 46) / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
+          item.iconScale = 42 / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
         }
         item.name.text = slot.art ? COPY.arts[slot.art].short : COPY.ui.emptySlot;
-        item.name.position.y = slot.art ? 12 : -10;
         item.name.style.fill = slot.art ? C.paperHi : C.mistText;
-        if (clay) item.name.y = slot.art ? 11 : -9;
-        else item.name.style.stroke = { color: C.ink, width: slot.art ? 3 : 2, join: 'round' };
+        item.name.y = slot.art ? 11 : -9;
       }
-      if (item.socket && item.badge && item.caption && item.enamel) {
+      {
         item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
         item.caption.visible = item.badge.visible = !!slot.art;
         // The two inward-facing badges would otherwise run underneath
@@ -210,7 +194,7 @@ export class WheelView {
         item.level.text = String(tier);
       }
       const aura = item.aura.clear(), sparks = item.sparks.clear();
-      if (clay) contact(aura, 0, 5, 40, 38, 1.8);
+      contact(aura, 0, 5, 40, 38, 1.8);
       const breathe = Math.sin(seconds * 5 + slot.index);
       const ring = item.ring.clear();
       if (slot.art) {
@@ -226,7 +210,7 @@ export class WheelView {
         item.elapsed += dt;
         const t = Math.min(1, item.elapsed * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
         item.shown = item.from + (item.to - item.from) * t;
-        const tip = tierRing(ring, clay ? r - 1 : r - 2.5, item.shown / tierStep(slot));
+        const tip = tierRing(ring, r - 1, item.shown / tierStep(slot));
         if (tip) {
           const { x, y } = tip;
           sparks.circle(x, y, 8 + breathe).fill({ color: '#ffd046', alpha: .27 })
@@ -254,8 +238,7 @@ export class WheelView {
         this.lights.add(p.x, p.y, 82, 82, TIER[tier], item.rise < .33 ? 1 : .6 + .18 * breathe);
       }
       if (slot.art && full) {
-        if (clay) aura.circle(0, 0, 40).stroke({ color: C.gold, width: 3.5, alpha: .78 });
-        else aura.regularPoly(0, 0, 43, 8, .38).fill('#ff7823').stroke({ color: '#ffee71', width: 2.5 });
+        aura.circle(0, 0, 40).stroke({ color: C.gold, width: 3.5, alpha: .78 });
         if (!options.simple) {
           const a = seconds * 2.5 + slot.index;
           flashMark(sparks, 36 * Math.cos(a), 36 * Math.sin(a), 5 + breathe * 2, C.paperHi);
@@ -287,99 +270,45 @@ export class WheelView {
     const total = wheel?.dantianTotalMilli ?? run.state.carryOver.dantianChargeMilli + run.state.carryOver.pipeMilli;
     const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / 15 : total / WHEEL_PHYSICS.DANTIAN_CAP;
     this.drawDantian(L.cx, y, L.danR, ratio, wheel?.canUseUltimate ? COPY.ults[wheel.ultId].verb : '',
-      seconds, dt, !!options.simple);
+      seconds, dt, !!options.simple, run.battle?.guardRemainingMs ?? null);
 
     return { angle, center: { x: L.cx, y }, frame, slots: geometry };
   }
 
   private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean) {
-    if (clay) {
-      if (slot.art) {
-        contact(g, 0, 7, 19, 10, .7);
-        tierTrack(g, r - 1);
-        if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
-      }
-      if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
-      return;
-    }
     if (slot.art) {
-      g.circle(0, 3, r + 1).fill(C.ink)
-        .circle(0, 0, r).fill('#126a71').stroke({ color: C.ink, width: 3 })
-        .circle(0, 0, r - 7).stroke({ color: '#7fffeb', width: 1 })
-        .circle(0, 0, r - 9).fill('#e39a34')
-        .circle(0, -1, r - 10).fill('#ffe39b')
-        .ellipse(0, -9, r - 13, 15).fill('#fffce2');
-      if (slot.mod) g.regularPoly(0, 0, r - 6, 8, Math.PI / 8).stroke({ color: '#35ae98', width: 1 });
-      const tier = tierOf(slot);
-      tierTrack(g, r - 2.5);
-      g.roundRect(-19, 13, 38, 17, 8).fill(C.night).stroke({ color: C.ink, width: 1.5 })
-        .regularPoly(30, -26, 13, 6).fill(C.ink).stroke({ color: C.ink, width: 3 })
-        .regularPoly(30, -26, 11, 6).fill(tier === 3 ? C.cinnabarDeep : '#125467').stroke({ color: tier ? TIER[tier] : '#69d5ca', width: 1.8 });
-    } else {
-      g.circle(0, 2, r + 1).fill(C.ink)
-        .circle(0, 0, r).fill('#63d5b4').stroke({ color: C.ink, width: 2.5 })
-        .circle(0, 0, r - 4).fill('#155966')
-        .circle(0, 3, r - 7).fill('#278484')
-        .circle(0, 1, r - 9).stroke({ color: '#7effe2', width: 1.6, alpha: .56 });
-      for (let i = 0; i < 14; i++) {
-        const start = TAU * i / 14;
-        g.moveTo(Math.cos(start) * r, Math.sin(start) * r).arc(0, 0, r, start, start + .25)
-          .stroke({ color: C.paper, width: 2.3, alpha: .92 });
-      }
+      contact(g, 0, 7, 19, 10, .7);
+      tierTrack(g, r - 1);
+      if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
     }
-    if (selected) g.circle(0, 0, r + 2).stroke({ color: C.gold, width: 3 });
+    if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
   }
 
-  private drawGear(L: Stage['layout']) {
-    const points: number[] = [];
-    for (let i = 0; i < 15; i++) for (const [offset, r] of [[-.5, L.gearR], [-.32, L.toothR], [.32, L.toothR], [.5, L.gearR]]) {
-      const a = (i + offset) * TAU / 15;
-      points.push(r * Math.cos(a), r * Math.sin(a));
-    }
-    this.gear.circle(0, 4, 110).fill(C.ink)
-      .circle(0, 0, 109).fill('#127578').stroke({ color: C.ink, width: 3 })
-      .circle(0, 0, 105).stroke({ color: JADE_LIGHT, width: 4 })
-      .circle(0, 0, 100).stroke({ color: '#50e3be', width: 5 })
-      .circle(0, 0, 97).stroke({ color: JADE_LIGHT, width: 1, alpha: .7 })
-      .circle(0, 0, L.ringR).stroke({ color: JADE_LIGHT, width: 1.5, alpha: .57 })
-      .poly(points, true).fill(JADE).stroke({ color: C.ink, width: 4, join: 'miter' })
-      .circle(0, 0, L.gearR - 7).stroke({ color: JADE_LIGHT, width: 1.5 });
-    for (let i = 0; i < 5; i++) {
-      const a = i * SLOT_STEP - Math.PI / 2;
-      const x = Math.cos(a), y = Math.sin(a);
-      this.gear.moveTo(x * 34, y * 34).lineTo(x * L.ringR, y * L.ringR).stroke({ color: JADE, width: 8 });
-      const b = a + SLOT_STEP / 2;
-      this.gear.regularPoly(90 * Math.cos(b), 90 * Math.sin(b), 6, 4, b).fill(JADE_LIGHT)
-        .regularPoly(90 * Math.cos(b), 90 * Math.sin(b), 3, 4, b).fill('#5ac6a8');
-    }
-  }
-
-  private drawDantian(x: number, y: number, r: number, ratio: number, verb: string, seconds: number, dt: number, simple: boolean) {
+  private drawDantian(x: number, y: number, r: number, ratio: number, verb: string, seconds: number, dt: number, simple: boolean, guardMs: number | null) {
     this.danPulse += dt;
     this.releaseAge += dt;
     const g = this.charge.clear();
     const ready = !!verb;
-    const beat = (1 + Math.cos(seconds * 7)) / 2;
+    const urgent = guardMs !== null && guardMs <= 1200;
+    const beat = (1 + Math.cos(seconds * (urgent ? 18 : 7))) / 2;
     const squeeze = Math.sin(Math.PI * Math.min(1, this.releaseAge / .22));
     const absorb = Math.sin(Math.PI * Math.min(1, this.danPulse / .28));
     const pulse = ready ? .08 * beat : .06 * ratio * Math.sin(seconds * (3 + ratio * 4));
     if (!simple) this.lights.add(x, y, 66, 66, '#ff9c38', ready ? .96 : ratio * .58);
     if (ready) {
-      const t = seconds * 1.1 % 1;
-      if (!clay) g.regularPoly(x, y, r + 8, 6, seconds * .65).fill('#cb5c19').stroke({ color: C.gold, width: 1.5 })
-        .regularPoly(x, y, r + 8, 6, -seconds * .65).stroke({ color: C.goldBtn, width: 1.5 });
+      const t = seconds * (urgent ? 2.8 : 1.1) % 1;
+      if (urgent) g.circle(x, y, r + 4).stroke({ color: '#ffcd40', alpha: .6 + .4 * beat, width: 3 + 5 * beat });
+
       g.circle(x, y, r + 4 + 13 * t).stroke({ color: C.gold, alpha: 1 - t, width: 3 - t * 2 });
     }
-    if (!clay) g.circle(x, y + 2, r + 2).fill(C.ink)
-      .circle(x, y, r).fill(ready ? '#ffcb58' : C.ink).stroke({ color: C.ink, width: 2 })
-      .circle(x, y, r - 6).fill(ready ? '#ab3422' : '#166175');
-    if (clay) g.circle(x, y, r - 1).stroke({ color: '#102c36', width: 7 });
+
+    g.circle(x, y, r - 1).stroke({ color: '#102c36', width: 7 });
     for (let i = 0; i < 12; i++) {
       const a = TAU * (i / 12 - .25) + .042;
-      const radius = clay ? r - 1 : r - 3;
+      const radius = r - 1;
       const draw = (f: number, color: string) => g.moveTo(x + radius * Math.cos(a), y + radius * Math.sin(a))
-        .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: clay ? 5 : 4 });
-      draw(1, clay ? '#346064' : '#459299');
+        .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: 5 });
+      draw(1, '#346064');
       if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : '#ffc746');
     }
     const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(4 + ratio * 14)) : 0;
@@ -394,11 +323,11 @@ export class WheelView {
       g.circle(x, y, 23 + t * 118).stroke({ color: C.gold, width: 6 * (1 - t), alpha: 1 - t });
     }
     this.dantian.position.set(x, y - (ready ? 5 : 0));
-    this.dantian.scale.set((clay ? 50 : 44) / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze));
+    this.dantian.scale.set(50 / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze));
     this.dantian.alpha = ratio || ready ? 1 : .91;
     this.invoke.visible = ready;
     if (ready) {
-      this.invoke.text = verb;
+      this.invoke.text = urgent ? '护主' : verb;
       this.invoke.position.set(x, y + 5 - beat * 2);
     }
   }
@@ -408,23 +337,18 @@ export class WheelView {
     const beat = Math.min(1, this.pulseAge * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
     for (const side of [-1, 1]) for (let lane = 0; lane < (double ? 2 : 1); lane++) {
       const x = side < 0 ? -10 : stage.width + 10;
-      const y = frame.y - (clay ? 122 : 145) + lane * (clay ? 15 : 28);
+      const y = frame.y - 122 + lane * 15;
       const endX = frame.x + side * (26 + lane * 6), endY = frame.y - 28 + lane * 7;
       const cx = x - side * 85, cy = y + Math.sin(seconds * 3 + lane) * 10;
       const dx = endX + side * 70, dy = endY - 8;
       const ribbon = (width: number, color: string, alpha: number) => g.moveTo(x, y)
         .bezierCurveTo(cx, cy, dx, dy, endX, endY).stroke({ color, width, alpha });
-      if (clay) {
-        ribbon(lane ? 10 : 17, '#81ffe1', .3);
-        ribbon(lane ? 6 : 10, '#00b1ad', .7);
-        ribbon(lane ? 4 : 7, '#0ff4dc', .84);
-        ribbon(2.4, '#eefffb', .94);
-        g.moveTo(x, y - 6).bezierCurveTo(cx, cy - 11, dx, dy + 11, endX, endY)
-          .stroke({ color: '#ebffff', width: 1.6, alpha: .88 });
-      } else {
-        ribbon(lane ? 7 : 11, C.ink, .86);
-        ribbon(lane ? 4 : 7, '#05c8ac', .84);
-      }
+      ribbon(lane ? 10 : 17, '#81ffe1', .3);
+      ribbon(lane ? 6 : 10, '#00b1ad', .7);
+      ribbon(lane ? 4 : 7, '#0ff4dc', .84);
+      ribbon(2.4, '#eefffb', .94);
+      g.moveTo(x, y - 6).bezierCurveTo(cx, cy - 11, dx, dy + 11, endX, endY)
+        .stroke({ color: '#ebffff', width: 1.6, alpha: .88 });
       if (!simple) {
         this.lights.add(endX, endY, 46, 38, '#58ebcf', .82 * (1 - beat));
         ribbon(1.5, '#afffe1', .78);

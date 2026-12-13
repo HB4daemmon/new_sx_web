@@ -1,3 +1,4 @@
+import { ART_IDS, MOD_IDS, RELIC_IDS } from './ids.js';
 import type { RelicStacks } from './bus.js';
 import { ART, LOT_GROUP, RELIC, type RelicEngine } from './content.js';
 import type { ArtId, BodyId, LotId, ModId, RelicId, ResonanceId } from './ids.js';
@@ -79,4 +80,37 @@ export function artOffer(id: ArtId, context: OfferContext): Offer {
   const { engine } = ART[id];
   const art = context.slots.find(slot => slot.art && ART[slot.art].engine === engine)?.art;
   return { kind: 'art', id, resonance: art ? [{ id: 'withArt', art }] : [] };
+}
+
+export const HIGH_RELICS = ['swordManual', 'prism', 'thunderCore', 'arcRing', 'bridge', 'triBell', 'volley', 'quakeDrum'] as const;
+export const SCHOOLS = ['sword', 'thunder', 'overflow', 'seal'] as const;
+export const PRICES = { relic: 165, art: 120, mod: 45, refresh: 15, dispel: 50, creditFee: 15 } as const;
+
+interface Inventory extends OfferContext {
+  bagArtifacts: readonly ArtId[];
+  bagMods: readonly ModId[];
+}
+
+/** Shops and schools can teach an unfamiliar engine even on the first descent. */
+export function marketShelf(ctx: Inventory, rng: RngStreams, previous: readonly Offer[] = []): Offer[] {
+  const fresh = <T extends string>(pool: readonly T[]) => {
+    const unseen = pool.filter(id => !previous.some(item => item.id === id));
+    return unseen.length ? unseen : pool;
+  };
+  const art = pick(fresh(ART_IDS.filter(id => !ctx.slots.some(s => s.art === id) && !ctx.bagArtifacts.includes(id))), rng, 'lootStream');
+  const mod = pick(fresh(MOD_IDS), rng, 'lootStream')!;
+  const relic = relicOffers(fresh(HIGH_RELICS), ctx, rng, 1)[0];
+  return [relic, art ? artOffer(art, ctx) : relicOffers(RELIC_IDS.filter(id => id !== relic.id), ctx, rng, 1)[0],
+    modOffer(mod, ctx)];
+}
+
+export function schoolGifts(ctx: Inventory, rng: RngStreams): Offer[] {
+  return SCHOOLS.map(engine => {
+    const art = pick(ART_IDS.filter(id => ART[id].engine === engine && !ctx.slots.some(s => s.art === id) &&
+      !ctx.bagArtifacts.includes(id)), rng, 'lootStream');
+    if (art && (!ctx.slots.some(s => s.art && ART[s.art].engine === engine) || random(rng, 'lootStream') < .5)) {
+      return artOffer(art, ctx);
+    }
+    return relicOffers(RELIC_IDS.filter(id => RELIC[id].engine === engine), ctx, rng, 1)[0];
+  });
 }

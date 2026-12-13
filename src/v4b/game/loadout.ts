@@ -4,9 +4,9 @@ import { RELIC_IDS } from '../core/ids.js';
 import { relicOffer, type Offer } from '../core/offers.js';
 import type { Run } from '../core/run.js';
 import { createSlots, tierOf, wrapSlot, type SlotIndex, type WheelSlot } from '../core/slots.js';
-import { C, clay, TIER } from '../ui/theme.js';
+import { C, TIER } from '../ui/theme.js';
 import { ceramic, image, ink, label, panel, PressFace, type Art, type Box } from './components/index.js';
-import { COPY, currentTier, format, offerFace, resonance, slotEffect } from './copy.js';
+import { COPY, currentTier, format, honeEffect, offerFace, resonance, slotEffect } from './copy.js';
 import type { Stage } from './layout.js';
 
 type Section = { title: string; entries: Entry[] };
@@ -24,6 +24,7 @@ export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {
   }
   const artId = slot.art;
   const art = COPY.arts[artId];
+  if (slot.honed) lines.push({ text: '已开锋 · ' + honeEffect(artId) });
   art.tiers.forEach((text, tier) => lines.push({ text: `${words.tiers[tier]} · ${text || words.singleTier}`,
     tier: tier + 1, current: tier === currentTier(slot) }));
   mods();
@@ -49,9 +50,7 @@ function entryCard(layer: Container, art: Art, box: Omit<Box, 'h'>, entry: Entry
   const face = new Container();
   const left = x + 16;
   const titleX = entry.icon ? left + 52 : left;
-  if (clay) ceramic(face, { x: x + 2, y: y + 2, w: w - 4, h: 41 }, 'jade');
-  else face.addChild(ink().roundRect(x + 2, y + 2, w - 4, 41, 15).fill('#b3efda')
-    .rect(x + 2, y + 25, w - 4, 18).fill('#b3efda'));
+  ceramic(face, { x: x + 2, y: y + 2, w: w - 4, h: 41 }, 'jade');
   if (entry.icon) image(face, art, entry.icon, left + 20, y + 31, 46, 46);
   label(face, entry.name, titleX, y + 8, { size: 20, kai: true, color: C.ink, align: 'left' });
   const detail = entry.flavor && label(face, entry.flavor, titleX, y + 47,
@@ -156,14 +155,13 @@ export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readon
     panel(face, { ...r, y: 0 }, C.paper);
     if (index === selected) face.addChild(ink().roundRect(x + 1.5, 1.5, w - 3, r.h - 3, 10)
       .stroke({ color: C.goldBtn, width: 3 }));
-    if (clay) ceramic(face, { x: x + 6, y: 6 + pad, w: 65, h: 32 }, i === 0 ? 'red' : 'jade');
-    else face.addChild(ink().roundRect(x + 6, 6 + pad, 65, 32, 12).fill(i === 0 ? C.cinnabar : '#9ce6cc'));
+    ceramic(face, { x: x + 6, y: 6 + pad, w: 65, h: 32 }, i === 0 ? 'red' : 'jade');
     label(face, format(words.slotNumber, { n: i + 1 }), x + 38, pad + (i === 0 ? 6 : 13),
       { kai: true, size: i === 0 ? 10 : 14, color: i === 0 ? C.paperHi : C.ink });
     if (i === 0) label(face, words.openingSlot, x + 38, 19 + pad, { size: 12, kai: true });
     if (slot.art) image(face, art, `ic-${slot.art}`, x + 94, 22 + pad, 41, 41);
     else label(face, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
-    const name = slot.art ? COPY.arts[slot.art].name : words.emptySlot;
+    const name = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : words.emptySlot;
     const nameLabel = label(face, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
     if (slot.art) face.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
     const modName = slot.mod ? COPY.mods[slot.mod].name : slot.art ? equipTarget ?? words.noMod : '';
@@ -173,7 +171,7 @@ export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readon
     mod.x = x + w - 12;
     const effects = slot.art ? COPY.arts[slot.art].tiers : undefined;
     const effect = effects ? effects[currentTier(slot)] || effects[0] : words.emptySlotDesc;
-    const text = label(face, effect, x + 119, (clay ? 21 : 24) + pad, { size: 12, color: C.ink, align: 'left' });
+    const text = label(face, effect, x + 119, (21) + pad, { size: 12, color: C.ink, align: 'left' });
     if (text.width > w - 130) text.scale.set((w - 130) / text.width);
     return { ...r, row, face, index, art: slot.art };
   });

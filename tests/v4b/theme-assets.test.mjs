@@ -19,13 +19,14 @@ async function frames(folder) {
   return result;
 }
 
-test('clay independently covers every cartoon frame and has a complete source manifest', async () => {
-  const cartoon = await frames('dist-v4b/atlas');
-  const clay = await frames('dist-v4b/atlas-clay');
-  for (const id of cartoon.keys()) assert.ok(clay.has(id), 'missing replacement for ' + id);
-  assert.ok(!cartoon.has('ui-clay-wheel'));
+test('only clay is packaged, without the old event illustrations or extra atlas', async () => {
+  const clay = await frames('dist-v4b/atlas');
+  await assert.rejects(stat(new URL('dist-v4b/atlas-clay', root)), { code: 'ENOENT' });
+  await assert.rejects(stat(new URL('dist-v4b/assets/v4b/scenes', root)), { code: 'ENOENT' });
+  assert.ok(![...clay.keys()].some(id => id.startsWith('story-')));
   assert.ok(clay.has('ui-clay-wheel'));
-  const { assets } = await json('assets/v4b/clay/manifest.json');
+  const manifest = await json('assets/v4b/clay/manifest.json');
+  const assets = manifest.assets.filter(row => !row.id.startsWith('story-'));
   assert.deepEqual(assets.map(row => row.id).sort(), [...clay.keys()].sort());
   for (const { id, file, w, h, bytes } of assets) {
     assert.equal(file, 'assets/v4b/clay/' + id + '.webp');

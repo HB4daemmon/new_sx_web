@@ -1,7 +1,7 @@
 import { Filter, GlProgram, defaultFilterVert, type Graphics } from 'pixi.js';
 import type { Point } from '../game/components/index.js';
 import type { Lights } from './lights.js';
-import { C, clay } from '../ui/theme.js';
+import { C } from '../ui/theme.js';
 
 const fragment = `
 in vec2 vTextureCoord;
@@ -38,7 +38,6 @@ export function spriteEffect({ ice = 0, grey = 0 } = {}) {
     flash(amount: number) { filter.resources.effect.uniforms.uFlash = amount; },
   };
 }
-
 
 /** Persistent pools are counted first. All procedural motes share the remaining frame budget. */
 export class ParticleBudget {
@@ -158,7 +157,7 @@ export class ImpactField {
             .quadraticCurveTo(x - edge * .21, cy - r * .85 + width * r, x - edge, cy + r * .55)
             .fill({ color: tint, alpha: opacity });
         if (!simple) arc(glow, 1.1 * alpha, color, .35 * alpha);
-        arc(g, .82 * alpha, clay ? '#62ffd1' : C.ink, alpha);
+        arc(g, .82 * alpha, '#62ffd1', alpha);
         arc(g, .62 * alpha, '#36ae96', alpha);
         lights?.add(x, cy - r * .23, r * 1.42, 29, '#55f9e8', light, -side * .52);
         arc(g, .32 * alpha, '#fffff1', alpha);
@@ -230,7 +229,7 @@ export class ImpactField {
       const y = p.y + p.vy * travel + (gravity / dy) * (t - travel);
       const alpha = Math.min(1, (1 - k) / .3);
       const size = p.size;
-      if (clay && (p.kind === 'shard' || p.kind === 'ink')) {
+      if ((p.kind === 'shard' || p.kind === 'ink')) {
         const r = size * (1 - .5 * k);
         g.circle(x, y, r).fill({ color: p.kind === 'ink' ? '#835843' : '#997c68', alpha })
           .circle(x - r * .13, y - r * .21, .82 * r).fill({ color: p.color, alpha })
@@ -238,26 +237,14 @@ export class ImpactField {
       } else if (spark) {
         const sx = x - p.vx * Math.exp(-drag * t) * .045;
         const sy = y - p.vy * Math.exp(-dy * t) * .045;
-        if (clay) {
-          g.moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size + 1, alpha: .5 * alpha, cap: 'round' })
-            .moveTo(sx, sy).lineTo(x, y).stroke({ color: '#fffae4', width: size * .56, alpha, cap: 'round' });
-          continue;
-        }
-        g.moveTo(sx, sy).lineTo(x, y).stroke({ color: C.ink, width: size + 2, alpha, cap: 'square' })
-          .moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size, alpha });
-      } else if (p.kind === 'shard') {
-        const angle = p.spin + 12 * Math.sin(p.spin) * t;
-        const dx = size * Math.cos(angle), sy = size * Math.sin(angle);
-        g.poly([x - dx + sy * .6, y - sy - dx * .6, x + dx, y + sy, x - sy, y + dx], true)
-          .fill({ color: p.color, alpha }).stroke({ color: C.ink, width: 1.5, alpha });
+        g.moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size + 1, alpha: .5 * alpha, cap: 'round' })
+          .moveTo(sx, sy).lineTo(x, y).stroke({ color: '#fffae4', width: size * .56, alpha, cap: 'round' });
+        continue;
       } else if (p.kind === 'ember') {
         g.rect(x, y, size, size).fill({ color: p.color, alpha });
       } else {
         const r = size * (1 - .5 * k);
-        if (p.kind === 'ink') {
-          g.circle(x, y, r + 1.5).fill({ color: C.ink, alpha })
-            .circle(x - .2 * r, y - .2 * r, r * .55).fill({ color: p.color, alpha });
-        } else g.circle(x, y, r).fill({ color: p.color, alpha: alpha * .72 });
+        g.circle(x, y, r).fill({ color: p.color, alpha: alpha * .72 });
       }
     }
   }
@@ -270,7 +257,7 @@ export function flashMark(g: Graphics, x: number, y: number, r: number, color: s
 }
 
 export function shockwave(g: Graphics, x: number, y: number, r: number, flatten: number, color: string, alpha: number, weight = 4) {
-  g.ellipse(x, y, r, r * flatten).stroke({ color: clay ? '#ffebb2' : C.ink, width: weight * alpha + 1, alpha: (clay ? .36 : .8) * alpha })
+  g.ellipse(x, y, r, r * flatten).stroke({ color: '#ffebb2', width: weight * alpha + 1, alpha: (.36) * alpha })
     .ellipse(x, y, r, r * flatten).stroke({ color, width: Math.max(.5, weight * alpha - 2), alpha });
 }
 
@@ -285,62 +272,25 @@ export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: 
     glow.poly([x, y, rx + dx * w, ry + dy * w, a, b, rx - dx * w, ry - dy * w], true)
       .fill({ color, alpha: alpha * (.27 - factor * .2) });
   }
-  if (clay) {
-    if (trail) {
-      const tail = length * 2.15;
-      g.moveTo(rx, ry).quadraticCurveTo(rx - fx * length + dx, ry - fy * length + dy,
-        x - tail * fx, y - tail * fy).stroke({ color: '#dffff1', width: 2, alpha: .84, cap: 'round' });
-    }
-    return; // The visible blade is a pooled jade sprite.
+  if (trail) {
+    const tail = length * 2.15;
+    g.moveTo(rx, ry).quadraticCurveTo(rx - fx * length + dx, ry - fy * length + dy,
+      x - tail * fx, y - tail * fy).stroke({ color: '#dffff1', width: 2, alpha: .84, cap: 'round' });
   }
-  // A tapered dark fuller and twin bevels keep the flying blades readable against lit enemies.
-  const sx = x - fx * length * .34, sy = y - fy * length * .34;
-  g.poly([x, y, sx + dx, sy + dy, rx + dx * .6, ry + dy * .6, rx, ry, rx - dx * .6, ry - dy * .6,
-    sx - dx, sy - dy], true)
-    .fill({ color, alpha }).stroke({ color: C.ink, width: 1.8, alpha });
-  g.moveTo(rx + dx * 1.65, ry + dy * 1.65).lineTo(rx - dx * 1.65, ry - dy * 1.65)
-    .moveTo(rx, ry).lineTo(rx - fx * width * 2, ry - fy * width * 2)
-    .stroke({ color: C.gold, width: 1.7, alpha });
-  g.poly([x, y, rx + dx * .36, ry + dy * .36, rx - dx * .36, ry - dy * .36], true)
-    .fill({ color: C.paperHi, alpha });
 }
 
 /** The weight is in the long, near-black spine. A thin hot bevel outlasts the flare. */
 export function greatsword(g: Graphics, x: number, y: number, alpha: number, simple: boolean) {
-  if (clay) {
-    const bx = x - 34, by = y - 188;
-    g.moveTo(bx, by).lineTo(x, y - 24).stroke({ color: '#ffba47', width: 42, cap: 'round', alpha: .25 * alpha })
-      .poly([x, y, x - 21, y - 28, bx - 16, by, bx + 16, by, x + 10, y - 33], true)
-      .fill({ color: '#8592af', alpha }).stroke({ color: '#ffcd68', width: 2.3, alpha })
-      .poly([x, y, bx, by, bx + 15, by, x + 9, y - 34], true).fill({ color: '#fff6de', alpha })
-      .moveTo(bx - 8, by - 43).lineTo(bx, by).stroke({ color: '#854022', width: 16, cap: 'round', alpha })
-      .moveTo(bx - 37, by + 6).lineTo(bx + 37, by - 6).stroke({ color: '#df8b36', width: 18, cap: 'round', alpha })
-      .moveTo(bx - 37, by + 2).lineTo(bx + 37, by - 10).stroke({ color: C.gold, width: 6, cap: 'round', alpha })
-      .circle(bx, by, 12).fill({ color: C.cinnabar, alpha }).stroke({ color: C.gold, width: 3, alpha })
-      .circle(bx - 4, by - 5, 3).fill({ color: C.paperHi, alpha });
-    return;
-  }
-  const h = 196, bx = x - h * .18, by = y - h;
-  g.poly([x, y, x - 18, y - 29, bx - 14, by, bx + 14, by, x + 7, y - 36], true)
-    .fill({ color: '#177788', alpha }).stroke({ color: C.ink, width: 3.4, alpha })
-    .poly([x, y, x - 17, y - 30, bx - 14, by, bx - 8, by, x - 10, y - 32], true)
-    .fill({ color: '#ffcb66', alpha })
-    .poly([x, y, bx + 5, by, bx + 12, by, x + 6, y - 35], true).fill({ color: '#fff6d2', alpha });
-  const gold = { color: '#ffcd37', width: 2.3, alpha };
-  g.moveTo(bx, by - 51).lineTo(bx + 4, by).lineTo(x - 9, y - 50).stroke(gold)
-    .poly([bx - 47, by - 8, bx - 20, by - 6, bx - 11, by - 14, bx, by - 6, bx + 10, by - 19,
-      bx + 22, by - 14, bx + 42, by - 26, bx + 22, by - 3, bx + 10, by, bx + 4, by + 24,
-      bx - 10, by + 6, bx - 30, by + 5], true).fill({ color: C.ink, alpha }).stroke(gold);
-  if (simple) return;
-  for (let i = 0; i < 5; i++) {
-    const cy = by + 32 + i * 17, cx = bx + (cy - by) * .18;
-    g.moveTo(cx - 6, cy - 2).lineTo(cx + 1, cy + 8).lineTo(cx + 5, cy - 4).stroke(gold);
-  }
-  for (let i = 0; i < 12; i++) {
-    const dx = Math.sin(i * 7.8) * 54;
-    const yy = by + i * 14, xx = x + dx + (yy - y) * .18;
-    g.moveTo(xx, yy).lineTo(xx - 31, yy - 176).stroke({ color: '#ffd688', width: i % 3 ? .7 : 1.8, alpha: alpha * .38 });
-  }
+  const bx = x - 34, by = y - 188;
+  g.moveTo(bx, by).lineTo(x, y - 24).stroke({ color: '#ffba47', width: 42, cap: 'round', alpha: .25 * alpha })
+    .poly([x, y, x - 21, y - 28, bx - 16, by, bx + 16, by, x + 10, y - 33], true)
+    .fill({ color: '#8592af', alpha }).stroke({ color: '#ffcd68', width: 2.3, alpha })
+    .poly([x, y, bx, by, bx + 15, by, x + 9, y - 34], true).fill({ color: '#fff6de', alpha })
+    .moveTo(bx - 8, by - 43).lineTo(bx, by).stroke({ color: '#854022', width: 16, cap: 'round', alpha })
+    .moveTo(bx - 37, by + 6).lineTo(bx + 37, by - 6).stroke({ color: '#df8b36', width: 18, cap: 'round', alpha })
+    .moveTo(bx - 37, by + 2).lineTo(bx + 37, by - 10).stroke({ color: C.gold, width: 6, cap: 'round', alpha })
+    .circle(bx, by, 12).fill({ color: C.cinnabar, alpha }).stroke({ color: C.gold, width: 3, alpha })
+    .circle(bx - 4, by - 5, 3).fill({ color: C.paperHi, alpha });
 }
 
 function bell(g: Graphics, x: number, y: number, r: number, color: string, alpha: number, simple: boolean) {

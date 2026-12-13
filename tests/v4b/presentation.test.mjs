@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOMAdapter, Graphics, Texture } from 'pixi.js';
 import { Run } from '../../build/v4b/core/run.js';
-import { setTheme } from '../../build/v4b/ui/theme.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
 import { slotEffect } from '../../build/v4b/game/copy.js';
@@ -59,7 +58,7 @@ test('contact, sound, vibration and stop share one clock for all sword tiers and
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
   try {
     const cues = [];
-    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } },
+    const view = new BattleView({ get: () => Texture.WHITE }, new Run(1),
       (sound, _heavy, ms) => cues.push([sound, ms]));
     view.stage = { layout: makeLayout(780) };
     for (const tier of [1, 2, 3]) {
@@ -99,7 +98,7 @@ test('ordinary volleys stay readable and repeated heavy contacts do not stack ca
   const adapter = DOMAdapter.get();
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
   try {
-    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } }, () => {});
+    const view = new BattleView({ get: () => Texture.WHITE }, new Run(1), () => {});
     view.stage = { layout: makeLayout(780) };
     const hit = { type: 'hit', src: 'sword', damage: 32, lane: 1, z: .55, uid: 1 };
     view.events(Array(8).fill(hit));
@@ -167,7 +166,7 @@ test('special cut-in is an opaque masked layer above enemies, world text, stamps
   const adapter = DOMAdapter.get();
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
   try {
-    const view = new BattleView({ get: () => Texture.WHITE }, { state: { actIndex: 1, frame: 0 } }, () => {});
+    const view = new BattleView({ get: () => Texture.WHITE }, new Run(1), () => {});
     const stage = { width: 393, height: 852, safe: { y: 12, h: 828 }, layout: makeLayout(852) };
     view.stage = stage;
     view.events([{ type: 'onProjectileFire', effect: 'guiyuan' }]);
@@ -209,53 +208,49 @@ test('bridge projection clears the HUD and round-trips taps from the arch to the
   }
 });
 
-test('both themes interpolate live charge and entrance without changing combat or replaying the fade on knockback', () => {
+test('clay interpolates live charge and entrance without changing combat or replaying the fade on knockback', () => {
   const adapter = DOMAdapter.get();
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
   const stage = makeStage({ width: 393, height: 659, safeArea: { left: 0, right: 393, top: 0, bottom: 659 }, capsule: null });
   try {
-    for (const theme of ['cartoon', 'clay']) {
-      setTheme(theme);
-      const run = new Run(5);
-      run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
-      const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
-      const draw = dt => view.draw(stage, dt, 0, null, true);
-      const sword = view.wheel.items[0];
-      draw(0);
-      run.step(.25);
-      draw(.125);
-      assert.equal(sword.shown, 1500);
-      assert.equal(run.battle.wheel.slots[0].chargeMilli, 3000);
-      draw(.125);
-      assert.equal(sword.shown, 3000);
+    const run = new Run(5);
+    run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+    const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+    const draw = dt => view.draw(stage, dt, 0, null, true);
+    const sword = view.wheel.items[0];
+    draw(0);
+    run.step(.25);
+    draw(.125);
+    assert.equal(sword.shown, 1500);
+    assert.equal(run.battle.wheel.slots[0].chargeMilli, 3000);
+    draw(.125);
+    assert.equal(sword.shown, 3000);
 
-      run.step(.35);
-      draw(.01);
-      const enemy = run.battle.enemies[0];
-      const sprite = view.foes.get(enemy.uid).sprite;
-      const start = sprite.width;
-      assert.ok(sprite.alpha > 0 && sprite.alpha < .1);
-      const hash = run.hash();
-      draw(.5);
-      assert.equal(run.hash(), hash);
-      assert.ok(sprite.width > start);
-      enemy.z = 0;
-      draw(.01);
-      assert.equal(sprite.alpha, 1);
-      const hit = view.enemies[0];
-      assert.ok(hit.w >= 44 && hit.h >= 44);
-      assert.equal(hit.x + hit.w / 2, sprite.x);
-      assert.equal(hit.y + hit.h / 2, sprite.y - sprite.height / 2);
-      run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
-      run.step(.15);
-      draw(.125);
-      assert.equal(sword.shown, 5400);
-      draw(.125);
-      assert.equal(sword.shown, 4800);
-      view.destroy();
-    }
+    run.step(.35);
+    draw(.01);
+    const enemy = run.battle.enemies[0];
+    const sprite = view.foes.get(enemy.uid).sprite;
+    const start = sprite.width;
+    assert.ok(sprite.alpha > 0 && sprite.alpha < .1);
+    const hash = run.hash();
+    draw(.5);
+    assert.equal(run.hash(), hash);
+    assert.ok(sprite.width > start);
+    enemy.z = 0;
+    draw(.01);
+    assert.equal(sprite.alpha, 1);
+    const hit = view.enemies[0];
+    assert.ok(hit.w >= 44 && hit.h >= 44);
+    assert.equal(hit.x + hit.w / 2, sprite.x);
+    assert.equal(hit.y + hit.h / 2, sprite.y - sprite.height / 2);
+    run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
+    run.step(.15);
+    draw(.125);
+    assert.equal(sword.shown, 5400);
+    draw(.125);
+    assert.equal(sword.shown, 4800);
+    view.destroy();
   } finally {
-    setTheme('cartoon');
     DOMAdapter.set(adapter);
   }
 });

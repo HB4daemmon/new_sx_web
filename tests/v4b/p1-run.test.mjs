@@ -31,7 +31,7 @@ for (const [realm, cap, base] of [['lianqi', 18_000, 3000], ['zhuji', 21_000, 35
     const wheel = new Wheel({ realm, slots: [{ art: 'greatsword', chargeMilli: 34_000 }] });
     const first = wheel.pulse(cap);
     assert.equal(first.issued, cap);
-    assert.equal(first.redLineTruncated, base);
+    assert.equal(first.redLineTruncated, base + cap / 5);
     assert.equal(wheel.slots[0].chargeMilli, 36_000);
     const spend = wheel.apply({ op: 'tap_slot', slotIdx: 0 });
     assert.equal(spend.spent, 36_000);
@@ -42,7 +42,7 @@ for (const [realm, cap, base] of [['lianqi', 18_000, 3000], ['zhuji', 21_000, 35
       assertLedger(blocked);
     }
     const next = wheel.pulse();
-    assert.equal(next.issued, base);
+    assert.equal(next.issued, base + base / 5);
     assert.equal(next.redLineTruncated, 0);
     assert.equal(wheel.slots[0].chargeMilli, base);
   });
@@ -76,7 +76,7 @@ test('siphon is a red-line debit with a separate pump meter and early close-off 
   });
   const first = wheel.pulse(1);
   assert.deepEqual(charges(wheel), [0, 526, 0, 2450, 525]);
-  assert.equal(first.received, 3501);
+  assert.equal(first.received, 3501 + 700);
   assert.equal(wheel.slots[0].siphonPulseCount, 1);
   for (let i = 0; i < 8; i++) assertLedger(wheel.pulse());
   assert.equal(wheel.slots[3].chargeMilli, 18_000);
@@ -296,14 +296,14 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
   for (const seed of [1, 2, 3, 4, 5, 6, 17, 42]) {
     const { run, milestones } = playFirstRun(seed);
     assert.equal(run.state.settlement.won, true, `seed ${seed}`);
-    assert.equal(run.state.visitedNodeIds.length, 12);
+    assert.equal(run.state.visitedNodeIds.length, 15);
     assert.deepEqual(milestones.filter(event => event.type === 'realm').map(event => event.id), ['zhuji', 'jindan']);
     assert.ok(milestones.some(event => event.type === 'break'));
     assert.ok(milestones.some(event => event.type === 'break' && event.slotIdx === undefined));
     assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
-    assert.equal(milestones.filter(event => event.type === 'cloud').length, 3);
+    assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.unfinishedAffairs.length, 0);
-    assert.ok(run.state.frame * 10 >= 300_000 && run.state.frame * 10 <= 420_000);
+    assert.ok(run.state.frame * 10 >= 270_000 && run.state.frame * 10 <= 520_000);
     assert.equal(run.profile.clearedAct3Count, 1);
   }
   const run = new Run(3, { profile: createProfile() });
@@ -327,31 +327,10 @@ test('same replay has the same hash; same elapsed time with different frame cade
   assert.equal(stateHash({ b: 2, a: 1 }), stateHash({ a: 1, b: 2 }));
 });
 
-test('node 5 only previews; node 6 records one affair; every presented offer can skip for 15 stones', () => {
-  const { run } = playFirstRun(9);
-  const log = run.replayRecord();
-  const fifth = log.commands.find(entry => entry.command.targetNodeId === 'n5_omen');
-  log.commands = log.commands.slice(0, fifth.seq + 1);
-  log.finalFrame = fifth.frame;
-  const preview = Run.replay(log);
-  assert.equal(preview.state.phase, 'event');
-  assert.deepEqual(preview.state.worldState.unfinishedAffairs, []);
-  assert.equal(preview.apply({ op: 'choose_event', optionId: null }), true);
-  assert.deepEqual(preview.state.worldState.unfinishedAffairs, []);
-  assert.ok(choose(preview, 'n6a_fawn'));
-  assert.equal(preview.state.worldState.unfinishedAffairs.length, 1);
-  assert.equal(preview.state.worldState.unfinishedAffairs[0].dueNodeId, 'n7_eliteBreak');
-
-  const second = log.commands.find(entry => entry.command.targetNodeId === 'n3_teahouse');
-  log.commands = log.commands.slice(0, second.seq);
-  log.finalFrame = second.frame;
-  const offer = Run.replay(log);
-  if (offer.state.phase === 'map') {
-    const previous = log.commands.at(-1);
-    log.commands.pop();
-    log.finalFrame = previous.frame;
-  }
-  const skipping = Run.replay(log);
+test('the first encounter also offers a three-way draft and skipping pays exactly once', () => {
+  const log = playFirstRun(9).run.replayRecord();
+  const reward = log.commands.find(entry => entry.command.op === 'choose_offer');
+  const skipping = Run.replay({ ...log, finalFrame: reward.frame, commands: log.commands.slice(0, reward.seq) });
   assert.equal(skipping.state.phase, 'offer');
   assert.equal(skipping.state.offers.length, 3);
   const stones = skipping.state.spiritStones;
@@ -422,27 +401,6 @@ test('B3 drag issue shares the current simulated second with natural inflow', ()
   assert.equal(wheel.pulse(15_000).issued, 17_000);
 });
 
-test('tea trial rewards a new Auto after the encounter and consumes only one route node', () => {
-  const { run } = playFirstRun(9);
-  const log = run.replayRecord();
-  const entry = log.commands.find(record => record.command.targetNodeId === 'n3_teahouse');
-  log.commands = log.commands.slice(0, entry.seq + 1);
-  log.finalFrame = entry.frame;
-  const trial = Run.replay(log);
-  assert.equal(trial.state.phase, 'event');
-  assert.ok(trial.apply({ op: 'choose_event', optionId: 'teaTrial' }));
-  assert.equal(trial.currentNode.id, 'n3_teahouse');
-  assert.ok(trial.battle);
-  assert.equal(trial.state.slots.some(slot => slot.art === 'bell'), false);
-  const top = trial.battle.wheel.top;
-  if (top !== 0) trial.apply({ op: 'drag', dir: 1, teethPassed: wrapSlot(-top), targetSlotIdx: 0 });
-  trial.step(30);
-  assert.equal(trial.state.phase, 'map');
-  assert.equal(trial.state.visitedNodeIds.length, 3);
-  assert.ok(trial.state.slots.some(slot => slot.art === 'bell'));
-  assert.deepEqual(trial.state.visibleNodeIds, ['n4_mountainLord']);
-});
-
 test('heart demon stays puzzle-locked after ordinary hits and naturally breaks inside its window', () => {
   const battle = new Battle({ groups: [], puzzle: 'heartDemon', minMs: 60_000 },
     { slots: [{ art: 'sword' }], pipeMilli: 36_000 }, createStreams(53));
@@ -464,7 +422,8 @@ test('heart demon stays puzzle-locked after ordinary hits and naturally breaks i
   const breakIndex = events.findIndex(event => event.type === 'break' && event.uid === demon.uid);
   assert.ok(breakIndex > events.findIndex(event => event.type === 'telegraph' && event.uid === demon.uid));
   assert.ok(events.findIndex(event => event.type === 'puzzleUnlocked') > breakIndex);
-  assert.equal(battle.wheel.canUseUltimate, true);
+  assert.equal(battle.wheel.canUseUltimate, false);
+  assert.ok(events.findIndex(event => event.effect === 'guiyuan') > events.findIndex(event => event.type === 'puzzleUnlocked'));
 });
 
 test('treasure and stone track the latch or crack of the designated target only', () => {
@@ -544,13 +503,13 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
   assert.equal(run.battle.wheel.emberPoolMilli, 4000);
   const [kill] = run.drainLedgers().flatMap(ledger => ledger.embers.lines);
   assert.equal(kill.kind, 'kill_income');
-  // Hold both red seals. Unbroken armor makes the final golem outlast the wave clock.
-  run.step(46);
+  run.step(50);
+  assert.equal(run.state.phase, 'offer');
+  assert.ok(run.apply({ op: 'skip' }));
   assert.equal(run.state.phase, 'map');
-  assert.equal(run.state.battleReports[0].elapsedMs, 45_180);
   assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 0, 36_000, 0, 36_000]);
   assert.equal(run.state.emberPoolMilli, 4000);
-  assert.equal(run.drainLedgers().at(-1).tick, 180);
+  assert.equal(run.drainLedgers().at(-1).tick, Math.floor(run.state.battleReports[0].elapsedMs / 250));
   const resumed = Run.resume(storage);
   assert.equal(resumed.hash(), run.hash());
   assert.ok(choose(resumed, 'n2a_crowTide'));
@@ -685,7 +644,7 @@ test('resume rejects empty, skipping, and disconnected routes while preserving t
     [root, state => { state.visibleNodeIds = []; }],
     [root, state => { state.visibleNodeIds = ['n12_tribulation']; }],
     [active, state => { state.visibleNodeIds = ['n12_tribulation']; }],
-    [active, state => { state.visitedNodeIds = ['n3_teahouse', 'n1_firstFight']; }],
+    [active, state => { state.visitedNodeIds = ['a1_market', 'n1_firstFight']; }],
     [active, state => { state.commandLog[0].command.op = 'wrong'; }],
     [active, state => { state.phase = 'map'; state.visibleNodeIds = state.actGraph[0].next; }],
   ]) {
@@ -878,33 +837,11 @@ test('the opening checkpoint tolerates a failing storage write and retries it la
   assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.runId, run.state.runId);
 });
 
-test('the fawn shortcut never accepts the choice without paying: a capped relic falls back to 35 stones', () => {
-  const profile = { ...createProfile(), totalRuns: 1, unlockedRelics: ['stoneLion'] };
-  for (const seed of [46, 47, 48]) {
-    const run = new Run(seed, { profile });
-    run.profile.unlockedRelics = ['stoneLion']; // migrate() re-adds first unlocks; keep the capped relic the only candidate
-    run.state.relics = { stoneLion: RELIC.stoneLion.max };
-    run.state.phase = 'map';
-    run.state.actGraph.push({ id: 'n6a_fawn', act: 2, step: 6, kind: 'faction', variation: 0, next: [] });
-    run.state.visibleNodeIds = ['n6a_fawn'];
-    const stones = run.state.spiritStones;
-    assert.ok(choose(run, 'n6a_fawn'));
-    assert.equal(run.state.relics.stoneLion, RELIC.stoneLion.max);
-    assert.equal(run.state.spiritStones, stones + 35);
-  }
-});
-
 test('offer resonance tags are validated on resume: a tag missing its referenced id drops the run, not the profile', () => {
   const { run } = playFirstRun(9);
   const log = run.replayRecord();
-  const teahouse = log.commands.find(entry => entry.command.targetNodeId === 'n3_teahouse');
-  log.commands = log.commands.slice(0, teahouse.seq);
-  log.finalFrame = teahouse.frame;
-  let offer = Run.replay(log);
-  if (offer.state.phase !== 'offer') {
-    log.finalFrame = log.commands.pop().frame;
-    offer = Run.replay(log);
-  }
+  const reward = log.commands.find(entry => entry.command.op === 'choose_offer');
+  const offer = Run.replay({ ...log, finalFrame: reward.frame, commands: log.commands.slice(0, reward.seq) });
   assert.equal(offer.state.phase, 'offer');
   const storage = memory();
   offer.storage = storage;
@@ -1075,4 +1012,35 @@ test('normal single-session play never trips the revision check: full run, resum
   assert.ok(choose(old, old.state.visibleNodeIds[0]));
   assert.equal(old.saveDetached, false);
   assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.visitedNodeIds.length, 1);
+});
+
+test('full dantian or pending pipe never blocks casting a ready manual skill', () => {
+  const wheel = new Wheel({
+    bodyId: 'sanxiu',
+    dantianMilli: 30_000,
+    pipeMilli: 6_000,
+    slots: [
+      { art: 'sword', chargeMilli: 12_000 },
+      { art: 'greatsword', chargeMilli: 36_000 },
+    ],
+  });
+  assert.equal(wheel.canUseUltimate, true);
+  assert.equal(wheel.pipePending, true);
+  wheel.apply({ op: 'tap_slot', slotIdx: 1 });
+  assert.ok(wheel.events.some(e => e.type === 'onCast' && e.slotIdx === 1 && e.castKind === 'player_manual'),
+    'tapping a ready manual skill must cast even when dantian is full and pipePending is active');
+  assert.equal(wheel.slots[1].chargeMilli, 0);
+
+  // Even when dantian is not yet full, tapping a full manual slot must cast instead of a 0-transfer pipe delivery.
+  const partial = new Wheel({
+    bodyId: 'sanxiu',
+    dantianMilli: 12_000,
+    pipeMilli: 6_000,
+    slots: [{ art: 'greatsword', chargeMilli: 36_000 }],
+  });
+  assert.equal(partial.canUseUltimate, false);
+  assert.equal(partial.pipePending, true);
+  partial.apply({ op: 'tap_slot', slotIdx: 0 });
+  assert.ok(partial.events.some(e => e.type === 'onCast' && e.slotIdx === 0 && e.castKind === 'player_manual'));
+  assert.equal(partial.slots[0].chargeMilli, 0);
 });

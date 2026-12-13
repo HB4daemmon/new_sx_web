@@ -40,7 +40,7 @@
     "test:v4b:web": "node tests/v4b/web-pixi.mjs",
     "build:wxgame": "node scripts/build-wxgame.mjs",
     "test:wxgame": "node tests/v4b/wx-shim.mjs",
-    "wx:check": "node scripts/wx-upload.mjs --check",
+    "wx:check": "npm run build:wxgame && node scripts/wx-upload.mjs --check",
     "test:v4b:e2e": "node tests/v4b/e2e-journey.mjs && node tests/v4b/e2e-save.mjs && node tests/v4b/e2e-guards.mjs && node tests/v4b/e2e-polish.mjs && node tests/v4b/e2e-theme.mjs",
     "test:v4b:journey": "node tests/v4b/e2e-journey.mjs",
     "test:v4b:save": "node tests/v4b/e2e-save.mjs",

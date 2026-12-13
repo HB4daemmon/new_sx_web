@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const source = path.join(root, 'assets/v4b');
+const source = path.join(root, 'assets/v4b/clay');
 const maxSize = 2048;
 // With mipmaps, the smaller icons can be sampled four levels down.
 const padding = 8;
@@ -14,8 +14,7 @@ const powerOfTwo = size => 2 ** Math.ceil(Math.log2(size));
 
 // Bound the indexed WeChat package by the largest display size of each sprite.
 // Web keeps the original dimensions, including all 256px artifact icons.
-function offlineWidth(name, clay) {
-  if (!clay) return name.startsWith('bg-') ? 396 : 416;
+function offlineWidth(name) {
   if (name.startsWith('bg-')) return 372;
   if (name.startsWith('rl-')) return 96;
   if (name.startsWith('ic-')) return 192;
@@ -24,20 +23,14 @@ function offlineWidth(name, clay) {
   return name === 'ui-clay-wheel.webp' ? 448 : 350;
 }
 
-export async function buildAtlas(destination, format = 'webp', theme = 'cartoon') {
-  // The Canvas demo keeps the original backgrounds. Pixi and WeChat share the new scene set.
-  const files = new Map();
-  const clay = theme === 'clay';
-  const directories = clay ? [path.join(source, 'clay')] : [source, path.join(source, 'scenes')];
-  for (const directory of directories) {
-    for (const name of (await readdir(directory)).sort()) {
-      if (name.endsWith('.webp')) files.set(name, path.join(directory, name));
-    }
-  }
-  const sprites = await Promise.all([...files].map(async ([name, file]) => {
+export async function buildAtlas(destination, format = 'webp') {
+  const files = (await readdir(source)).sort()
+    .filter(name => name.endsWith('.webp') && !name.startsWith('story-'))
+    .map(name => [name, path.join(source, name)]);
+  const sprites = await Promise.all(files.map(async ([name, file]) => {
     const meta = await sharp(file).metadata();
     const pages = meta.pages;
-    const width = format === 'png' ? Math.min(meta.width, offlineWidth(name, clay)) : meta.width;
+    const width = format === 'png' ? Math.min(meta.width, offlineWidth(name)) : meta.width;
     const height = Math.round(meta.height * width / meta.width);
     if (!width || !height || pages > 1 || Math.max(width, height) + 2 * padding > maxSize) {
       throw new Error(`Still image with room for padding required: ${name} (${width}×${height})`);
@@ -56,9 +49,9 @@ export async function buildAtlas(destination, format = 'webp', theme = 'cartoon'
     return shelf;
   }
   // Avoid decoding all five full-size pages just for the clay title or a UI material.
-  // Keep WeChat and the original cartoon layout packed as densely as before.
+  // Keep WeChat packed as densely as before.
   const groupOf = id => {
-    if (!clay || format === 'png') return 'all';
+    if (format === 'png') return 'all';
     if (id === 'bg-cover' || id === 'title-ink') return 'title';
     if (id.startsWith('mat-')) return 'materials';
     if (/^(ic-|rl-|ui-|fx-)/.test(id)) return 'items';

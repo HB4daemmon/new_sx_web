@@ -41,6 +41,9 @@ async function validateProject() {
     }
     required.push(`atlas/${name}`, `atlas/${image}`);
   }
+  if (!frames.has('ui-clay-wheel') || !frames.has('bg-map') || [...frames].some(id => id.startsWith('story-'))) {
+    throw new Error('Expected only the V4-B clay atlas without story illustrations.');
+  }
   const allowed = new Set([...required, 'project.config.json', '.gitignore']);
   async function inspectDirectory(relative = '') {
     for (const entry of await readdir(path.join(wxDist, relative), { withFileTypes: true })) {

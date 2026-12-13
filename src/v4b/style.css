@@ -4,11 +4,8 @@ html, body { position: fixed; inset: 0; margin: 0; width: 100%; height: 100%; ba
 body { display: flex; align-items: center; justify-content: center; font-family: "PingFang SC", "Noto Sans SC", "Microsoft YaHei", sans-serif; }
 body { height: 100dvh; height: var(--viewport-height, 100dvh); top: var(--viewport-top, 0px); }
 body::before { content: ""; position: absolute; inset: -36px; pointer-events: none;
-  background: var(--scene-image, url("../assets/v4b/bg-dusk.webp")) center / cover no-repeat;
+  background: var(--scene-image, url("../assets/v4b/clay/bg-cover.webp")) center / cover no-repeat;
   filter: blur(22px) brightness(.58); }
 #stage { position: relative; width: min(100%, 430px); height: 100%; touch-action: none; }
-.legacy #stage { width: auto; max-width: 100%; aspect-ratio: 9 / 19.5; }
-.legacy::before { display: none; }
 @media (max-width: 430px) { body::before { display: none; } }
-@media (max-aspect-ratio: 9/16) { .legacy #stage { width: 100%; aspect-ratio: auto; } }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }

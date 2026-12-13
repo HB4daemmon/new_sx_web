@@ -40,6 +40,14 @@ export function offerFace(offer: Offer) {
 
 export const manualArt = (art: keyof typeof ART | null) => art && ART[art].kind === 'manual';
 
+export function honeEffect(art: WheelSlot['art']) {
+  if (!art) return '先在下方选一件法宝';
+  if (art === 'censer') return '每升一阶积两缕青烟，上限三缕';
+  if (art === 'ladle') return '泼满邻窍时追击该路敌人';
+  if (art === 'pipe') return '威力提高25%，分流三成给两邻';
+  return COPY.choices.hone.desc;
+}
+
 export function currentTier(slot: WheelSlot) {
   return Math.max(0, tierOf(slot) - 1);
 }

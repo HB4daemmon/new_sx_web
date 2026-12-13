@@ -194,6 +194,8 @@ export class Battle {
   private readonly lastRedMs = [0, 0, 0, 0, 0];
   private readonly suppressStones: boolean;
   private guestSword: boolean;
+  private resolvingCast = false;
+  private fullSinceMs: number | null = null;
   private readonly projectileCounts = new Map<number, number>();
   private readonly arcHits = new Map<number, Set<number>>();
   readonly stats = {
@@ -204,6 +206,7 @@ export class Battle {
   constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
     this.spec = spec;
     this.wheel = new Wheel(setup);
+    this.trackPearl();
     this.stats.redSealSlots = this.wheel.slots.filter(slot => this.wheel.kindOf(slot.index) === 'manual').length;
     this.gateMaxHp = setup.gateMaxHp ?? 100;
     this.gateHp = setup.gateHp ?? this.gateMaxHp;
@@ -222,9 +225,10 @@ export class Battle {
         if (this.wheel.kindOf(slot.index) === 'manual') slot.chargeMilli = 0;
       }
     }
-    const cloudCount = spec.clouds === undefined ? 0 : Math.max(P.CLOUDS_BASE, Math.min(P.CLOUDS_MAX, spec.clouds));
+    const cloudCount = Math.max(0, Math.min(P.CLOUDS_MAX, spec.clouds ?? 0));
+    const strikeGap = Math.min(8500, Math.floor(33_000 / Math.max(1, cloudCount - 1)));
     this.clouds = Array.from({ length: cloudCount }, (_, index) =>
-      ({ index, hp: 95, strikeMs: 9000 + index * 8500, status: 'gathering' }));
+      ({ index, hp: 95, strikeMs: 9000 + index * strikeGap, status: 'gathering' }));
     for (const group of spec.groups) {
       for (let i = 0; i < group.count; i++) {
         this.spawns.push({
@@ -238,6 +242,36 @@ export class Battle {
 
   get breakWindow() { return this.enemies.some(enemy => enemy.breakUntil > this.elapsedMs); }
   get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
+
+  private trackPearl() {
+    if (this.wheel.ultId === 'guiyuan' && this.wheel.dantianTotalMilli >= P.DANTIAN_CAP) {
+      this.fullSinceMs ??= this.elapsedMs;
+    } else this.fullSinceMs = null;
+  }
+
+  get guardRemainingMs() {
+    return this.fullSinceMs === null || this.wheel.puzzleLockActive ? null :
+      Math.max(0, P.DANTIAN_GUARD_MS - (this.elapsedMs - this.fullSinceMs));
+  }
+
+  private inGateRange(enemy: Enemy) {
+    // Boss telegraphs still hit the gate after knockback.
+    return enemy.z >= .28 || enemy.kind === 'heartDemon' || enemy.kind === 'boss' || enemy.kind === 'caveKing';
+  }
+
+  private guardGate() {
+    const remaining = this.guardRemainingMs;
+    if (remaining === null || !this.enemies.length || this.gateHp <= 0) return;
+    const cloud = this.cloudLock === null ? null : this.clouds[this.cloudLock];
+    const lightning = cloud?.status === 'gathering' && cloud.strikeMs <= this.elapsedMs;
+    if (remaining && !lightning && !this.enemies.some(enemy => enemy.z >= P.DANTIAN_DANGER_Z ||
+      (enemy.breakUntil > 0 && enemy.breakUntil <= this.elapsedMs && this.inGateRange(enemy)))) return;
+    // Use the same effect, spending and hit resolution as a tap. A replay
+    // derives this action from its frame count, never from the input log.
+    this.wheel.breakWindow = this.breakWindow;
+    this.consumeWheelEvents(this.wheel.apply({ op: 'tap_dantian' }, this.elapsedMs));
+    this.syncBreakWindow();
+  }
 
   drainEvents() {
     const events = this.events;
@@ -306,11 +340,13 @@ export class Battle {
 
   advanceFrame() {
     if (this.outcome) return;
+    this.trackPearl();
     this.elapsedMs += FRAME_MS;
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
       this.spawns.shift();
       this.spawn(spawn.kind, spawn.lane, 0, spawn.hp);
     }
+    this.guardGate();
     this.advanceEnemies();
     this.advanceClouds();
     this.advanceProjectiles();
@@ -322,6 +358,7 @@ export class Battle {
     if (this.wheel.canUseUltimate && this.wheel.ultId !== 'zixiao') this.stats.timeFullDantianMs += FRAME_MS;
     if (this.enemies.some(enemy => enemy.kind === 'banner' && enemy.uid !== this.lockId)) this.stats.missedLockMs += FRAME_MS;
     if (pulseDue) this.pulse();
+    this.guardGate();
     this.checkExit();
   }
 
@@ -381,8 +418,7 @@ export class Battle {
       const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
       if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
         enemy.breakUntil = 0;
-        // Boss telegraphs are ranged. Repeated knockback cannot cancel them for free.
-        if (enemy.z >= 0.28 || enemy.kind === 'heartDemon' || enemy.kind === 'boss' || enemy.kind === 'caveKing') {
+        if (this.inGateRange(enemy)) {
           const mirrored = enemy.telegraphedArt ? ART[enemy.telegraphedArt] : undefined;
           this.damageGate(def.dmg * (mirrored?.kind === 'manual' ? 0.68 : 0.42), enemy.lane);
         }
@@ -449,6 +485,7 @@ export class Battle {
     this.lastLedger = ledger;
     this.ledgers.push(ledger);
     this.stats.voidedMilli += ledger.voided;
+    this.resolvingCast = true;
     for (const event of this.wheel.events) {
       this.events.push(event);
       if (event.type === 'onTierUp' && event.tier === 3 && this.wheel.kindOf(event.slotIdx) === 'manual') {
@@ -459,6 +496,8 @@ export class Battle {
       if (event.type === 'onCast') this.castArtifact(event);
       if (event.type === 'onProjectileFire' && 'effect' in event) this.castEffect(event);
     }
+    this.resolvingCast = false;
+    this.trackPearl();
     for (const id of this.projectileCounts.keys()) {
       if (!this.projectiles.some(projectile => projectile.originCausalId === id)) this.projectileCounts.delete(id);
     }
@@ -482,6 +521,7 @@ export class Battle {
     const tierPower = Math.max(1, tier);
     const mod = this.wheel.slots[slotIdx].mod;
     let power = ART[art].power * (art === 'sword' ? 1 + tier * 0.17 : 0.8 + tierPower * 0.26);
+    if (this.wheel.slots[slotIdx].honed) power *= 1.25;
     if (castKind === 'projection') power *= 0.65;
     if (mod === 'abyss') power *= 1.45;
     const attack: Attack = {
@@ -556,7 +596,8 @@ export class Battle {
         this.launch(target, { ...attack, src: 'splitSword', power: power * 0.45, chainDepth: attack.chainDepth + 1 });
       }
     }
-    if (this.guestSword && castKind === 'auto_base' && ART[art].power && (target || this.cloudLock !== null)) {
+    if (this.guestSword && (castKind === 'auto_base' || castKind === 'player_manual') &&
+        ART[art].power && (target || this.cloudLock !== null)) {
       this.guestSword = false;
       this.launch(target, { ...attack, src: 'sword', power: 80, armorBreak: 2, chainDepth: attack.chainDepth + 1 });
     }
@@ -605,7 +646,7 @@ export class Battle {
       case 'chimeJade':
       case 'triBell':
       case 'guiyuan':
-        this.sweep({ ...attack, power: count * (effect === 'guiyuan' ? 36 : 25), armorBreak: 2 });
+        this.sweep({ ...attack, power: count * (effect === 'guiyuan' ? 36 : 25), armorBreak: effect === 'guiyuan' ? 1 : 2 });
         break;
       case 'swordManual':
       case 'twinChannel':
@@ -782,8 +823,15 @@ export class Battle {
       this.events.push({ type: 'kill', uid: enemy.uid, kind: enemy.kind, src: attack.src, lane: enemy.lane, z: enemy.z });
       this.events.push({ type: 'onEnemyKill', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
         enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind });
-      if (attack.thunder && attack.src !== 'arcRing') {
-        this.wheel.recordThunderKill(enemy.uid, { originCausalId: attack.originCausalId, chainDepth: attack.chainDepth });
+      const gathered = this.wheel.recordKill(enemy.uid,
+        { originCausalId: attack.originCausalId, chainDepth: attack.chainDepth },
+        !!attack.thunder && attack.src !== 'arcRing', this.resolvingCast);
+      if (gathered) this.events.push(gathered);
+      if (!this.resolvingCast) {
+        assertLedger(this.wheel.ledger);
+        this.lastLedger = this.wheel.ledger;
+        this.ledgers.push(this.wheel.ledger);
+        this.trackPearl();
       }
       if (enemy.carry.stones) {
         this.stonesEarned += enemy.carry.stones;

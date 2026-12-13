@@ -28,6 +28,7 @@ interface Causal {
 
 type BusPayload =
   | { type: 'onNaturalPulse'; amountMilli: number; requestedMilli: number; slotIdx: SlotIndex }
+  | { type: 'onGather'; source: 'inflow' | 'kill'; slotIdx: SlotIndex; amountMilli: number }
   | { type: 'onTierUp'; slotIdx: SlotIndex; tier: Tier }
   | { type: 'onOverflowPulse'; slotIdx: SlotIndex; amountMilli: number; receipts: readonly Receipt[]; fast: boolean }
   | ({ type: 'onOverflowHop' } & OverflowHop)
@@ -62,7 +63,7 @@ export type EmberAudit = Causal & (
 );
 
 export interface Transfer {
-  source: 'natural' | 'drag' | 'abacus' | 'dantian' | 'pipe' | SlotIndex;
+  source: 'natural' | 'inflow' | 'kill' | 'drag' | 'abacus' | 'dantian' | 'pipe' | SlotIndex;
   sourceDecrease: number;
   received: number;
   voided: number;
@@ -99,7 +100,9 @@ export function assertLedger(ledger: TickLedger) {
   if (ledger.sourceDecrease !== ledger.received + ledger.voided ||
       ledger.opening + ledger.issued !== ledger.closing + ledger.voided + ledger.spent + ledger.decayed ||
       ledger.requested !== ledger.issued + ledger.redLineTruncated ||
-      ledger.transfers.some(entry => entry.sourceDecrease !== entry.received + entry.voided)) {
+      ledger.transfers.some(entry => entry.sourceDecrease !== entry.received + entry.voided ||
+        entry.receipts.reduce((sum, receipt) => sum + receipt.amountMilli, 0) !== entry.received ||
+        entry.receipts.some(receipt => !Number.isSafeInteger(receipt.amountMilli) || receipt.amountMilli <= 0))) {
     throw new Error('Spirit ledger does not balance');
   }
   const { openingMilli, closingMilli, lines } = ledger.embers;
@@ -218,7 +221,14 @@ export class Wheel {
     return this.slots.reduce((total, slot) => total + slot.chargeMilli, this.dantianTotalMilli + this.abacusMilli);
   }
 
-  private newLedger(): TickLedger {
+  private newLedger(pulse = false): TickLedger {
+    // Pulse four closes the first second, including any kills caused by that
+    // pulse. Only the next independent action can start a fresh allowance.
+    const window = Math.floor((this.tick - Number(pulse)) / 4);
+    if (window !== this.issuanceWindow) {
+      this.issuanceWindow = window;
+      this.issuedThisSecond = 0;
+    }
     const opening = this.totalSpirit();
     return {
       tick: this.tick, opening, closing: opening, requested: 0, issued: 0, redLineTruncated: 0,
@@ -227,8 +237,8 @@ export class Wheel {
     };
   }
 
-  private begin() {
-    this.ledger = this.newLedger();
+  private begin(pulse = false) {
+    this.ledger = this.newLedger(pulse);
     this.events = [];
     return this.cause();
   }
@@ -278,11 +288,7 @@ export class Wheel {
     return actual;
   }
 
-  private issue(amount: number, window: number) {
-    if (this.issuanceWindow !== window) {
-      this.issuanceWindow = window;
-      this.issuedThisSecond = 0;
-    }
+  private issue(amount: number) {
     const actual = Math.min(amount, redLine(this.realm) - this.issuedThisSecond);
     this.issuedThisSecond += actual;
     this.ledger.requested += amount;
@@ -299,7 +305,7 @@ export class Wheel {
       const after = tierOf(slot);
       for (let tier = before[index] + 1; tier <= after; tier++) {
         this.emit({ type: 'onTierUp', slotIdx: index, tier: tier as Tier }, cause);
-        if (slot.art === 'censer' && this.top === index) slot.incense = Math.min(3, slot.incense + 1);
+        if (slot.art === 'censer' && this.top === index) slot.incense = Math.min(3, slot.incense + (slot.honed ? 2 : 1));
         if (nativePulse && tier === 3 && this.bodyId === 'yaotong' && slot.wuPills) {
           this.effect('wuPill', index, slot.wuPills, cause);
           slot.wuPills = 0;
@@ -388,16 +394,40 @@ export class Wheel {
     return paths;
   }
 
+  // The pearl draws from the same red-line allowance as the sockets. Keep their
+  // tier cadence intact and never issue a point for which the pearl has no room.
+  private gather(source: 'inflow' | 'kill', requested: number, cause: Causal) {
+    if (this.ultId !== 'guiyuan' || this.puzzleLockActive) return;
+    const room = P.DANTIAN_CAP - this.dantianTotalMilli;
+    if (!room) return;
+    const amountMilli = this.issue(Math.min(requested, room));
+    if (!amountMilli) return;
+    this.dantianMilli += amountMilli;
+    this.receipt(this.transfer(source, amountMilli), 'dantian', amountMilli);
+    return { ...cause, type: 'onGather' as const, source, slotIdx: this.top, amountMilli };
+  }
+
+  /** Projectiles can land between pulses. Never amend an already drained ledger. */
+  recordKill(enemyUid: number, cause: Causal, thunder: boolean, duringCast: boolean) {
+    if (!duringCast) this.ledger = this.newLedger();
+    if (thunder) this.recordThunderKill(enemyUid, cause);
+    const event = this.gather('kill', P.DANTIAN_KILL_MILLI, cause);
+    this.ledger.closing = this.totalSpirit();
+    return event;
+  }
+
   private naturalPulse(bonus: number, cause: Causal) {
     const requested = P.BASE_INFLOW_PER_PULSE[this.realm] + this.pendingInflow + bonus;
     this.pendingInflow = 0;
-    const actual = this.issue(requested, Math.floor((this.tick - 1) / 4));
+    const actual = this.issue(requested);
     this.emit({ type: 'onNaturalPulse', slotIdx: this.top, requestedMilli: requested, amountMilli: actual }, cause);
     if (!actual) return [0, 0, 0, 0, 0];
 
     const top = this.slots[this.top];
     const [left, right] = neighbours(this.top);
     const record = this.transfer('natural', actual);
+    const gathered = this.gather('inflow', Math.floor(actual * P.DANTIAN_INFLOW_PERCENT / 100), cause);
+    if (gathered) this.events.push(gathered);
     let topShare = actual;
     const splitTarget = top.inflowSplitSlotIdx;
     if (splitTarget !== undefined) {
@@ -468,7 +498,7 @@ export class Wheel {
   pulse(extraNaturalMilli = 0): TickLedger {
     if (!Number.isSafeInteger(extraNaturalMilli) || extraNaturalMilli < 0) throw new RangeError('Invalid inflow');
     this.tick++;
-    const cause = this.begin();
+    const cause = this.begin(true);
     const before = this.tiers();
     const top = this.slots[this.top];
     const pumpCount = top.siphonPulseCount;
@@ -507,14 +537,19 @@ export class Wheel {
       case 'tap_dantian':
         this.tapDantian(cause);
         break;
-      case 'tap_slot':
+      case 'tap_slot': {
         if (!isSlot(command.slotIdx)) break;
-        if (this.bodyId === 'sanxiu' && this.pipePending && !this.puzzleLockActive) {
+        const slot = this.slots[command.slotIdx];
+        const hasRoom = slot.chargeMilli < slotCap(slot);
+        if (this.canRelease(command.slotIdx) && (this.canUseUltimate || !hasRoom)) {
+          this.cast(command.slotIdx, 'player_manual', cause, tierOf(slot));
+        } else if (this.bodyId === 'sanxiu' && this.pipePending && !this.puzzleLockActive && hasRoom) {
           this.deliverPipe(command.slotIdx, cause);
         } else if (this.canRelease(command.slotIdx)) {
-          this.cast(command.slotIdx, 'player_manual', cause, tierOf(this.slots[command.slotIdx]));
+          this.cast(command.slotIdx, 'player_manual', cause, tierOf(slot));
         }
         break;
+      }
     }
     this.settleCasts(cause);
     return this.end();
@@ -606,7 +641,7 @@ export class Wheel {
       for (let i = 1; i <= bolts; i++) this.effect('lightning', wrapSlot(oldTop + i * dir), 1, cause);
       const unused = this.leiguMomentum - bolts;
       if (unused) {
-        const issued = this.issue(unused * P.LEIGU_RESIDUAL_MILLI_PER_LAYER, Math.floor(this.tick / 4));
+        const issued = this.issue(unused * P.LEIGU_RESIDUAL_MILLI_PER_LAYER);
         this.deposit(targetSlotIdx, issued, this.transfer('drag', issued));
       }
       this.leiguMomentum = 0;
@@ -669,6 +704,7 @@ export class Wheel {
     if (this.ultId === 'guiyuan') {
       this.ledger.spent += this.dantianTotalMilli;
       this.dantianMilli = this.pipeMilli = 0;
+      this.awaitingSpill = false;
       this.pipePending = false;
       const litTiers = this.tiers().reduce<number>((total, tier) => total + tier, 0);
       this.effect('guiyuan', this.top, Math.max(1, litTiers), cause);

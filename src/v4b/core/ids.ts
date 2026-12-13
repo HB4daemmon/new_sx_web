@@ -56,7 +56,7 @@ export const RELIC_IDS = [
 export type RelicId = typeof RELIC_IDS[number];
 
 /** 丹田绝技: the three body-exclusive ones. */
-export const ULT_IDS = ['guiyuan', 'jiuzhuan', 'zixiao'] as const; // 归元剑潮 / 九转开炉 / 紫霄引雷
+export const ULT_IDS = ['guiyuan', 'jiuzhuan', 'zixiao'] as const; // 诛邪剑雨 / 九转开炉 / 紫霄引雷
 export type UltId = typeof ULT_IDS[number];
 
 /** 行前卦签: first batch unlocked by the 1st settlement (07 §六.2 ①②③④⑦⑧). */
@@ -67,36 +67,23 @@ export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'boss', 'cave
 // boss = 山君 (act 1), caveKing = 古窟妖王 (act 2), heartDemon = 本我心魔 (act 3)
 export type EnemyId = typeof ENEMY_IDS[number];
 
-/** First-run 12-node short map (07 §一.1). Branch variants share a step number. */
 export const NODE_IDS = [
-  'n1_firstFight',   // ① 30 秒首战
-  'n2a_crowTide',    // ② 清快鸦潮
-  'n2b_bannerHunt',  // ② 锁头斩后排招魂幡主
-  'n3_teahouse',     // ③ 山野茶肆借火（事件）
-  'n4_mountainLord', // ④ 幕底 · 山君破境战
-  'n5_omen',         // ⑤ 冲突预告（事件，仅预览）
-  'n6a_fawn',        // ⑥ 跟幼鹿抄近路
-  'n6b_escort',      // ⑥ 赴护送约
-  'n7_eliteBreak',   // ⑦ 破绽精英战
-  'n8_caveKing',     // ⑧ 幕底 · 古窟妖王
-  'n9_harvest',      // ⑨ 金丹双灵河割草潮
-  'n10_heartDemon',  // ⑩ 本我心魔
-  'n11_rest',        // ⑪ 劫前歇脚调阵（事件）
-  'n12_tribulation', // ⑫ 九霄渡劫
+  'n1_firstFight', 'n2a_crowTide', 'n2b_bannerHunt', 'a1_market', 'a1_dojo', 'a1_ruins',
+  'a1_forge', 'a1_spring', 'a1_elite', 'n4_mountainLord',
+  'a2_pass', 'a2_market', 'a2_ruins', 'a2_patrol', 'a2_dojo', 'n7_eliteBreak',
+  'a2_spring', 'a2_forge', 'a2_tide', 'n8_caveKing',
+  'n9_harvest', 'n10_heartDemon', 'a3_dojo', 'a3_market', 'a3_ruins', 'a3_patrol',
+  'a3_spring', 'a3_forge', 'a3_elite', 'n12_tribulation',
 ] as const;
 export type NodeId = typeof NODE_IDS[number];
 
-/** Choices inside event nodes. */
 export const CHOICE_IDS = [
-  'teaWarm',    // ③ 送一缕灵换暖茶回血
-  'teaTrial',   // ③ 试炼换新 Auto 法宝
-  'restTune',   // ⑪ 微调站位
-  'restFill',   // ⑪ 补满丹田
+  'refresh', 'dispel', 'leave', 'hone', 'reforge', 'salvage',
+  'sword', 'thunder', 'overflow', 'seal', 'explore', 'pact', 'withdraw', 'heal', 'restFill', 'restTune',
 ] as const;
 export type ChoiceId = typeof CHOICE_IDS[number];
 
-/** 江湖势力 (05 §三). M1 only writes one 未了事 at ⑥. */
-export const FACTION_IDS = ['zhengdao', 'guishi', 'yaomeng'] as const; // 清微正道盟 / 万宝鬼市坊 / 荒原妖盟
+export const FACTION_IDS = ['righteous', 'market', 'wild'] as const;
 export type FactionId = typeof FACTION_IDS[number];
 
 export const REALM_IDS = ['lianqi', 'zhuji', 'jindan'] as const; // 练气 / 筑基 / 金丹

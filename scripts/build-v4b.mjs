@@ -1,4 +1,4 @@
-// Builds the V4-B Pixi game, the Canvas2D legacy demo and the Pixi renderer fixture.
+// Builds the V4-B Pixi game and the Pixi renderer fixture.
 // Run with --serve to serve the build on PORT (default 4176).
 import { cp, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
@@ -23,20 +23,19 @@ const entryHtml = (await readFile('src/v4b/index.html', 'utf8'))
   .replaceAll('{subtitle}', escapeHtml(COPY.ui.subtitle));
 await Promise.all([
   build({
-    entryPoints: { 'v4b/ui/main': 'src/v4b/ui/main.ts', pixi: 'src/v4b/render/web-entry.ts', game: 'src/v4b/game/web-entry.ts' },
+    entryPoints: { pixi: 'src/v4b/render/web-entry.ts', game: 'src/v4b/game/web-entry.ts' },
     outdir: 'dist-v4b', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm',
     legalComments: 'inline',
   }),
   copyFile('src/v4b/style.css', 'dist-v4b/v4b/style.css'),
   copyFile('build/v4b/core/sim.js', 'dist-v4b/v4b/core/sim.js'),
   copyFile('build/v4b/core/data.js', 'dist-v4b/v4b/core/data.js'),
-  cp('assets/v4b', 'dist-v4b/assets/v4b', { recursive: true, filter: source => !source.endsWith('manifest.json') &&
-    (path.basename(path.dirname(source)) !== 'clay' || path.basename(source).startsWith('bg-')) }),
+  cp('assets/v4b/clay', 'dist-v4b/assets/v4b/clay', { recursive: true,
+    filter: source => path.basename(source) === 'clay' || path.basename(source).startsWith('bg-') }),
   writeFile('dist-v4b/index.html', entryHtml),
-  writeFile('dist-v4b/legacy.html', entryHtml.replace('<body ', '<body class="legacy" ').replace('src="game.js"', 'src="v4b/ui/main.js"')),
+  writeFile('dist-v4b/legacy.html', entryHtml),
   copyFile('src/v4b/pixi.html', 'dist-v4b/pixi.html'),
   buildAtlas('dist-v4b/atlas'),
-  buildAtlas('dist-v4b/atlas-clay', 'webp', 'clay'),
   writeTapSound('dist-v4b/assets'),
 ]);
 console.log('V4-B 墨焰聚灵 build OK: dist-v4b/{index,legacy,pixi}.html');

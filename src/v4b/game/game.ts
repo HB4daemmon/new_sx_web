@@ -5,18 +5,18 @@ import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type NodeId } from '../core/ids.js';
-import { SLOT_INDICES, WHEEL_PHYSICS, type SlotIndex } from '../core/slots.js';
+import { SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { SLOT_STEP } from '../ui/layout.js';
-import { C, M, T, clay, setTheme, themeName, THEME_KEY, type Theme } from '../ui/theme.js';
+import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
 import { MATERIALS, useMaterials, bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
-import { battleHud, defaultScroll, hud, lotScreen, mapHeight, mapWindow, nodePanel, realmScreen, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
+import { battleHud, eventScreen, hud, lotScreen, nodePanel, realmScreen, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
 import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
@@ -28,7 +28,7 @@ type Drag =
   | WheelGesture
   | { kind: 'card'; index: number }
   | { kind: 'slot'; index: SlotIndex }
-  | { kind: 'map' | 'book'; offset: number }
+  | { kind: 'book'; offset: number } | { kind: 'map' }
   | { kind: 'tap' };
 type Pointer = {
   id: number; start: Point; at: Point; started: number; moved: boolean; drag: Drag; generation: number;
@@ -62,27 +62,20 @@ const BATTLE_ART = [
 const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
   title: ['bg-cover', 'title-ink'], lot: ['bg-map', ...WHEEL_ART, ...RELIC_ART], map: ['bg-map', 'fx-cloud', ...WHEEL_ART, ...RELIC_ART],
   battle: BATTLE_ART, offer: BATTLE_ART, realm: BATTLE_ART,
-  event: ['bg-dusk', 'bg-peak', 'bg-map', 'story-tea', 'story-deer', 'story-rest', ...WHEEL_ART, ...RELIC_ART],
+  event: ['bg-map', 'fx-cloud', 'ui-ingot', ...WHEEL_ART, ...RELIC_ART],
   tune: ['bg-map', ...WHEEL_ART, ...RELIC_ART], settlement: ['bg-peak', 'end-victory', 'end-defeat', ...WHEEL_ART, ...RELIC_ART],
 };
 const CLAY_WHEEL = ['ui-clay-wheel', 'ui-socket', 'ui-active', 'ui-center', 'ui-tier'];
-function sceneArt(scene: Exclude<Scene, 'loading'>, theme: Theme) {
+function sceneArt(scene: Exclude<Scene, 'loading'>) {
   const ids = new Set(artFor[scene]);
-  if (theme === 'clay') {
-    for (const material of MATERIALS) ids.add('mat-' + material);
-    if (combatScene(scene) || scene === 'tune') for (const id of CLAY_WHEEL) ids.add(id);
-    if (combatScene(scene)) { ids.add('fx-sword'); ids.add('ui-ingot'); }
-    if (scene === 'lot') { ids.add('ui-cup'); ids.add('ui-slip'); }
-    if (scene === 'map') { ids.add('ui-center'); ids.add('ui-active'); ids.add('ui-socket'); }
+  for (const material of MATERIALS) ids.add('mat-' + material);
+  if (combatScene(scene) || scene === 'tune' || scene === 'event' || scene === 'map') {
+    for (const id of CLAY_WHEEL) ids.add(id);
   }
+  if (combatScene(scene)) ids.add('fx-sword');
+  if (combatScene(scene) || scene === 'map') ids.add('ui-ingot');
+  if (scene === 'lot') { ids.add('ui-cup'); ids.add('ui-slip'); }
   return ids;
-}
-
-function initialTheme(platform: PlatformAdapter): Theme {
-  const query = platform.launchQuery().theme;
-  if (query === 'cartoon' || query === 'clay') return query;
-  try { return platform.storage.get(THEME_KEY) === 'clay' ? 'clay' : 'cartoon'; }
-  catch { return 'cartoon'; }
 }
 
 const maxDistance = WHEEL_PHYSICS.DRAG_TAKEOVER_PX;
@@ -100,17 +93,7 @@ const validStats = (value: unknown): value is ReturnType<typeof emptyStats> =>
     return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
   });
 
-export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
-  const wechat = packagedTheme !== undefined;
-  let theme = packagedTheme ?? initialTheme(platform);
-  let switchable = !wechat;
-  let switching = false;
-  setTheme(theme);
-  const directory = (style: Theme) => wechat || style === 'cartoon' ? 'atlas' : 'atlas-clay';
-  const saveTheme = () => {
-    if (wechat) return;
-    try { platform.storage.set(THEME_KEY, theme); } catch { /* An in-memory preference is sufficient. */ }
-  };
+export function startGame(platform: PlatformAdapter, wechat = false) {
   const app = new Application<WebGLRenderer>();
   const viewportLayer = new Container();
   const viewportClip = ink();
@@ -165,10 +148,8 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
   const soundAt = new Map<Sound, number>();
   let vibrationAt = -Infinity;
   let vibrationMs = 0;
-  let mapOffset = 0;
-  let mapGoal = 0;
+  let eventSlot: SlotIndex = 0;
   let routeArea: Box | undefined;
-  let mapScroll: Container | undefined;
   let selectedNode: NodeId | null = null;
   let selectedCard: number | null = null;
   let tune: TuneDraft | undefined;
@@ -293,8 +274,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       return;
     }
     const settings = pausePage === 'settings';
-    const showTheme = switchable && scene !== 'loading';
-    const items = settings ? (showTheme ? 3 : 2) : run ? 3 : 2;
+    const items = settings ? 2 : run ? 3 : 2;
     const r = { x: x + 24, y: y + h / 2 - (76 + items * 53) / 2, w: w - 48, h: 76 + items * 53 };
     panel(overlay, r);
     rule(overlay, center, r.y + 36, 47, 113);
@@ -307,7 +287,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
         battleView?.setEffects(simple);
         resize(platform.viewport());
       });
-      if (showTheme) control('theme', themeCaption(), row(1), switchTheme, false);
       control('back', COPY.ui.back, row(items - 1), () => scene === 'title' ? pause(false) : redraw('menu'), false);
     } else {
       control('resume', COPY.ui.resume, row(0), () => pause(false));
@@ -403,9 +382,8 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
   function refreshBackground() {
     clear(spill);
     const bg = scene === 'title' ? 'bg-cover' : combatScene(scene) && run ? backgroundForAct[run.state.actIndex - 1] :
-      scene === 'settlement' || (scene === 'event' && run?.currentNode?.id === 'n11_rest') ? 'bg-peak' :
-      scene === 'map' || scene === 'lot' || scene === 'tune' || run?.currentNode?.id === 'n5_omen' ? 'bg-map' : 'bg-dusk';
-    platform.sceneBackground?.(bg, theme);
+      scene === 'settlement' ? 'bg-peak' : 'bg-map';
+    platform.sceneBackground?.(bg);
     const texture = atlas?.textures.get(bg);
     if (!stage.inset || !texture) return;
     const sprite = new Sprite(texture);
@@ -429,7 +407,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     rows = [];
     nodes = [];
     routeArea = undefined;
-    mapScroll = undefined;
     sheet = undefined;
     updateMotion = undefined;
     hudUpdate = undefined;
@@ -464,9 +441,8 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
         panel(content, { x: x + 10, y: stage.bottom - 196, w: w - 20, h: 40 });
         label(content, banner, cx, stage.bottom - 186, { size: 13, color: C.warn, wrap: w - 40 });
       }
-      if (switchable) add('theme', themeCaption(), { x: cx - 92, y: stage.bottom - 44, w: 184, h: M.btnH }, switchTheme, false);
-      if (resume) add('continue', COPY.ui.continueRun, { x: cx - 127, y: stage.bottom - (switchable ? 150 : 144), w: 254, h: 52 }, proceed);
-      const startOffset = resume ? (switchable ? 94 : 79) : Math.max(switchable ? 103 : 0, h * .16);
+      if (resume) add('continue', COPY.ui.continueRun, { x: cx - 127, y: stage.bottom - 144, w: 254, h: 52 }, proceed);
+      const startOffset = resume ? 79 : h * .16;
       // Starting over would discard the run in progress: ask for a second tap.
       add('start', resume && confirmStart ? `${COPY.ui.confirm}·${COPY.ui.start}` : COPY.ui.start,
         { x: cx - 127, y: stage.bottom - startOffset, w: 254, h: resume ? M.btnH : 54 },
@@ -504,7 +480,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     }
     if (!run) return;
     const extraPause = () => {
-      if (switchable) add('pause', COPY.ui.pause, { x, y, w: 62, h: M.btnH }, () => pause(true), false);
+      add('pause', COPY.ui.pause, { x, y, w: 62, h: M.btnH }, () => pause(true), false);
     };
     if (scene === 'lot') {
       updateMotion = lotScreen(content, art, stage, run, add, () => {
@@ -527,12 +503,10 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     }
     if (scene === 'map') {
       screenBackdrop(content, art, stage, 'bg-map', .33);
-      const route = routeMap(content, art, stage, run, mapOffset, selectedNode, add,
-        id => dispatch({ op: 'choose_node', targetNodeId: id }),
+      const route = routeMap(content, art, stage, run, add,
         () => { restTuning = false; void show('tune'); });
       nodes = route.nodes;
       routeArea = route.area;
-      mapScroll = route.scroll;
       content.addChild(mapPanel);
       drawNodePanel();
       hudUpdate = hud(content, stage, run, add, () => pause(true));
@@ -541,7 +515,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     }
     if (scene === 'tune' && tune) {
       screenBackdrop(content, art, stage, 'bg-map', .46);
-      label(content, COPY.choices.restTune.name, cx, y - 3, { size: 27, kai: true, color: C.gold, outline: true });
+      label(content, '调阵易位', cx, y - 3, { size: 27, kai: true, color: C.gold, outline: true });
       label(content, tune.selectedBag ? COPY.ui.bagHint : COPY.ui.tuneHint, cx, y + 29, { size: 13, outline: 3 });
       rows = tuneRows(content, art, stage, tune.slots, run.state.activeSlotIndex, tune.selected);
       wheelView = new WheelView(art);
@@ -584,46 +558,26 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       return;
     }
     if (scene === 'event') {
-      const node = run.currentNode!;
-      const words = COPY.nodes[node.id];
-      screenBackdrop(content, art, stage, node.id === 'n5_omen' ? 'bg-map' : node.id === 'n11_rest' ? 'bg-peak' : 'bg-dusk', .34);
+      screenBackdrop(content, art, stage, 'bg-map', .43);
       hudUpdate = hud(content, stage, run, add, () => pause(true));
-      const p = { x, y: y + h * .095, w, h: h * .454 };
-      const storyY = p.y + p.h * .58;
-      const artId = node.id === 'n3_teahouse' ? 'story-tea' : node.id === 'n11_rest' ? 'story-rest' : 'story-deer';
-      const top = Math.max(y + 64, storyY - w * .49);
-      const picture = image(content, art, artId, cx, (top + storyY + 10) / 2, w, storyY - top + 10, true);
-      const frame = ink().roundRect(x, top, w, storyY - top + 10, 19).fill(C.paper);
-      content.addChild(frame);
-      picture.mask = frame;
-      content.addChild(ink().roundRect(x, top, w, storyY - top + 10, 19).stroke({ color: clay ? C.gold : C.ink, width: clay ? 1.5 : 3 }));
-      panel(content, { x, y: storyY, w, h: p.h * .42 });
-      rule(content, cx, storyY + 28, 78, 135);
-      label(content, words.banner ?? words.title, cx, storyY + 10, { size: 26, color: C.gold, kai: true });
-      label(content, words.intro, cx, storyY + 52, { size: 16, wrap: w - 40 });
-      if (node.id === 'n5_omen') {
-        const height = Math.min(90, h * .13);
-        node.next.forEach((id, i) => {
-          const line = COPY.nodes[id];
-          const r = { x, y: p.y + p.h + 10 + i * (height + 5), w, h: height };
-          panel(content, r, C.paper);
-          label(content, line.title, cx, r.y + 6, { size: 16, kai: true, color: C.ink });
-          label(content, line.intro, cx, r.y + 30, { size: 12, color: C.ink, wrap: w - 25 });
-        });
-        add('event-continue', COPY.ui.confirm, { x: cx - 105, y: stage.bottom - 47, w: 210, h: M.btnH },
-          () => dispatch({ op: 'choose_event', optionId: null }));
-      } else {
-        run.eventChoices.forEach((id, i) => {
-          if (!id) return;
-          const line = COPY.choices[id];
-          const by = p.y + p.h + h * (run!.eventChoices.length === 1 ? .13 : .048) + i * h * .18;
-          add(id, line.name, { x: cx - 137, y: by, w: 274, h: 50 }, () => {
-            if (id === 'restTune') { restTuning = true; void show('tune'); }
-            else dispatch({ op: 'choose_event', optionId: id });
-          }, i === 0);
-          label(content, line.desc, cx, by + 59, { size: 14, outline: true, wrap: w - 20 });
-        });
-      }
+      eventScreen(content, art, stage, run, eventSlot, add, command => {
+        if (command.op === 'choose_event' && command.optionId === 'restTune') {
+          restTuning = true;
+          void show('tune');
+          return;
+        }
+        notice = null;
+        if (!dispatch(command)) {
+          const id = command.op === 'choose_event' ? command.optionId : 'buy';
+          notice = id === 'hone' ? '请选择尚未开锋的法宝' : id === 'salvage' ? '须保留至少一件攻击法宝' :
+            id === 'dispel' ? '需要墨云与足够灵石' : id === 'refresh' ? '灵石不足' :
+            id === 'buy' ? '灵石或行囊不足，可选空槽' : COPY.hints.bagFull;
+          noticeUntil = age + 1.8;
+        }
+        if (scene === 'event') { refresh(); animate(0); }
+      }, notice);
+      wheelView = new WheelView(art);
+      content.addChild(wheelView.root);
       return;
     }
     if (scene === 'realm') {
@@ -673,76 +627,8 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     }
   }
 
-  function themeCaption() {
-    return switching ? '正在换装…' : `画风 · ${themeName[theme]} ⇄`;
-  }
-
-  // Keep the live tree until every replacement frame is decoded. show() also resets
-  // selections and drafts, so a style swap must never re-enter that path.
-  async function switchTheme() {
-    if (!switchable || switching || scene === 'loading' || !atlas) return;
-    const version = generation;
-    const previous = atlas;
-    const next = theme === 'cartoon' ? 'clay' : 'cartoon';
-    switching = true;
-    if (paused) drawPause();
-    else refresh();
-    let loaded: SceneAtlas;
-    try {
-      loaded = await loadAtlas(directory(next), sceneArt(scene, next));
-    } catch {
-      if (generation === version) {
-        switching = false;
-        switchable = false;
-        refresh();
-        animate(0);
-        drawPause();
-      }
-      return;
-    }
-    if (version !== generation) { loaded.unload(); return; }
-    switching = false;
-    generation++;
-    pointer = undefined;
-    theme = next;
-    atlas = loaded;
-    setTheme(theme);
-    useMaterials(loaded.textures);
-    saveTheme();
-    if (battleView && run) {
-      const old = battleView;
-      battleView = new BattleView(loaded.textures, run, play);
-      battleView.setEffects(simple);
-      battleView.continueFeedback(old);
-      old.destroy();
-      backdrop.addChild(battleView.root);
-    }
-    refreshBackground();
-    refresh();
-    animate(0);
-    drawPause();
-    previous.unload();
-    if (visible) app.render();
-  }
-
-  async function loadSceneAtlas(next: Exclude<Scene, 'loading'>, wanted: Set<string>, version: number) {
-    try {
-      return await loadAtlas(directory(theme), wanted);
-    } catch (error) {
-      if (wechat || theme !== 'clay') throw error;
-      const fallback = await loadAtlas(directory('cartoon'), sceneArt(next, 'cartoon'));
-      if (generation !== version) return fallback;
-      theme = 'cartoon';
-      switchable = false;
-      setTheme(theme);
-      saveTheme();
-      return fallback;
-    }
-  }
-
   async function show(next: Exclude<Scene, 'loading'>) {
     intended = next;
-    switching = false;
     loadFailed = null;
     confirmStart = false;
     notice = null;
@@ -753,10 +639,11 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;
     bagPage = null;
-    if (next === 'map' && run) {
-      selectedNode = null;
-      mapGoal = defaultScroll(stage, run);
-      mapOffset = scene === 'map' ? mapOffset : clamp(mapGoal + 64, 0, Math.max(0, mapHeight - mapWindow(stage).h));
+    if (next === 'map') selectedNode = null;
+    if (next === 'event' && run) {
+      const kind = run.currentNode?.kind;
+      eventSlot = ((kind === 'dojo' || kind === 'market') ?
+        run.state.slots.find(slot => !slot.art)?.index : undefined) ?? run.state.activeSlotIndex;
     }
     if (next !== 'offer' && next !== 'realm') {
       stagedSlots = [...SLOT_INDICES];
@@ -771,7 +658,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     wheelView = undefined;
     age = 0;
     lastDantian = -Infinity;
-    const wanted = sceneArt(next, theme);
+    const wanted = sceneArt(next);
     if (!atlas || ![...wanted].every(id => atlas!.textures.has(id))) {
       clear(content);
       clear(backdrop);
@@ -785,7 +672,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       if (visible && paused) app.render();
       let loaded: SceneAtlas;
       try {
-        loaded = await loadSceneAtlas(next, wanted, version);
+        loaded = await loadAtlas('atlas', wanted);
       } catch (error) {
         console.error(error);
         if (version === generation) {
@@ -798,7 +685,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       if (version !== generation) { loaded.unload(); return; }
       atlas = loaded;
       useMaterials(loaded.textures);
-      if (next === 'title' && platform.launchQuery().theme === theme) saveTheme();
     }
     if (combatScene(next) && !battleView && run && atlas) {
       battleView = new BattleView(atlas.textures, run, play);
@@ -915,6 +801,8 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       lift = target + (lift - target) * Math.exp(-dt * 4 / T.liftWheel);
       if (timeScale !== 1 || !run.battle) battleView?.advanceFeedback(Math.round(dt * 1e6));
       wheel = battleView?.draw(stage, dt, lift, drag, scene === 'battle', swaps.length ? stagedSlots : undefined);
+    } else if (scene === 'event') {
+      wheel = wheelView?.draw(stage, run, age, dt, 0, null, { selected: eventSlot, simple });
     } else if (scene === 'tune' && tune) {
       const moving = new Map<SlotIndex, Point>();
       const lastRow = rows[rows.length - 1];
@@ -944,8 +832,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       wheel = wheelView?.draw(stage, run, age, dt, tuneLift, null, {
         preview: tune.slots, selected: tune.selected, moving,
       });
-    } else if (scene === 'map' && Math.abs(mapOffset - mapGoal) > .3 && pointer?.drag.kind !== 'map') {
-      setMapOffset(mapGoal + (mapOffset - mapGoal) * Math.exp(-dt * 4 / T.mapScroll));
     }
     if (notice && age >= noticeUntil) { notice = null; refresh(); }
     hudUpdate?.(dt);
@@ -995,12 +881,12 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
         else if (slot !== undefined && (scene === 'offer' || scene === 'tune')) drag = { kind: 'slot', index: slot };
         else if (scene === 'battle' && wheel && (slot !== undefined || within(p, wheel.center, stage.layout.ringR + stage.layout.slotR))) {
           drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started);
-        } else if (scene === 'map' && routeArea && contains(routeArea, p)) drag = { kind: 'map', offset: mapOffset };
+        } else if (scene === 'map' && routeArea && contains(routeArea, p)) drag = { kind: 'map' };
         if (drag.kind === 'card') face = cardFaces[drag.index];
-        else if (drag.kind === 'map') face = screenNodes().find(n => n.visible && n.open && within(n, p, n.radius))?.face;
+        else if (drag.kind === 'map') face = nodeAt(p)?.face;
         else if (slot !== undefined) {
           face = rows.find(row => contains(row, p))?.face ??
-            (scene === 'tune' ? wheelView : battleView?.wheel)?.slotFace(slot);
+            (scene === 'tune' || scene === 'event' ? wheelView : battleView?.wheel)?.slotFace(slot);
         }
       }
       resetPress();
@@ -1010,7 +896,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
         if (paused) { app.start(); app.render(); }
       }
       pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation,
-        inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer'].includes(scene) ? undefined : slot };
+        inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer', 'event'].includes(scene) ? undefined : slot };
       return;
     }
     if (!pointer || p.id !== pointer.id) return;
@@ -1082,25 +968,17 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
   function drawNodePanel() {
     clear(mapPanel);
     buttons = buttons.filter(b => b.id !== 'enter');
-    if (!selectedNode || !run || scene !== 'map') return;
+    if (!run || scene !== 'map') return;
+    for (const node of nodes) node.selection.visible = node.id === selectedNode;
     panelAge = 0;
     nodePanel(mapPanel, stage, run, selectedNode, (layer, id, title, rect, action) => {
       buttons.push({ id, ...rect, action, face: button(layer, rect, title, true) });
     }, id => dispatch({ op: 'choose_node', targetNodeId: id }));
   }
 
-  function setMapOffset(value: number) {
-    mapOffset = value;
-    if (mapScroll) mapScroll.y = -value;
-  }
-
-  /** Route markers in screen space for the current scroll offset. */
-  function screenNodes() {
-    const area = routeArea;
-    return nodes.map(n => {
-      const y = n.y - mapOffset;
-      return { ...n, y, visible: !!area && y - n.radius >= area.y && y + 47 <= area.y + area.h };
-    });
+  function nodeAt(p: Point) {
+    return nodes.find(n => n.visible && (within(n, p, n.radius) ||
+      (Math.abs(n.x - p.x) <= 51 && p.y >= n.y + n.radius - 9 && p.y <= n.y + n.radius + 18)));
   }
 
   function slotAt(p: Point) {
@@ -1113,8 +991,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     } else if (drag.kind === 'book') {
       scrollBook(drag.offset + start.y - at.y, true);
     } else if (drag.kind === 'map') {
-      setMapOffset(clamp(drag.offset + start.y - at.y, 0, Math.max(0, mapHeight - mapWindow(stage).h)));
-      mapGoal = mapOffset;
       if (selectedNode) { selectedNode = null; drawNodePanel(); }
     } else if (drag.kind === 'slot' && tune && atlas) {
       if (!hover.children.length) {
@@ -1171,7 +1047,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     }
     if (paused || !run) return;
     if (scene === 'map') {
-      const node = screenNodes().find(n => n.visible && n.open && within(n, p, n.radius));
+      const node = nodeAt(p);
       if (node) {
         selectedNode = node.id;
         play('tap');
@@ -1180,6 +1056,14 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       return;
     }
     const slot = slotAt(p);
+    if (scene === 'event' && slot) {
+      eventSlot = slot.index;
+      notice = null;
+      play('tap');
+      refresh();
+      animate(0);
+      return;
+    }
     if (scene === 'offer') {
       if (slot && selectedCard !== null) completeReward({ op: 'choose_offer', index: selectedCard, slotIdx: slot.index });
       else {
@@ -1202,7 +1086,9 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     // Hold on to the slot under the finger at touch-down even if a previous snap is still settling.
     const target = gesture.inspect;
     if (target !== undefined) {
-      if ((sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive) || sim.canRelease(target)) {
+      const canPipe = sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive &&
+        sim.slots[target].chargeMilli < slotCap(sim.slots[target]);
+      if (sim.canRelease(target) || canPipe) {
         dispatch({ op: 'tap_slot', slotIdx: target });
       } else {
         const command = turnTo(sim.top, target);
@@ -1237,7 +1123,6 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
     viewportLayer.mask = stage.inset ? viewportClip : null;
     refreshBackground();
     pointer = undefined;
-    if (run && scene === 'map') mapOffset = mapGoal = defaultScroll(stage, run);
     if (scene === 'offer') lift = rewardLift(stage);
     refresh();
     animate(0);
@@ -1339,8 +1224,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
 
   const debug = Object.freeze({
     get scene() { return scene; },
-    get theme() { return theme; },
-    get switching() { return switching; },
+    get theme() { return 'clay'; },
     get paused() { return paused; },
     get pausePage() { return paused ? pausePage : null; },
     get inspecting() { return !!pointer?.held; },
@@ -1354,11 +1238,11 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       return structuredSnapshot({
         width: renderWidth(), height: stage.logicalHeight, resolution: resolution(), safe: box(stage.safe),
         buttons: (paused ? pauseButtons : buttons).map(({ action, face, ...r }) => box(r)),
-        mapScrolling: scene === 'map' && Math.abs(mapOffset - mapGoal) > .3,
+        mapScrolling: false, eventSlot,
         tuneRows: rows.map(({ row, face, ...r }) => box(r)), tuneSelected: tune?.selected ?? null,
         tuneMoving: !!tuneMotion, bookOffset, bookSections: book?.offsets.length ?? 0,
         cards: cards.map(box), slots: wheel?.slots.map(circle) ?? [], dantian: wheel ? point(wheel.center) : null,
-        nodes: screenNodes().map(({ face, ...n }) => circle(n)), enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
+        nodes: nodes.map(({ face, selection, ...n }) => circle(n)), enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
         clouds: scene === 'battle' ? battleView?.cloudTargets.map(box) ?? [] : [],
       });
     },
@@ -1369,6 +1253,7 @@ export function startGame(platform: PlatformAdapter, packagedTheme?: Theme) {
       return structuredSnapshot({
         phase: s.phase, frame: s.frame, realm: s.realm, runId: s.runId, currentNode: s.currentNodeId,
         visited: s.visitedNodeIds, available: s.visibleNodeIds, stones: s.spiritStones, hp: b?.gateHp ?? s.gateHp,
+        nodeKind: run.currentNode?.kind, ruins: s.ruins, world: s.worldState, guardMs: b?.guardRemainingMs,
         affairs: s.worldState.unfinishedAffairs.length, top: b?.wheel.top ?? s.activeSlotIndex, pipePending: b?.wheel.pipePending,
         puzzleLock: b?.wheel.puzzleLockActive, ultimate: b?.wheel.canUseUltimate, flow: b?.wheel.dantianTotalMilli,
         time: b?.elapsedMs, lock: b?.lockId, cloudLock: b?.cloudLock, breakWindow: b?.breakWindow,

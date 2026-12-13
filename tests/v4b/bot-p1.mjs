@@ -11,7 +11,7 @@ function rotate(run, target) {
   run.apply({ op: 'drag', dir, teethPassed: dir === 1 ? clockwise : 5 - clockwise, targetSlotIdx: target });
 }
 
-function fight(run) {
+export function fight(run) {
   const { battle } = run;
   const wheel = battle.wheel;
   const red = wheel.slots.find(slot => slot.art === 'greatsword');
@@ -31,7 +31,7 @@ function fight(run) {
     run.apply({ op: 'tap_slot', slotIdx: red.index });
   }
   const holdRed = red && !wheel.canRelease(red.index) &&
-    (elite || [4, 7, 8, 10, 12].includes(run.currentNode.step)) && !cloud;
+    (elite || ['elite', 'boss'].includes(run.currentNode.kind)) && !cloud;
   if (holdRed && (!battle.enemies.some(enemy => enemy.z > 0.83 && enemy.armor === 0) || elite?.z > 0.8)) {
     rotate(run, red.index);
   } else {
@@ -54,15 +54,19 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 
     const { phase } = run.state;
     if (phase === 'map') {
       const available = run.availableNodes;
-      const target = available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide') ||
-        node.id === (escort ? 'n6b_escort' : 'n6a_fawn')) ?? available[0];
+      const target = available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
+        available.find(node => node.id === 'n10_heartDemon') ??
+        available.find(node => node.kind === (escort ? 'dojo' : 'ruins')) ??
+        available.find(node => node.kind === 'spring') ?? available[0];
       run.apply({ op: 'choose_node', targetNodeId: target.id });
     } else if (phase === 'event') {
-      const optionId = run.eventChoices.includes('restFill') ? 'restFill' :
-        run.eventChoices.includes('teaWarm') ? 'teaWarm' : run.eventChoices[0];
-      run.apply({ op: 'choose_event', optionId });
+      const kind = run.currentNode.kind;
+      const slotIdx = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
+      const optionId = { forge: slotIdx === undefined ? 'reforge' : 'hone', spring: 'restFill',
+        dojo: 'sword', ruins: 'withdraw', market: 'leave' }[kind];
+      if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {
-      const index = run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
+      const index = run.currentNode.id === 'n1_firstFight' ? 0 : run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
       run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index });
     } else if (phase === 'battle') {
       if (style === 'rotation') fight(run);
@@ -78,6 +82,7 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 
     milestones.push(...run.drainEvents().filter(event =>
       ['node', 'realm', 'finished', 'break', 'puzzleUnlocked', 'cloud'].includes(event.type)));
   }
+  if (!run.state.settlement) throw new Error('Bot stalled at ' + run.state.currentNodeId);
   return { run, milestones };
 }
 

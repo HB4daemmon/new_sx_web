@@ -7,7 +7,7 @@ import type { Sound } from '../platform/types.js';
 import { blade, flashMark, greatsword, ImpactField, ParticleBudget, lightning, shockwave, spriteEffect, type ImpactKind } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
-import { C, clay, M } from '../ui/theme.js';
+import { C, M } from '../ui/theme.js';
 import { cloudRow, contact, corners, image, label, pop, type Art, type Box, type Point } from './components/index.js';
 import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
@@ -43,7 +43,6 @@ type Leg = SlotIndex | 'dantian' | 'pipe' | 'abacus';
 type Bead = { from: Leg; to: Leg; age: number; received: number; voided: number; fast: boolean };
 type CloudTarget = Box & { index: number };
 type Target = Box & { uid: number };
-
 
 export class BattleView {
   readonly root = new Container();
@@ -92,6 +91,7 @@ export class BattleView {
     ({ from: 0, to: 0, age: 1, received: 0, voided: 0, fast: false }));
   private nextBead = 0;
   private danTotal = 0;
+  private pipeTotal = 0;
   private danReady = false;
   private seal?: { node: Container; age: number; value: string; ultimate: boolean };
   private help = '';
@@ -157,7 +157,9 @@ export class BattleView {
     this.cut.visible = false;
     const node = run.currentNode && COPY.nodes[run.currentNode.id];
     this.intro.text = node?.banner ?? node?.title ?? '';
-    this.subtitle.text = node?.bannerSub ?? '';
+    const affairs = run.state.worldState.unfinishedAffairs.map(a => a.kind === 'ambush' ? '守墓伏兵来袭' :
+      a.kind === 'debt' ? '商盟催债' : a.kind === 'escort_vow' ? '客剑驰援' : '山野献礼');
+    this.subtitle.text = affairs.join(' · ') || node?.bannerSub || '';
     this.original = run.battle ?? undefined;
     this.danTotal = run.battle?.wheel.dantianTotalMilli ?? 0;
     this.danReady = !!run.battle?.wheel.canUseUltimate;
@@ -175,27 +177,6 @@ export class BattleView {
       cutIn: this.cut.visible, rainAge: this.cutAge, greatswordAge: landed === null ? null : landed + SWORD_LAND_US / 1e6, stamp: this.seal?.value ?? null, stampAge: this.seal?.age, killOrbs: this.orbs.filter(orb => orb.age < ORB_SECONDS).length };
   }
 
-  /** Keep scheduled impacts and hit-stop timing across a paused atlas swap.
-   * Never carry a Sprite, filter or texture from the old renderer. */
-  continueFeedback(old: BattleView) {
-    this.clock = old.clock;
-    this.original = old.original;
-    this.pending.push(...old.pending);
-    this.freeze = old.freeze;
-    this.clearPending = old.clearPending;
-    this.clearSlow = old.clearSlow;
-    this.cutAge = old.cutAge;
-    this.rainActive = old.rainActive;
-    this.combo = old.combo;
-    this.comboClock = old.comboClock;
-    this.lastKillFrame = old.lastKillFrame;
-    this.lastPulse = old.lastPulse;
-    this.beads.forEach((bead, i) => Object.assign(bead, old.beads[i]));
-    this.orbs.forEach((orb, i) => Object.assign(orb, old.orbs[i]));
-    this.nextBead = old.nextBead;
-    this.nextOrb = old.nextOrb;
-  }
-
   setEffects(simple: boolean) { this.simple = simple; }
 
   private stamp(value: string, size: number, ultimate = false) {
@@ -204,20 +185,12 @@ export class BattleView {
     const node = this.effectsLayer.addChild(new Container());
     const burst = node.addChild(batch());
     const r = size * .61;
-    if (clay) {
-      for (let i = 1; i <= 7; i++) {
-        burst.circle(0, 0, r * (.6 + .21 * i)).fill({ color: '#ffb648', alpha: .15 - i * .018 });
-      }
-      for (let i = 0; i < 12; i++) {
-        const a = i * Math.PI / 6;
-        flashMark(burst, Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.2, 4 + i % 3 * 3, C.gold);
-      }
-    } else for (let i = 0; i < 13; i++) {
-      const a = i * Math.PI * 2 / 13, x = Math.cos(a), y = Math.sin(a);
-      const d = r * (1.13 + (i % 3) * .19);
-      burst.poly([x * r * .64 - y * 6, y * r * .64 + x * 6, x * d, y * d,
-        x * r * .64 + y * 5, y * r * .64 - x * 5], true).fill(i % 2 ? C.goldBtn : C.cinnabar)
-        .stroke({ color: C.ink, width: 2 });
+    for (let i = 1; i <= 7; i++) {
+      burst.circle(0, 0, r * (.6 + .21 * i)).fill({ color: '#ffb648', alpha: .15 - i * .018 });
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      flashMark(burst, Math.cos(a) * r * 1.45, Math.sin(a) * r * 1.2, 4 + i % 3 * 3, C.gold);
     }
     const font = Math.min(size, 119 / value.length);
     const shadow = label(node, value, 1, 4, { size: font, kai: true, color: C.cinnabarDeep, outline: 12 });
@@ -378,10 +351,8 @@ export class BattleView {
     this.nextNumber = (this.nextNumber + 1) % this.numbers.length;
     number.heavy = heavy;
     number.side = event.lane === 0 ? -1 : event.lane === 2 ? 1 : event.uid % 2 ? 1 : -1;
-    if (clay) {
-      number.text.style.stroke = { color: '#92502e', width: heavy ? 3.3 : 2, join: 'round' };
-      number.text.style.dropShadow = { color: '#713722', blur: 2, distance: 2.5, angle: Math.PI / 2, alpha: .82 };
-    }
+    number.text.style.stroke = { color: '#92502e', width: heavy ? 3.3 : 2, join: 'round' };
+    number.text.style.dropShadow = { color: '#713722', blur: 2, distance: 2.5, angle: Math.PI / 2, alpha: .82 };
     number.text.style.fill = heavy ? '#ffdb3d' : h ? '#fff4b0' : C.paperHi;
     number.text.style.fontSize = event.armorBroken ? 36 : heavy ? 32 : h ? 24 : 20;
     number.text.rotation = number.side * .09;
@@ -406,6 +377,9 @@ export class BattleView {
           break;
         case 'onNaturalPulse':
           if (event.amountMilli) this.wheel.receive(event.slotIdx, true);
+          break;
+        case 'onGather':
+          this.bead(event.slotIdx, 'dantian', 0, event.amountMilli, 0, false);
           break;
         case 'onTierUp':
           if (beat?.wheel.slots[event.slotIdx].art) {
@@ -531,9 +505,8 @@ export class BattleView {
     const L = stage.layout;
     const beat = this.run.battle;
     this.background.tint = active ? '#ffffff' : '#b5dcd9';
-    // The cartoon dusk gate sits 37.5% down its painting, the other bridges near 25%.
     // Crop the extra sky while keeping enough overscan below the wheel for camera shake.
-    const gate = !clay && this.run.state.actIndex === 1 ? .375 : .25;
+    const gate = .25;
     const bgHeight = Math.max(stage.height + 30, (stage.height + 15 - L.horizonY) / (1 - gate));
     this.background.position.set(stage.width / 2, stage.height + 15 - bgHeight / 2);
     this.background.width = stage.width + 35;
@@ -556,7 +529,7 @@ export class BattleView {
     const pose = 1 - this.recoil / (this.manualPose ? .26 : .17);
     const kick = Math.sin(Math.PI * pose) * (this.manualPose ? 1.4 : 1);
     const lean = kick * Math.sin((pose - .26) * Math.PI * 1.8);
-    const scale = (clay ? 106 : 116) / this.hero.texture.orig.width;
+    const scale = 106 / this.hero.texture.orig.width;
     this.hero.position.set(L.heroX + lean * 12, L.heroY + Math.sin(this.clock * 4) * 4 - lean * 9);
     this.hero.scale.set(scale * (1 + kick * .08), scale * (1 - kick * .054));
     this.hero.rotation = .034 * Math.sin(this.clock * 3) + lean * .17;
@@ -569,11 +542,12 @@ export class BattleView {
       if (wheel.dantianTotalMilli > this.danTotal) {
         this.wheel.gather();
         // Direct taps fill the pipe without emitting an overflow hop.
-        if (wheel.pipePending && !this.beads.some(b => b.to === 'pipe' && b.age <= 0)) {
+        if (wheel.pipeMilli > this.pipeTotal && !this.beads.some(b => b.to === 'pipe' && b.age <= 0)) {
           this.bead(wheel.top, 'pipe', 0, wheel.dantianTotalMilli - this.danTotal, 0, false);
         }
       }
       if (wheel.canUseUltimate && !this.danReady) this.play('ready', true);
+      this.pipeTotal = wheel.pipeMilli;
       this.danTotal = wheel.dantianTotalMilli;
       this.danReady = wheel.canUseUltimate;
     }
@@ -602,7 +576,7 @@ export class BattleView {
     const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
     const g = this.ink.clear();
     const shadows = this.shadows.clear();
-    if (clay) contact(shadows, L.heroX - 5, L.heroY + 54, 47, 11);
+    contact(shadows, L.heroX - 5, L.heroY + 54, 47, 11);
     const color = C.ink;
     if (active && !this.simple) {
       const motes = this.budget.take(8);
@@ -675,9 +649,7 @@ export class BattleView {
       const headroom = this.shades.children.length || clouds.length ? 151 : 96;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
-      if (clay) contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
-      else shadows.ellipse(p.x, foot + 1, width * (flying ? .39 : .44), 2 + width * .082).fill({ color, alpha: .45 * fade })
-        .ellipse(p.x, foot + 1, width * .26, 1 + width * .055).fill({ color: C.ink, alpha: .34 * fade });
+      contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
       sprite.position.set(p.x + animate * (flying ? 7 : 2) + flight * vis.kick * 31, foot - rise - flight * 40);
       const compression = vis.squeeze / .17;
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression;
@@ -705,7 +677,7 @@ export class BattleView {
       g.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });
       if (vis.trailingHp > hp) g.roundRect(left, top, bar * vis.trailingHp, 5, 2).fill({ color: C.paperHi, alpha: fade });
       if (hp) g.roundRect(left, top, bar * hp, 5, 2).fill({ color: enemy.armor ? C.goldBtn : '#ed493b', alpha: fade });
-      if (clay && hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
+      if (hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
         .fill({ color: '#fff1cd', alpha: .5 * fade });
       const open = enemy.breakUntil > (beat?.elapsedMs ?? 0);
       if (beat?.lockId === enemy.uid || open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, open ? 13 : 8);
@@ -808,6 +780,13 @@ export class BattleView {
         continue;
       }
       const from = endpoints(bead.from), to = endpoints(bead.to);
+      if (bead.to === 'dantian') {
+        const midX = (from.x + to.x) / 2 + 14, midY = (from.y + to.y) / 2;
+        this.beadLayer.moveTo(from.x, from.y).quadraticCurveTo(midX, midY, to.x, to.y)
+          .stroke({ color: '#fff0a6', width: 2.5, alpha: .7 * (1 - t) });
+        this.drawSpirit(from, to, t, 4.4, '#ffbd37', 7, 0);
+        continue;
+      }
       const r = Math.min(6, 2 + Math.sqrt((bead.received + bead.voided) / 500));
       this.drawSpirit(from, to, t, r, bead.received ? C.goldBtn : C.mist, Math.sign(to.x - from.x) * 12,
         18, bead.received ? 1 : 1 - t);
@@ -917,7 +896,7 @@ export class BattleView {
       this.cutMask.clear().poly(shape, true).fill(C.paper);
       this.cut.position.set(L.cx + 32 * (1 - open) - life * 43, cy);
       this.cut.rotation = -.056;
-      const edge = this.border.clear().poly(shape, true).stroke({ color: clay ? '#9a5729' : C.ink, width: clay ? 4.5 : 7 })
+      const edge = this.border.clear().poly(shape, true).stroke({ color: '#9a5729', width: 4.5 })
         .poly(shape, true).stroke({ color: C.gold, width: 3 });
       if (!this.simple) for (let i = 0; i < 10; i++) {
         const x = (w + i * 57 - life * (380 + i * 17)) % w;
@@ -936,7 +915,7 @@ export class BattleView {
       if (t < 1) {
         const distance = (1 - t ** 1.56) * (y + 85);
         if (!this.simple) this.rainLights.add(x + distance * .32 + 9, y - distance - 27, 19, 123, JADE, .72, .31);
-        if (clay) this.sword(this.effectsLayer, x + distance * .32, y - distance, Math.PI * .6, 61 + i % 4 * 12);
+        this.sword(this.effectsLayer, x + distance * .32, y - distance, Math.PI * .6, 61 + i % 4 * 12);
         blade(rain, glow, x + distance * .32, y - distance, Math.PI * .60,
           55 + (i % 4) * 12, 4 + i % 3, i % 4 ? '#7af0bb' : '#ffcea0', .94, !this.simple);
       } else {
@@ -968,7 +947,7 @@ export class BattleView {
     const direction = Math.hypot(dx, dy) > 2 ? Math.atan2(dy, dx + fan * .37) : -Math.PI / 2;
     const x = p.x + fan, y = p.y - 16;
     if (!this.simple) this.lights.add(x - 22 * Math.cos(direction), y - 22 * Math.sin(direction), 85, 24, color, .86, direction);
-    if (clay) this.sword(this.world, x, y, direction, 43 + (1 - t) * 28);
+    this.sword(this.world, x, y, direction, 43 + (1 - t) * 28);
     blade(g, glow, x, y, direction, 32 + (1 - t) * 27, shot.pierce ? 7 : 5, color, .98, !this.simple);
     if (this.simple || !showTrail || color !== JADE) return;
     const length = Math.min(120, Math.hypot(dx, dy));

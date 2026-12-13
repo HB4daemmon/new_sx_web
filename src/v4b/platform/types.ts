@@ -33,7 +33,7 @@ export interface PlatformAdapter {
   canvas: HTMLCanvasElement;
   readonly devicePixelRatio: number;
   readonly lowEnd?: boolean;
-  sceneBackground?(artId: string, theme: 'cartoon' | 'clay'): void;
+  sceneBackground?(artId: string): void;
   viewport(): Viewport;
   /** Fired after the viewport dimensions, safe area and pixel ratio have been updated. */
   onViewportChange(listener: (viewport: Viewport) => void): Unsubscribe;

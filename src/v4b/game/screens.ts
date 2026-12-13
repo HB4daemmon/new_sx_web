@@ -1,11 +1,14 @@
 import { Container } from 'pixi.js';
 import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
 import { LOT_GROUP } from '../core/content.js';
-import type { NodeId } from '../core/ids.js';
-import type { Run } from '../core/run.js';
-import { C, clay, M } from '../ui/theme.js';
-import { bambooCup, bambooSlip, ceramic, pop, cloudRow, form, image, label, NODE_GLYPH, nodeMarker, panel, rule, sealStamp, type Art, type Box, type Point, ink } from './components/index.js';
-import { COPY, diagnosisLine, format } from './copy.js';
+import { FACTION_IDS, type NodeId, type ChoiceId } from '../core/ids.js';
+import { isFight, type NodeKind, type RunNode } from '../core/map.js';
+import { PRICES } from '../core/offers.js';
+import type { SlotIndex } from '../core/slots.js';
+import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand, type Echo } from '../core/run.js';
+import { C, M } from '../ui/theme.js';
+import { bambooCup, bambooSlip, ceramic, pop, image, label, PressFace, panel, rule, sealStamp, type Art, type Box, ink } from './components/index.js';
+import { COPY, diagnosisLine, format, honeEffect, offerFace } from './copy.js';
 import type { Stage } from './layout.js';
 
 export type AddButton = (id: string, title: string, rect: Box, action: () => void, primary?: boolean) => void;
@@ -26,12 +29,10 @@ export function titleScene(root: Container, atlas: Art, s: Stage) {
     wash.rect(0, s.height - (i + 1) * 3, s.width, 3).fill({ color: '#051724', alpha: .37 * (1 - i / 80) ** 1.3 });
   }
   root.addChild(wash);
-  const titleWidth = clay ? Math.min(w * .79, w - 136 + Math.max(0, h - 675) * .37) : w * .79;
+  const titleWidth = Math.min(w * .79, w - 136 + Math.max(0, h - 675) * .37);
   const title = image(root, atlas, 'title-ink', cx, y + h * .098, titleWidth, h * .12);
   const tagline = y + h * .181;
-  if (clay) ceramic(root, { x: cx - 93, y: tagline - 17, w: 186, h: 33 }, 'red');
-  else root.addChild(ink().poly([cx - 84, tagline - 12, cx + 96, tagline - 16, cx + 78, tagline - 7,
-    cx + 87, tagline + 10, cx - 96, tagline + 15, cx - 78, tagline + 6], true).fill(C.cinnabar).stroke({ color: C.ink, width: 2.6 }));
+  ceramic(root, { x: cx - 93, y: tagline - 17, w: 186, h: 33 }, 'red');
   rule(root, cx, tagline, 64, 79);
   label(root, COPY.ui.subtitle.split('').join(' '), cx, tagline - 12, { size: 17, kai: true });
   const sparks = Array.from({ length: 21 }, (_, i) => {
@@ -57,8 +58,7 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
   const current = run.battle;
   const numbers = current ? Math.ceil(current.gateHp) : Math.ceil(state.gateHp);
   const line = panel(root, { x, y, w, h: 50 });
-  if (clay) ceramic(root, { x: x + 6, y: y + 6, w: 60, h: 34 }, 'gilt');
-  else root.addChild(ink().roundRect(x + 7, y + 6, 59, 33, 13).fill('#079b91').stroke({ color: C.ink, width: 2 }));
+  ceramic(root, { x: x + 6, y: y + 6, w: 60, h: 34 }, 'gilt');
   const realm = label(root, COPY.realms[state.realm], x + 36, y + 10, { size: 18, kai: true, color: C.gold, outline: 3 });
   const stats = label(root, '', x + 75, y + 14, { size: 14, kai: true, align: 'left', color: C.paperHi });
   add('pause', COPY.ui.pause, { x: x + w - 66, y: y + 2, w: 63, h: M.btnH }, pause, false);
@@ -82,26 +82,18 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
   const title = run.currentNode ? COPY.nodes[run.currentNode.id].title : '';
   const starts = [...new Set(battle.spec.groups.map(group => group.atMs))].sort((a, b) => a - b);
   const header = w - 73;
-  if (clay) {
-    ceramic(root, { x, y, w: header, h: 55 }, 'teal');
-    ceramic(root, { x: x + 4, y: y + 3, w: 108, h: 26 }, 'red');
-    image(root, atlas, 'ui-ingot', x + 11, y + 68, 23, 18);
-  } else {
-    root.addChild(ink().roundRect(x, y, header, 55, 15).fill(C.nightIn)
-      .stroke({ color: C.ink, width: 3 })
-      .roundRect(x + 3, y + 3, 109, 26, 11).fill('#e04523'));
-  }
+  ceramic(root, { x, y, w: header, h: 55 }, 'teal');
+  ceramic(root, { x: x + 4, y: y + 3, w: 108, h: 26 }, 'red');
+  image(root, atlas, 'ui-ingot', x + 11, y + 68, 23, 18);
   const gate = ink();
   root.addChild(gate);
   label(root, title, x + 124, y + 5, { size: 16, color: C.gold, kai: true, align: 'left' });
   const wave = label(root, '', x + 10, y + 6, { size: 15, align: 'left', kai: true, color: C.paperHi });
   const sign = { x: x + w - 68, y: y + 52, w: 68, h: 25 };
-  if (clay) ceramic(root, sign, 'gilt');
-  else root.addChild(ink().roundRect(sign.x, sign.y, sign.w, sign.h, 10).fill(C.night)
-    .stroke({ color: C.goldBtn, width: 1.5 }));
+  ceramic(root, sign, 'gilt');
   label(root, COPY.realms[run.state.realm], sign.x + sign.w / 2, sign.y + 2, { size: 16, kai: true, color: C.gold });
   const life = label(root, '', x + 8, y + 33, { size: 12, align: 'left', outline: 3 });
-  const stones = label(root, '', x + (clay ? 25 : 3), y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
+  const stones = label(root, '', x + 25, y + 59, { size: 14, align: 'left', color: C.gold, outline: 3 });
   add('pause', COPY.ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause, false);
   let trailing = battle.gateHp / run.state.gateMaxHp;
   let lastHp = trailing;
@@ -116,24 +108,16 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
     delay = Math.max(0, delay - dt);
     trailing = delay ? Math.max(trailing, ratio) : Math.max(ratio, trailing - dt * .59);
     lastHp = ratio;
-    const bw = header - (clay ? 14 : 8), by = y + (clay ? 30 : 32);
-    if (clay) {
-      gate.clear().roundRect(x + 5, by, header - 10, 20, 10).fill('#123d43')
-        .stroke({ color: '#a5f5d5', alpha: .35, width: .8 });
-      if (trailing > 0) gate.roundRect(x + 7, by + 2, bw * trailing, 16, 8).fill(C.paperHi);
-      if (ratio > 0) {
-        const width = bw * ratio;
-        gate.roundRect(x + 7, by + 2, width, 16, 8).fill(ratio > .62 ? '#0aba79' : ratio > .29 ? '#efa139' : '#eb5734');
-        if (width > 10) gate.roundRect(x + 8, by + 2, width - 2, 10, 5).fill({ color: '#cbffe9', alpha: .19 })
-          .roundRect(x + 11, by + 2.5, width - 8, 2, 1).fill({ color: '#fff7df', alpha: .55 })
-          .roundRect(x + 11, by + 14, width - 8, 3, 1.5).fill({ color: C.ink, alpha: .19 });
-      }
-    } else {
-      gate.clear().roundRect(x + 2, by, header - 4, 20, 5).fill(C.ink).stroke({ color: C.ink, width: 1.25 });
-      if (trailing > 0) gate.roundRect(x + 4, by + 2, bw * trailing, 16, 4).fill(C.paperHi);
-      if (ratio > 0) gate.roundRect(x + 4, by + 2, bw * ratio, 16, 4)
-        .fill(ratio > .62 ? '#10c785' : ratio > .29 ? '#ffad16' : '#f03f29');
-      if (ratio > .04) gate.roundRect(x + 5, by + 3, bw * ratio - 2, 4, 2).fill({ color: C.paperHi, alpha: .22 });
+    const bw = header - 14, by = y + 30;
+    gate.clear().roundRect(x + 5, by, header - 10, 20, 10).fill('#123d43')
+      .stroke({ color: '#a5f5d5', alpha: .35, width: .8 });
+    if (trailing > 0) gate.roundRect(x + 7, by + 2, bw * trailing, 16, 8).fill(C.paperHi);
+    if (ratio > 0) {
+      const width = bw * ratio;
+      gate.roundRect(x + 7, by + 2, width, 16, 8).fill(ratio > .62 ? '#0aba79' : ratio > .29 ? '#efa139' : '#eb5734');
+      if (width > 10) gate.roundRect(x + 8, by + 2, width - 2, 10, 5).fill({ color: '#cbffe9', alpha: .19 })
+        .roundRect(x + 11, by + 2.5, width - 8, 2, 1).fill({ color: '#fff7df', alpha: .55 })
+        .roundRect(x + 11, by + 14, width - 8, 3, 1.5).fill({ color: C.ink, alpha: .19 });
     }
     life.text = `${COPY.ui.hp}  ${hp} / ${limit}`;
     stones.text = `${COPY.ui.stones}  ${run.state.spiritStones + battle.stonesEarned}`;
@@ -142,110 +126,230 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
   return update;
 }
 
-export const ROW = 98;
-export const ACT = 56;
-export const mapHeight = 12 * ROW + 3 * ACT + 65;
-function nodeY(step: number) { return 115 + (12 - step) * ROW + Math.floor((12 - step) / 4) * ACT; }
-export function mapWindow(s: Stage): Box {
-  return { x: s.safe.x, y: s.safe.y + 59, w: s.safe.w, h: s.safe.h - 119 };
-}
-export function defaultScroll(s: Stage, run: Run) {
-  const target = Math.min(...run.availableNodes.map(node => node.step));
-  const window = mapWindow(s);
-  return Math.min(mapHeight - window.h, Math.max(0, nodeY(target) - window.h * .57));
+const seals: Record<NodeKind, [string, string]> = {
+  battle: ['伏妖', 'ic-sword'], elite: ['镇妖', 'ic-greatsword'], market: ['坊市', 'ui-ingot'],
+  forge: ['器炉', 'ic-censer'], dojo: ['悟道', 'rl-swordManual'], ruins: ['秘境', 'rl-prism'],
+  spring: ['灵泉', 'ic-ladle'], boss: ['破境', 'ic-thunder'],
+};
+const attitudes = { neutral: '中立', ally: '交好', hostile: '敌对' };
+const echoes: Record<Echo, string> = {
+  paid: '灵债还清 · 坊市减价', defaulted: '失信商盟 · 墨云+1', collected: '催债 · 还剩一战',
+  ambushed: '守墓伏兵已退', escorted: '护送功成 · 赏25石', gift: '山野还礼 · 赏35石', dispelled: '正道散劫 · 墨云−1',
+};
+
+function fit(text: ReturnType<typeof label>, width: number) {
+  if (text.width > width) text.scale.set(width / text.width);
+  return text;
 }
 
-export function routeMap(
-  root: Container, atlas: Art, s: Stage, run: Run, offset: number, selected: NodeId | null,
-  add: AddButton, onEnter: (id: NodeId) => void, onTune: () => void,
-) {
-  const r = mapWindow(s);
-  // Built once at offset 0; scrolling only moves this container (no per-frame rebuild).
-  const scroll = new Container();
-  scroll.y = -offset;
-  root.addChild(scroll);
-  root.addChildAt(ink().roundRect(r.x - 2, r.y - 2, r.w + 4, r.h + 5, 15)
-    .fill(C.ink).stroke({ color: C.gold, width: 2 }), root.getChildIndex(scroll));
-  const mask = ink().roundRect(r.x, r.y, r.w, r.h, 12).fill(C.paper);
-  root.addChild(mask);
-  scroll.mask = mask;
-  const landscape = image(scroll, atlas, 'bg-map', r.x + r.w / 2, r.y + mapHeight / 2, r.w, mapHeight, true);
-  landscape.width = r.w * 1.9;
-  scroll.addChild(ink().rect(r.x, r.y, r.w, mapHeight).fill({ color: '#16897d', alpha: .11 }));
-  cloudRow(scroll, atlas, run.state.worldState.tribulationClouds,
-    { x: r.x + 23, y: r.y + 9, w: r.w - 46, h: 50 });
-  label(scroll, `${COPY.ui.clouds} ${run.state.worldState.tribulationClouds}`, r.x + r.w / 2, r.y + 56,
-    { size: 13, color: C.paperHi, outline: true });
-  const graph = run.state.actGraph;
-  const walk = run.state.visitedNodeIds;
+function omen(node: RunNode, run: Run) {
+  const world = run.state.worldState;
+  if (node.id === 'n12_tribulation') return '雷×' + run.tribulationPressure;
+  if (!isFight(node)) return ({ market: '云−1', ruins: '云+?', spring: '云−1',
+    dojo: world.factions.righteous === 'ally' ? '云−1' : '客剑' } as Partial<Record<NodeKind, string>>)[node.kind];
+}
+
+export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, onTune: () => void) {
+  const { x, y, w, h } = s.safe;
+  const cx = x + w / 2;
+  const { visitedNodeIds: walk, visibleNodeIds: open, worldState: world } = run.state;
+  const act = run.availableNodes[0].act;
+  const graph = run.state.actGraph.filter(n => n.act === act);
+  ceramic(root, { x, y: y + 54, w, h: 33 }, 'gilt');
+  FACTION_IDS.forEach((id, i) => {
+    const attitude = world.factions[id];
+    label(root, COPY.factions[id].name + '·' + attitudes[attitude], x + 47 + i * 89, y + 61,
+      { size: 13, kai: true, color: attitude === 'hostile' ? C.warn : attitude === 'ally' ? C.jadeShield : C.paperHi });
+  });
+  image(root, atlas, 'fx-cloud', x + w - 76, y + 70, 34, 24);
+  label(root, '劫云 ' + world.tribulationClouds, x + w - 35, y + 60, { size: 14, color: C.gold, kai: true });
+
+  const pending = world.unfinishedAffairs.map(a => a.kind === 'debt' ? '灵债' + a.amount + '石·余' + a.visitsRemaining + '战' :
+    a.kind === 'escort_vow' ? '护送·客剑' : a.kind === 'ambush' ? '守墓伏兵' : '山野赏赐');
+  const mark = pending.length === 1 ?
+    ({ debt: '催债', escort_vow: '客剑', ambush: '伏兵', wild_gift: '赏赐' })[world.unfinishedAffairs[0].kind] :
+    pending.length ? '因果' : '';
+  fit(label(root, ['一', '二', '三'][act - 1] + '幕 · ' + COPY.ui.actNames[act - 1] +
+    (pending.length ? '　' + pending.join(' / ') : ''), cx, y + 92,
+    { size: 16, kai: true, color: C.gold, outline: true }), w - 6);
+  const area = { x, y: y + 119, w, h: h - 235 };
+  const rowH = area.h / 5;
+  const radius = Math.min(27, (rowH - 22) / 2);
   const positions = new Map(graph.map(node => {
-    const siblings = graph.filter(other => other.step === node.step);
-    const col = siblings.length === 2 ? siblings.indexOf(node) === 0 ? .25 : .75 : node.step % 2 ? .46 : .54;
-    return [node.id, { x: r.x + r.w * col, y: r.y + nodeY(node.step) }];
+    const row = graph.filter(n => n.step === node.step);
+    return [node.id, { x: x + w * (row.indexOf(node) + .5) / row.length,
+      y: area.y + (4.5 - (node.step - 1) % 5) * rowH - 8 }];
   }));
-  // One small Graphics per route edge: Pixi 8.12 leaks GL buffers when it destroys a single large (≥400-vertex) Graphics.
-  for (const node of graph) for (const id of node.next) {
-    const edge = ink();
-    scroll.addChild(edge);
-    const a = positions.get(node.id)!;
-    const b = positions.get(id)!;
-    const walked = walk.indexOf(node.id) >= 0 && walk[walk.indexOf(node.id) + 1] === id;
-    const lerp = (t: number): Point => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
-    if (clay) {
-      edge.moveTo(a.x, a.y + 2).lineTo(b.x, b.y + 2).stroke({ color: '#75532c', alpha: .58, width: 6 });
-      for (let i = 0; i < 1; i += .088) {
-        const p = lerp(i);
-        edge.circle(p.x, p.y, 3.6).fill(walked ? '#e79836' : '#e1bc7f')
-          .circle(p.x - .35, p.y - .55, 2.8).fill(walked ? C.gold : '#fff4cd');
-      }
-      continue;
-    }
-    edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.ink, alpha: .7, width: 7 });
-    if (walked) edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: C.goldBtn, width: 5 });
-    else for (let i = 0; i < 1; i += .115) {
-      const p = lerp(i), q = lerp(Math.min(1, i + .06));
-      edge.moveTo(p.x, p.y).lineTo(q.x, q.y).stroke({ color: C.paperHi, width: 4, cap: 'round' });
+  const reachable = new Set(open);
+  const imminent = new Set(open);
+  for (const node of graph) {
+    if (reachable.has(node.id)) node.next.forEach(id => reachable.add(id));
+    if (imminent.has(node.id) && !isFight(node)) node.next.forEach(id => imminent.add(id));
+    for (const id of node.next) {
+      const a = positions.get(node.id)!, b = positions.get(id);
+      if (!b) continue;
+      const walked = walk.includes(node.id) && walk.includes(id);
+      const bright = walked || (node.id === run.state.currentNodeId && open.includes(id));
+      const edge = root.addChild(ink());
+      edge.alpha = bright || reachable.has(node.id) ? 1 : .23;
+      edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: '#5f462e', width: bright ? 8 : 5, alpha: .8 })
+        .moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: bright ? '#ffb538' : '#ebcd91', width: bright ? 5 : 2 });
+      for (let i = 1; i < 9; i++) edge.circle(a.x + (b.x - a.x) * i / 9, a.y + (b.y - a.y) * i / 9, bright ? 2 : 1.6)
+        .fill(C.paperHi);
     }
   }
-  COPY.ui.actNames.forEach((name, act) => {
-    const y = r.y + nodeY(4 * (act + 1)) - 60;
-    if (clay) ceramic(scroll, { x: r.x - 13, y: y - 6, w: 162, h: 32 }, 'gilt');
-    else scroll.addChild(ink().roundRect(r.x - 13, y - 6, 162, 32, 15).fill(C.nightIn).stroke({ color: C.ink, width: 2.5 })
-      .moveTo(r.x, y + 24).lineTo(r.x + 129, y + 24).stroke({ color: C.goldBtn, width: 1, alpha: .5 }));
-    const seal = sealStamp(['一', '二', '三'][act], 22);
-    seal.position.set(r.x + 22, y + 9);
-    scroll.addChild(seal);
-    label(scroll, name, r.x + 40, y - 1, { size: 16, kai: true, color: C.gold, outline: true, align: 'left' });
-  });
   const nodes = graph.map(node => {
     const p = positions.get(node.id)!;
-    const isOpen = run.state.visibleNodeIds.includes(node.id);
-    const isWalked = walk.includes(node.id);
-    const face = nodeMarker(scroll, p, COPY.nodes[node.id].title, isOpen ? 'open' : isWalked ? 'walked' : 'future',
-      node.kind === 'choice' ? 'bamboo' : node.kind === 'event' ? 'engraved' : node.step % 4 === 0 ? 'octagon' : 'plain',
-      NODE_GLYPH[node.id] ?? '');
-    return { id: node.id, ...p, face, radius: 27, open: isOpen, walked: isWalked };
+    const active = open.includes(node.id), walked = walk.includes(node.id);
+    const face = new PressFace(root, { x: p.x - radius, y: p.y - radius, w: radius * 2, h: radius * 2 });
+    if (!reachable.has(node.id) && !walked) face.alpha = .46;
+    const [kind, icon] = seals[node.kind];
+    if (active) face.addChild(ink().circle(p.x, p.y, radius + 3).fill(C.goldBtn)
+      .circle(p.x, p.y, radius + 4).stroke({ color: C.paperHi, width: 2 }));
+    image(face, atlas, active ? 'ui-active' : walked ? 'ui-center' : 'ui-socket', p.x, p.y, radius * 2, radius * 2);
+    image(face, atlas, icon, p.x, p.y, radius * 1.45, radius * 1.45);
+    const caption = node.kind === 'boss' ? COPY.nodes[node.id].title :
+      node.kind === 'battle' || node.id === 'n10_heartDemon' ? kind + '·' + COPY.nodes[node.id].title : kind;
+    ceramic(face, { x: p.x - 51, y: p.y + radius - 3, w: 102, h: 22 }, active ? 'red' : 'teal');
+    fit(label(face, caption, p.x, p.y + radius - 2, { size: 13, kai: true, color: active ? C.gold : C.paperHi }), 96);
+    const stamp = (dx: number, dy: number, text: string, material: 'seal' | 'gilt' | 'amethyst') => {
+      ceramic(face, { x: p.x + dx - 17, y: p.y + dy - 9, w: 34, h: 18 }, material);
+      label(face, text, p.x + dx, p.y + dy - 8, { size: 11, kai: true });
+    };
+    stamp(-36, -8, COPY.factions[node.faction].name, 'gilt');
+    const forecast = omen(node, run);
+    if (forecast) stamp(36, -8, forecast, 'amethyst');
+    if (mark && imminent.has(node.id) && isFight(node)) stamp(36, 10, mark, 'seal');
+    const selection = face.addChild(ink().roundRect(p.x - 52, p.y + radius - 4, 104, 24, 7)
+      .stroke({ color: '#fff588', width: 3 }));
+    selection.visible = false;
+    return { id: node.id, ...p, face, selection, radius: Math.max(23, radius + 2), open: active, walked, visible: true };
   });
-  void selected; void onEnter; // the selection panel lives in its own layer (nodePanel) so selecting never rebuilds the route
-  const tune = COPY.choices.restTune.name;
-  add('tune', tune, { x: r.x, y: s.bottom - 47, w: 106, h: M.btnH }, onTune, false);
-  const forthcoming = run.availableNodes.find(n => n.id === 'n10_heartDemon');
-  if (!forthcoming) label(root, COPY.ui.mapHint, r.x + (r.w + 106) / 2, s.bottom - 35, { size: 14, outline: true });
-  if (forthcoming) run.heartDemonSilhouettes.forEach((id, i) => {
-    image(root, atlas, `ic-${id}`, r.x + r.w - 20 - i * 38, s.bottom - 25, 33, 34).tint = C.mist;
-  });
-  return { nodes, area: r, scroll };
+  add('tune', '调阵易位', { x, y: s.bottom - 47, w: 108, h: M.btnH }, onTune, false);
+  return { nodes, area };
 }
 
-/** Bottom panel for the selected route node; drawn into its own layer so the route is built once per visit. */
-export function nodePanel(layer: Container, s: Stage, run: Run, selected: NodeId,
+export function nodePanel(layer: Container, s: Stage, run: Run, selected: NodeId | null,
   add: (layer: Container, id: string, title: string, rect: Box, action: () => void) => void, onEnter: (id: NodeId) => void) {
-  const r = mapWindow(s);
-  const line = COPY.nodes[selected];
-  panel(layer, { x: r.x + 5, y: r.y + r.h - 118, w: r.w - 10, h: 109 });
-  label(layer, line.intro, r.x + r.w / 2, r.y + r.h - 109, { size: 14, wrap: r.w - 34 });
-  add(layer, 'enter', COPY.ui.enterNode + ' · ' + line.title, { x: r.x + 41, y: r.y + r.h - 61, w: r.w - 82, h: M.btnH }, () => onEnter(selected));
-  void run;
+  const { x, w } = s.safe;
+  const world = run.state.worldState;
+  const line = selected && COPY.nodes[selected];
+  const available = selected && run.state.visibleNodeIds.includes(selected);
+  panel(layer, { x, y: s.bottom - 110, w, h: 56 });
+  const node = run.state.actGraph.find(n => n.id === selected);
+  const bonus = node && isFight(node) && node.kind !== 'boss' && world.factions[node.faction] === 'ally' ? '友军赠一层护盾。' : '';
+  const message = selected === 'n12_tribulation' ?
+    `墨云${world.tribulationClouds}朵，未了灵债与伏兵添雷，共${run.tribulationPressure}道。锁定云结可提前破雷。` :
+    line ? bonus + line.intro : world.echoes.map(id => echoes[id]).join('　') || COPY.ui.mapHint;
+  const words = label(layer, message, x + w / 2, s.bottom - 83, { size: 14, wrap: w - 30 });
+  words.anchor.y = .5;
+  if (selected && line && available) {
+    add(layer, 'enter', COPY.ui.enterNode + ' · ' + line.title, { x: x + 116, y: s.bottom - 47, w: w - 116, h: M.btnH }, () => onEnter(selected));
+  } else {
+    label(layer, line ? line.title + ' · 仅供预览' : '先选印信，再踏入此关', x + (w + 110) / 2, s.bottom - 37,
+      { size: 15, kai: true, color: C.gold, outline: true });
+  }
+}
+
+type Decision = Extract<RunCommand, { op: 'choose_event' | 'buy' }>;
+export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slotIdx: SlotIndex,
+  add: AddButton, choose: (command: Decision) => void, notice: string | null) {
+  const { x, y, w, h } = s.safe;
+  const state = run.state, node = run.currentNode!, slot = state.slots[slotIdx];
+  const cx = x + w / 2;
+  const compact = h < 572;
+  const body = y + (compact ? 91 : 117);
+  const space = s.bottom - 258 - body;
+  const name = COPY.nodes[node.id].title;
+  ceramic(root, { x, y: y + 55, w, h: compact ? 30 : 56 }, 'teal');
+  image(root, atlas, seals[node.kind][1], x + 31, compact ? y + 70 : y + 82, 47, compact ? 30 : 47);
+  if (!compact) {
+    label(root, name, x + 61, y + 57, { size: 19, color: C.gold, kai: true, align: 'left' });
+    label(root, '墨云 ' + state.worldState.tribulationClouds, x + w - 50, y + 60, { size: 15, kai: true });
+  }
+  const ruins = state.ruins;
+  const debt = state.worldState.unfinishedAffairs.find(a => a.kind === 'debt');
+  const hints: Partial<Record<NodeKind, string>> = {
+    market: debt?.kind === 'debt' ? '灵债契 · 两战内自动偿还 ' + debt.amount + ' 石' :
+      state.worldState.factions.market === 'hostile' ? COPY.factions.market.feud : '可赊一宝，两战内还款，逾期结仇添云',
+    forge: '点下方槽位选宝，炉火只够炼一次',
+    dojo: '选一脉立护送誓，下战客剑相助，胜赏25石',
+    spring: '一泉三用，只能择一',
+    ruins: '第一层已得 ' + RUINS_STONES + ' 灵石和' + (ruins ? COPY.mods[ruins.mod].name : ''),
+  };
+  fit(label(root, notice || hints[node.kind] || '', x + 61, body - 32,
+    { size: 13, align: 'left', color: notice ? C.warn : C.mistText }), w - 74);
+
+  const row = (i: number, count: number, icon: string, title: string, sub: string, action: string,
+    id: string, command: Decision, primary: boolean, reserved = 0) => {
+    const gap = 5, step = Math.min(94, (space - reserved + gap) / count);
+    const top = body + i * step + Math.max(0, (space - reserved - count * step) / 2);
+    const height = step - gap, center = top + height / 2;
+    ceramic(root, { x, y: top, w, h: height }, 'ivory');
+    image(root, atlas, icon, x + 28, center, 39, Math.min(47, height - 4));
+    const width = w - 182;
+    const small = height < 54;
+    const heading = fit(label(root, title, x + 52, center,
+      { size: small ? 14 : 16, kai: true, color: C.ink, align: 'left' }), width);
+    const detail = label(root, sub, x + 52, center,
+      { size: small ? 11 : 12, color: C.night, align: 'left', wrap: width });
+    detail.style.lineHeight = small ? 12 : 14;
+    const available = height - heading.height;
+    if (detail.height > available) detail.scale.set(available / detail.height);
+    heading.y = center - (heading.height + detail.height) / 2;
+    detail.y = heading.y + heading.height;
+    add(id, action, { x: x + w - 120, y: center - 22, w: 114, h: 44 }, () => choose(command), primary);
+  };
+  const act = (optionId: ChoiceId): Decision => ({ op: 'choose_event', optionId, slotIdx });
+  if (node.kind === 'market') {
+    state.offers.forEach((offer, i) => {
+      const face = offerFace(offer), credit = run.canBorrow(offer), price = run.price(offer);
+      const caption = credit ? '签灵债契\n还' + (price + PRICES.creditFee) + '石' : '购入 ' + price + '石';
+      row(i, 3, face.icon ?? 'ui-tier', face.copy.name, face.copy.desc, caption,
+        'buy-' + i, { op: 'buy', index: i, credit, slotIdx }, !credit && state.spiritStones >= price, 51);
+    });
+    if (!state.offers.length) label(root, '货架已空，可换一架', cx, body + space / 3, { size: 17, outline: true });
+    const width = (w - 12) / 3;
+    run.eventChoices.forEach((id, i) => {
+      const price = id === 'refresh' ? PRICES.refresh : id === 'dispel' ? PRICES.dispel : 0;
+      add(id, COPY.choices[id].name + (price ? ' ' + price + '石' : ''),
+        { x: x + (width + 6) * i, y: body + space - 45, w: width, h: 44 }, () => choose(act(id)), id === 'leave');
+    });
+  } else if (ruins) {
+    const deeper = ruins.depth < 3;
+    const pact = run.eventChoices.includes('pact');
+    const risks = { safe: '安然无恙', cloud: '天劫墨云 +1', wound: '山门受损', ambush: '守墓伏兵将在下战出现' };
+    ceramic(root, { x, y: body, w, h: space - 58 }, 'ivory');
+    const center = body + (space - 58) / 2;
+    label(root, '秘境 · 第' + ruins.depth + '层', cx, center - 61, { size: 20, color: C.ink, kai: true });
+    const treasure = ruins.honed ? COPY.arts[ruins.honed].name + '已开锋' : ruins.relic ?
+      '获得' + COPY.relics[ruins.relic].name : '此刻撤离，下战再得山野赏赐';
+    label(root, treasure, cx, center - 30, { size: 16, kai: true, color: C.cinnabarDeep });
+    label(root, risks[ruins.risk], cx, center - 5, { size: 14, color: C.ink });
+    label(root, deeper ? '下层' + (ruins.depth === 1 ? '得上品奇珍' : '开锋所选宝或得上品') +
+      ' · ' + run.riskPercent + '%遇险' : '已至墓底，携宝返程', cx, center + 17, { size: 14, color: C.ink });
+    if (deeper || pact) label(root, pact ? COPY.choices.pact.desc : COPY.choices.explore.desc, cx, center + 39, { size: 13, color: C.night });
+    const width = (w - 10) / 2;
+    run.eventChoices.forEach((id, i) => add(id, COPY.choices[id].name,
+      { x: deeper || pact ? x + i * (width + 10) : cx - width / 2, y: body + space - 47, w: width, h: 46 },
+      () => choose(act(id)), id === 'withdraw'));
+  } else {
+    const icons: Partial<Record<ChoiceId, string>> = {
+      hone: 'ic-sword', reforge: 'ui-tier', salvage: 'ui-ingot', heal: 'ic-ladle', restFill: 'ic-dantian', restTune: 'fx-cloud',
+    };
+    run.eventChoices.forEach((id, i) => {
+      const option = COPY.choices[id];
+      const item = node.kind === 'dojo' ? offerFace(state.offers[i]) : undefined;
+      const title = item?.copy.name ?? (id === 'reforge' ? offerFace(state.offers[0]).copy.name :
+        id === 'salvage' ? '得' + SALVAGE_STONES + '灵石' : option.name);
+      row(i, run.eventChoices.length, item?.icon ?? icons[id] ?? 'ui-tier', title,
+        id === 'hone' ? honeEffect(slot.art) : item?.copy.desc ?? option.desc, option.name, id, act(id), i === 0);
+    });
+  }
+  ceramic(root, { x: x + 7, y: s.bottom - 252, w: w - 14, h: 25 }, 'gilt');
+  const equipped = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : '空槽';
+  label(root, '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod),
+    cx, s.bottom - 249, { size: 13, kai: true, color: C.gold });
 }
 
 /** The same gold rays and stars tie the draw and realm celebrations together. */
@@ -254,15 +358,13 @@ function radiance(root: Container, cx: number, cy: number) {
   const stars = root.addChild(new Container());
   sun.position.set(cx, cy);
   stars.position.set(cx, cy);
-  if (clay) {
-    sun.blendMode = 'add';
-    for (let i = 1; i < 11; i++) sun.circle(0, 0, i * 24).fill({ color: '#ffbe49', alpha: .068 - i * .0056 });
-  }
+  sun.blendMode = 'add';
+  for (let i = 1; i < 11; i++) sun.circle(0, 0, i * 24).fill({ color: '#ffbe49', alpha: .068 - i * .0056 });
   for (let i = 0; i < 18; i++) {
     const a = Math.PI * i / 9;
     const radius = i % 2 ? 246 : 300;
     sun.poly([0, 0, radius * Math.cos(a), radius * Math.sin(a),
-      radius * Math.cos(a + .14), radius * Math.sin(a + .14)], true).fill({ color: '#fff084', alpha: clay ? .12 : .36 });
+      radius * Math.cos(a + .14), radius * Math.sin(a + .14)], true).fill({ color: '#fff084', alpha: .12 });
   }
   for (let i = 0; i < 23; i++) {
     stars.addChild(ink().star(0, 0, 4, 5 + i % 7, 2.6).fill('#fff9ac').stroke({ color: '#ffac23', width: 1.5 }));
@@ -302,12 +404,7 @@ export function lotScreen(
     label(root, lot.grade, cx, info + 10, { size: 21, color: C.cinnabarDeep, kai: true });
     label(root, lot.desc, cx, info + 44, { size: 16, color: C.ink, wrap: w - 53 });
   } else {
-    if (!clay) for (const i of [-3, 3, -2, 2, -1, 1, 0]) {
-      const slip = slips.addChild(new Container());
-      slip.rotation = i * .165;
-      slip.position.set(i * 13, 28 + Math.abs(i) * 5);
-      bambooSlip(slip, 0, -169, 30, 158, null);
-    }
+
     bambooCup(slips);
     label(root, COPY.ui.lotHint, cx, info + 17, { size: 17, kai: true, outline: 5 });
   }
@@ -336,10 +433,7 @@ export function realmScreen(root: Container, atlas: Art, s: Stage, run: Run, add
   label(root, COPY.stamps.realmUp, cx, y + h * .038, { size: 42, kai: true, color: C.gold, outline: 8 });
   const plaque = root.addChild(new Container());
   plaque.position.set(cx, artY + artH / 2 + 14);
-  if (clay) ceramic(plaque, { x: -116, y: -34, w: 232, h: 66 }, gold ? 'seal' : 'gilt');
-  else plaque.addChild(ink().roundRect(-116, -31, 232, 67, 30).fill('#b4570e').stroke({ color: C.ink, width: 4 })
-    .roundRect(-114, -33, 228, 61, 28).fill(C.goldBtn).stroke({ color: C.ink, width: 3 })
-    .roundRect(-106, -27, 212, 50, 23).fill(gold ? C.cinnabar : '#069b89').stroke({ color: C.ink, width: 3 }));
+  ceramic(plaque, { x: -116, y: -34, w: 232, h: 66 }, gold ? 'seal' : 'gilt');
   for (const side of [-1, 1]) plaque.addChild(ink().star(side * 75, -2, 4, 13, 5).fill(C.gold));
   label(plaque, COPY.realms[run.state.realm], 0, -3, { size: 40, kai: true, outline: 6 }).anchor.y = .5;
   const by = y + h * .676;
@@ -409,8 +503,7 @@ export function settlementScreen(
     items.forEach(({ name, shape, icon }, i) => {
       const px = x + (i % 6 + .5) * w / 6;
       const py = place(.668) + Math.floor(i / 6) * row;
-      if (clay) ceramic(root, { x: px - 15, y: py - 15, w: 30, h: 30 }, shape === 'bamboo' ? 'honey' : 'ivory');
-      else root.addChild(form(ink(), px, py, 14, shape, C.paper, C.ink));
+      ceramic(root, { x: px - 15, y: py - 15, w: 30, h: 30 }, shape === 'bamboo' ? 'honey' : 'ivory');
       if (icon) image(root, atlas, icon, px, py, 29, 29);
       else { const t = label(root, name[0], px, py, { kai: true, size: 14, color: C.ink }); t.anchor.y = .5; }
       label(root, name.length > 4 ? name.slice(0, 4) : name, px, py + 15, { kai: true, size: 11 });

@@ -121,7 +121,7 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
   let decks = 0;
   for (let i = 1; i <= 6; i++) {
     const tick = battle.pulse();
-    close(tick, [3500, 3500, 0, 0, 1200]);
+    close(tick, [4200, 4200, 0, 0, 1200]);
     assert.deepEqual(tick.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]),
       i % 2 ? [] : [[1, 'auto_base', 0], [1, 'projection', 0]], 'the tick ledger audits projections as their own source');
     assert.deepEqual(charges(wheel), [18_000 + i * 550, 36_000, i * 1750, 0, 0]);
@@ -133,9 +133,9 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
     if (i === 2) assert.equal(effects[0]?.count, 6);
   }
   assert.equal(decks, 1);
-  assert.equal(wheel.ledger.closing, 60_000 + 6 * 3500 - 6 * 1200);
+  assert.equal(wheel.ledger.closing, 60_000 + 6 * 4200 - 6 * 1200);
   close(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 3 }), [0, 0, 0, 0, 0]);
-  close(wheel.pulse(), [3500, 3500, 0, 0, 1700]);
+  close(wheel.pulse(), [4200, 4200, 0, 0, 1700]);
   assert.deepEqual(charges(wheel), [20_100, 35_500, 10_500, 3500, 0]);
 });
 
@@ -153,11 +153,11 @@ test('07 ledger 4 · funded abacus, two tri-color rising edges and hover payment
   assert.deepEqual(charges(wheel), [36_000, 12_000, 0, 0, 12_000]);
   assert.equal(tri(), false);
   for (let i = 1; i <= 4; i++) {
-    close(wheel.pulse(), [3500, 3500, 0, 0, 0]);
+    close(wheel.pulse(), [4200, 4200, 0, 0, 0]);
     assert.deepEqual(charges(wheel), [36_000, 12_000, 0, 0, 12_000 + i * 3500]);
     assert.equal(tri(), i === 4);
   }
-  assert.equal(wheel.ledger.closing, 72_000 + 14_000 - 12_000);
+  assert.equal(wheel.ledger.closing, 72_000 + 16_800 - 12_000);
 });
 
 for (const [mod, initial, final, paid] of [
@@ -346,10 +346,10 @@ test('post-zhuji microflow reclaims all 100 would-be voided milli from asymmetri
     slots: [slot(null, 36_000), slot(null, 34_350), {}, {}, {}] });
   const ledger = wheel.pulse();
   assert.deepEqual(charges(wheel), [36_000, 36_000, 0, 0, 1750]);
-  assert.equal(wheel.dantianMilli, 100);
+  assert.equal(wheel.dantianMilli, 700 + 100);
   assert.deepEqual(ledger.overflowHops.map(({ to, receivedMilli, voidedMilli }) => [to, receivedMilli, voidedMilli]),
     [[1, 1650, 0], [4, 1750, 0], ['dantian', 100, 0]]);
-  close(ledger, [3500, 3500, 0, 0, 0]);
+  close(ledger, [4200, 4200, 0, 0, 0]);
 });
 
 test('shallow narrows the actual hit set; abyss hits both row foes and breaks heavy armor', () => {
@@ -398,7 +398,7 @@ test('drainLedgers preserves every stepped pulse and terminal zero-receipt overf
     assert.deepEqual(ledger.overflowHops, [1, 4].map(to => ({
       tick: ledger.tick, from: 0, to, receivedMilli: 0, voidedMilli: 1500, hop: 0, relay: false,
     })));
-    close(ledger, [3000, 0, 3000, 0, 0]);
+    close(ledger, [3600, 600, 3000, 0, 0]);
   }
   assert.equal(battle.lastLedger, ledgers[2]);
   assert.deepEqual(battle.drainLedgers(), []);
