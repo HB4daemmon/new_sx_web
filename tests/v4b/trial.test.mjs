@@ -176,9 +176,10 @@ test('training respawns beyond the normal timeout, lock blocks lethal damage and
   run.apply({ op: 'tap_enemy', enemyUid: battle.enemies[0].uid });
   battle.clearField();
   assert.equal(battle.enemies.length, 0);
+  assert.equal(battle.enemyProjectiles.length, 0);
   assert.equal(battle.lockId, null);
   battle.gateLocked = false;
-  battle.spawn('crow', 1, 1);
+  battle.spawn('crow', 1, 1, 500);
   run.advanceFrames(1);
   assert.ok(battle.gateHp < battle.gateMaxHp);
   battle.healGate();

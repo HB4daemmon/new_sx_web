@@ -88,40 +88,30 @@ export function artOffer(id: ArtId, context: OfferContext): Offer {
 }
 
 export const HIGH_RELICS = ['swordManual', 'prism', 'thunderCore', 'arcRing', 'bridge', 'triBell', 'volley', 'quakeDrum'] as const;
-export const SCHOOLS = ['sword', 'thunder', 'overflow', 'seal'] as const;
-export const PRICES = { relic: 165, art: 120, mod: 45, refresh: 15, dispel: 50, creditFee: 15 } as const;
+export const PRICES = { relic: 120, art: 90, mod: 45, refresh: 15 } as const;
 
 interface Inventory extends OfferContext {
   bagArtifacts: readonly ArtId[];
-  bagMods: readonly ModId[];
-  unlockedArtifacts?: readonly ArtId[];
+  unlockedArtifacts: readonly ArtId[];
 }
 
-/** Shops and schools can teach an unfamiliar engine even on the first descent. */
+/** Both shelves and drafts count banked passives against the launch limit. */
+export function availableArts(ctx: Inventory, pool: readonly ArtId[]) {
+  const owned = [...ctx.slots.map(slot => slot.art), ...ctx.bagArtifacts];
+  const room = owned.filter(isPassiveArt).length < PASSIVE_LAUNCH_OFFER_LIMIT;
+  return pool.filter(id => !owned.includes(id) &&
+    (!isPassiveArt(id) || (room && ctx.unlockedArtifacts.includes(id))));
+}
+
 export function marketShelf(ctx: Inventory, rng: RngStreams, previous: readonly Offer[] = []): Offer[] {
   const fresh = <T extends string>(pool: readonly T[]) => {
     const unseen = pool.filter(id => !previous.some(item => item.id === id));
     return unseen.length ? unseen : pool;
   };
-  const passivesOwned = [...ctx.slots.map(s => s.art), ...ctx.bagArtifacts].filter(isPassiveArt).length;
-  const allowArt = (id: ArtId) => !ctx.slots.some(s => s.art === id) && !ctx.bagArtifacts.includes(id) &&
-    (!isPassiveArt(id) || (passivesOwned < PASSIVE_LAUNCH_OFFER_LIMIT && (!ctx.unlockedArtifacts || ctx.unlockedArtifacts.includes(id))));
-  const art = pick(fresh(ART_IDS.filter(allowArt)), rng, 'lootStream');
+  // The market also sells active artifacts outside the normal post-battle pool.
+  const art = pick(fresh(availableArts(ctx, ART_IDS)), rng, 'lootStream');
   const mod = pick(fresh(MOD_IDS), rng, 'lootStream')!;
   const relic = relicOffers(fresh(HIGH_RELICS), ctx, rng, 1)[0];
   return [relic, art ? artOffer(art, ctx) : relicOffers(RELIC_IDS.filter(id => id !== relic.id), ctx, rng, 1)[0],
     modOffer(mod, ctx)];
-}
-
-export function schoolGifts(ctx: Inventory, rng: RngStreams): Offer[] {
-  const passivesOwned = [...ctx.slots.map(s => s.art), ...ctx.bagArtifacts].filter(isPassiveArt).length;
-  const allowArt = (id: ArtId) => !ctx.slots.some(s => s.art === id) && !ctx.bagArtifacts.includes(id) &&
-    (!isPassiveArt(id) || (passivesOwned < PASSIVE_LAUNCH_OFFER_LIMIT && (!ctx.unlockedArtifacts || ctx.unlockedArtifacts.includes(id))));
-  return SCHOOLS.map(engine => {
-    const art = pick(ART_IDS.filter(id => ART[id].engine === engine && allowArt(id)), rng, 'lootStream');
-    if (art && (!ctx.slots.some(s => s.art && ART[s.art].engine === engine) || random(rng, 'lootStream') < .5)) {
-      return artOffer(art, ctx);
-    }
-    return relicOffers(RELIC_IDS.filter(id => RELIC[id].engine === engine), ctx, rng, 1)[0];
-  });
 }

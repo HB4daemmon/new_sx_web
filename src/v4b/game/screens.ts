@@ -1,11 +1,11 @@
 import { Container } from 'pixi.js';
 import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
-import { LOT_GROUP } from '../core/content.js';
-import { FACTION_IDS, type NodeId, type ChoiceId } from '../core/ids.js';
-import { isFight, type NodeKind, type RunNode } from '../core/map.js';
+import { isPassiveArt, LOT_GROUP } from '../core/content.js';
+import type { ChoiceId } from '../core/ids.js';
+import { STEPS_PER_ACT, type NodeKind, type RunNode } from '../core/map.js';
 import { PRICES } from '../core/offers.js';
 import type { SlotIndex } from '../core/slots.js';
-import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand, type Echo } from '../core/run.js';
+import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
 import { bambooCup, bambooSlip, ceramic, pop, image, label, PressFace, panel, rule, sealStamp, type Art, type Box, ink } from './components/index.js';
 import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect } from './copy.js';
@@ -66,7 +66,7 @@ export function hud(root: Container, s: Stage, run: Run, add: AddButton, pause: 
     const battle = run.battle;
     const hp = Math.ceil(battle?.gateHp ?? state.gateHp ?? numbers);
     const stones = state.spiritStones + (battle?.stonesEarned ?? 0);
-    stats.text = `${COPY.ui.hp} ${hp}/${state.gateMaxHp}   ${COPY.ui.stones} ${stones}   ${COPY.ui.unresolved} ${state.worldState.unfinishedAffairs.length}`;
+    stats.text = `${COPY.ui.hp} ${hp}/${state.gateMaxHp}   ${COPY.ui.stones} ${stones}`;
     realm.text = COPY.realms[state.realm];
     stats.scale.set(1);
     if (stats.width > w - 149) stats.scale.set((w - 149) / stats.width);
@@ -142,14 +142,9 @@ export function battleHud(root: Container, atlas: Art, s: Stage, run: Run, add: 
 }
 
 const seals: Record<NodeKind, [string, string]> = {
-  battle: ['伏妖', 'ic-sword'], elite: ['镇妖', 'ic-greatsword'], market: ['坊市', 'ui-ingot'],
-  forge: ['器炉', 'ic-censer'], dojo: ['悟道', 'rl-swordManual'], ruins: ['秘境', 'rl-prism'],
-  spring: ['灵泉', 'ic-ladle'], boss: ['破境', 'ic-thunder'],
-};
-const attitudes = { neutral: '中立', ally: '交好', hostile: '敌对' };
-const echoes: Record<Echo, string> = {
-  paid: '灵债还清 · 坊市减价', defaulted: '失信商盟 · 墨云+1', collected: '催债 · 还剩一战',
-  ambushed: '守墓伏兵已退', escorted: '护送功成 · 赏25石', gift: '山野还礼 · 赏35石', dispelled: '正道散劫 · 墨云−1',
+  battle: ['战斗', 'ic-sword'], elite: ['精英', 'ic-greatsword'], market: ['坊市', 'ui-ingot'],
+  forge: ['器炉', 'ic-censer'], ruins: ['秘境', 'rl-prism'],
+  spring: ['灵泉', 'ic-ladle'], boss: ['首领', 'ic-thunder'],
 };
 
 function fit(text: ReturnType<typeof label>, width: number) {
@@ -157,113 +152,90 @@ function fit(text: ReturnType<typeof label>, width: number) {
   return text;
 }
 
-function omen(node: RunNode, run: Run) {
-  const world = run.state.worldState;
-  if (node.id === 'n12_tribulation') return '雷×' + run.tribulationPressure;
-  if (!isFight(node)) return ({ market: '云−1', ruins: '云+?', spring: '云−1',
-    dojo: world.factions.righteous === 'ally' ? '云−1' : '客剑' } as Partial<Record<NodeKind, string>>)[node.kind];
+function signIcon(node: RunNode) {
+  if (node.id === 'n4_mountainLord') return 'en-boss';
+  if (node.id === 'n8_caveKing') return 'en-caveking';
+  if (!node.trait) return seals[node.kind][1];
+  return ({
+    重甲压阵: 'en-golem', 疾影突进: 'en-bat', 后排施法: 'en-banner',
+    妖潮群聚: 'en-crow', 心魔封印: 'en-heartdemon', 首领渡劫: 'ic-thunder',
+  })[node.trait];
+}
+
+// Keep the route cards and venue buttons readable even below the WeChat capsule.
+// Fit the 112 px lower half and the raised top slot into the remaining height.
+export function routeWheel(s: Stage, map: boolean) {
+  const scale = Math.min(1, Math.max(.5, (s.safe.h - (map ? 354 : 330)) / 239));
+  const center = s.bottom - (map ? 55 : 0) - 112 * scale;
+  return { scale, center, top: center - 127 * scale };
 }
 
 export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: AddButton, onTune: () => void) {
-  const { x, y, w, h } = s.safe;
+  const { x, y, w } = s.safe;
   const cx = x + w / 2;
-  const { visitedNodeIds: walk, visibleNodeIds: open, worldState: world } = run.state;
-  const act = run.availableNodes[0].act;
-  const graph = run.state.actGraph.filter(n => n.act === act);
-  ceramic(root, { x, y: y + 54, w, h: 33 }, 'gilt');
-  FACTION_IDS.forEach((id, i) => {
-    const attitude = world.factions[id];
-    label(root, COPY.factions[id].name + '·' + attitudes[attitude], x + 47 + i * 89, y + 61,
-      { size: 13, kai: true, color: attitude === 'hostile' ? C.warn : attitude === 'ally' ? C.jadeShield : C.paperHi });
-  });
-  image(root, atlas, 'fx-cloud', x + w - 76, y + 70, 34, 24);
-  label(root, '劫云 ' + world.tribulationClouds, x + w - 35, y + 60, { size: 14, color: C.gold, kai: true });
-
-  const pending = world.unfinishedAffairs.map(a => a.kind === 'debt' ? '灵债' + a.amount + '石·余' + a.visitsRemaining + '战' :
-    a.kind === 'escort_vow' ? '护送·客剑' : a.kind === 'ambush' ? '守墓伏兵' : '山野赏赐');
-  const mark = pending.length === 1 ?
-    ({ debt: '催债', escort_vow: '客剑', ambush: '伏兵', wild_gift: '赏赐' })[world.unfinishedAffairs[0].kind] :
-    pending.length ? '因果' : '';
-  fit(label(root, ['一', '二', '三'][act - 1] + '幕 · ' + COPY.ui.actNames[act - 1] +
-    (pending.length ? '　' + pending.join(' / ') : ''), cx, y + 92,
-    { size: 16, kai: true, color: C.gold, outline: true }), w - 6);
-  const area = { x, y: y + 119, w, h: h - 235 };
-  const rowH = area.h / 5;
-  const radius = Math.min(27, (rowH - 22) / 2);
-  const positions = new Map(graph.map(node => {
-    const row = graph.filter(n => n.step === node.step);
-    return [node.id, { x: x + w * (row.indexOf(node) + .5) / row.length,
-      y: area.y + (4.5 - (node.step - 1) % 5) * rowH - 8 }];
-  }));
-  const reachable = new Set(open);
-  const imminent = new Set(open);
-  for (const node of graph) {
-    if (reachable.has(node.id)) node.next.forEach(id => reachable.add(id));
-    if (imminent.has(node.id) && !isFight(node)) node.next.forEach(id => imminent.add(id));
-    for (const id of node.next) {
-      const a = positions.get(node.id)!, b = positions.get(id);
-      if (!b) continue;
-      const walked = walk.includes(node.id) && walk.includes(id);
-      const bright = walked || (node.id === run.state.currentNodeId && open.includes(id));
-      const edge = root.addChild(ink());
-      edge.alpha = bright || reachable.has(node.id) ? 1 : .23;
-      edge.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: '#5f462e', width: bright ? 8 : 5, alpha: .8 })
-        .moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: bright ? '#ffb538' : '#ebcd91', width: bright ? 5 : 2 });
-      for (let i = 1; i < 9; i++) edge.circle(a.x + (b.x - a.x) * i / 9, a.y + (b.y - a.y) * i / 9, bright ? 2 : 1.6)
-        .fill(C.paperHi);
-    }
+  const hand = run.availableNodes;
+  const { act, step } = hand[0];
+  const current = (step - 1) % STEPS_PER_ACT + 1;
+  const progress = `第${['一', '二', '三'][act - 1]}幕 · ${current}/${STEPS_PER_ACT} 步`;
+  const line = y + 73;
+  ceramic(root, { x, y: line - 18, w, h: 36 }, 'teal');
+  fit(label(root, progress, x + 14, line - 1, { size: 16, kai: true, align: 'left' }), 128).anchor.y = .5;
+  const bar = root.addChild(ink());
+  const unit = (w - 247) / STEPS_PER_ACT;
+  for (let i = 0; i < STEPS_PER_ACT; i++) {
+    bar.roundRect(x + 147 + i * unit, line - 5, unit - 4, 8, 4)
+      .fill(i < current ? i === current - 1 ? C.gold : C.jadeShield : C.ink);
   }
-  const nodes = graph.map(node => {
-    const p = positions.get(node.id)!;
-    const active = open.includes(node.id), walked = walk.includes(node.id);
-    const face = new PressFace(root, { x: p.x - radius, y: p.y - radius, w: radius * 2, h: radius * 2 });
-    if (!reachable.has(node.id) && !walked) face.alpha = .46;
-    const [kind, icon] = seals[node.kind];
-    if (active) face.addChild(ink().circle(p.x, p.y, radius + 3).fill(C.goldBtn)
-      .circle(p.x, p.y, radius + 4).stroke({ color: C.paperHi, width: 2 }));
-    image(face, atlas, active ? 'ui-active' : walked ? 'ui-center' : 'ui-socket', p.x, p.y, radius * 2, radius * 2);
-    image(face, atlas, icon, p.x, p.y, radius * 1.45, radius * 1.45);
-    const caption = node.kind === 'boss' ? COPY.nodes[node.id].title :
-      node.kind === 'battle' || node.id === 'n10_heartDemon' ? kind + '·' + COPY.nodes[node.id].title : kind;
-    ceramic(face, { x: p.x - 51, y: p.y + radius - 3, w: 102, h: 22 }, active ? 'red' : 'teal');
-    fit(label(face, caption, p.x, p.y + radius - 2, { size: 13, kai: true, color: active ? C.gold : C.paperHi }), 96);
-    const stamp = (dx: number, dy: number, text: string, material: 'seal' | 'gilt' | 'amethyst') => {
-      ceramic(face, { x: p.x + dx - 17, y: p.y + dy - 9, w: 34, h: 18 }, material);
-      label(face, text, p.x + dx, p.y + dy - 8, { size: 11, kai: true });
-    };
-    stamp(-36, -8, COPY.factions[node.faction].name, 'gilt');
-    const forecast = omen(node, run);
-    if (forecast) stamp(36, -8, forecast, 'amethyst');
-    if (mark && imminent.has(node.id) && isFight(node)) stamp(36, 10, mark, 'seal');
-    const selection = face.addChild(ink().roundRect(p.x - 52, p.y + radius - 4, 104, 24, 7)
-      .stroke({ color: '#fff588', width: 3 }));
-    selection.visible = false;
-    return { id: node.id, ...p, face, selection, radius: Math.max(23, radius + 2), open: active, walked, visible: true };
+  image(root, atlas, 'fx-cloud', x + w - 79, line - 1, 31, 24);
+  label(root, COPY.ui.clouds + ' ' + run.tribulationPressure, x + w - 40, line - 1,
+    { size: 15, kai: true, color: C.gold }).anchor.y = .5;
+
+  const top = y + 101;
+  const room = routeWheel(s, true).top - top;
+  const lot = step === 1 && run.state.omenId ? COPY.lots[run.state.omenId] : null;
+  const hint = run.saveDetached ? COPY.ui.saveDetached : lot ? lot.name + ' · ' + lot.desc : hand[0].id === 'n12_tribulation' ?
+    `本战落雷 ${run.tribulationPressure} 次，点劫云可提前击散` :
+    hand.length === 1 ? '点击首领，迎战破境' : COPY.ui.mapHint;
+  const height = Math.min(286, room - 32);
+  const area = { x, y: top + (room - height - 32) / 2, w, h: height };
+  const gap = 9;
+  const width = Math.min(252, (w - (hand.length - 1) * gap) / hand.length);
+  const tags: Partial<Record<NodeKind, string>> = { market: PRICES.mod + '石起', forge: '可熔铸', ruins: '深入有险', spring: '可消劫云' };
+  const nodes = hand.map((node, i) => {
+    const mid = cx + (i - (hand.length - 1) / 2) * (width + gap);
+    const rect = { x: mid - width / 2, y: area.y, w: width, h: height };
+    const face = new PressFace(root, rect);
+    const [type] = seals[node.kind];
+    const boss = node.kind === 'boss';
+    const color = boss || node.kind === 'elite' ? 'red' : node.kind === 'ruins' ? 'amethyst' : 'teal';
+    const { title, intro } = COPY.nodes[node.id];
+    const text = (str: string, cy: number, size: number, fill: string, bold = true) =>
+      fit(label(face, str, mid, cy, { size, kai: bold, color: fill }), width - 14).anchor.y = .5;
+    const badgeH = Math.min(34, height * .16);
+    const base = area.y + height;
+    const badgeY = area.y + 7;
+    const footY = base - badgeH - 9;
+    const titleY = footY - Math.min(50, height * .24);
+    const iconTop = badgeY + badgeH + 2;
+    const iconSize = Math.min(width * .78, titleY - 14 - iconTop);
+    ceramic(face, rect, boss ? 'honey' : 'ivory');
+    ceramic(face, { x: mid - 34, y: badgeY, w: 68, h: badgeH }, color);
+    text(type, badgeY + badgeH / 2 - 1, 15, C.paperHi);
+    image(face, atlas, signIcon(node), mid, (iconTop + titleY - 14) / 2, iconSize, iconSize);
+    text(title, titleY, boss ? 22 : 18, C.ink);
+    const benefit = node.step === 1 && !run.state.isFirstRunCurated ?
+      run.profile.unlockedArtifacts.some(isPassiveArt) ? '可选蓄势法宝' : '可选新法宝' : intro;
+    text(benefit, (titleY + footY) / 2 + 2, boss ? 16 : 14, C.cinnabarDeep, false);
+    const tag = node.trait ?? tags[node.kind]!;
+    const tagW = Math.min(104, width - 18);
+    ceramic(face, { x: mid - tagW / 2, y: footY, w: tagW, h: badgeH }, node.trait ? 'gilt' : 'teal');
+    text(tag, footY + badgeH / 2 - 1, 14, node.trait ? C.gold : C.paperHi);
+    return { id: node.id, kind: node.kind, trait: node.trait, face, rect };
   });
-  add('tune', '调阵易位', { x, y: s.bottom - 47, w: 108, h: M.btnH }, onTune, false);
+  fit(label(root, hint, cx, area.y + height + 6,
+    { size: 15, kai: true, outline: 4, color: run.saveDetached ? C.warn : C.paperHi }), w - 10);
+  add('tune', '调阵易位', { x: cx - 91, y: s.bottom - M.btnH, w: 182, h: M.btnH }, onTune, false);
   return { nodes, area };
-}
-
-export function nodePanel(layer: Container, s: Stage, run: Run, selected: NodeId | null,
-  add: (layer: Container, id: string, title: string, rect: Box, action: () => void) => void, onEnter: (id: NodeId) => void) {
-  const { x, w } = s.safe;
-  const world = run.state.worldState;
-  const line = selected && COPY.nodes[selected];
-  const available = selected && run.state.visibleNodeIds.includes(selected);
-  panel(layer, { x, y: s.bottom - 110, w, h: 56 });
-  const node = run.state.actGraph.find(n => n.id === selected);
-  const bonus = node && isFight(node) && node.kind !== 'boss' && world.factions[node.faction] === 'ally' ? '友军赠一层护盾。' : '';
-  const message = selected === 'n12_tribulation' ?
-    `墨云${world.tribulationClouds}朵，未了灵债与伏兵添雷，共${run.tribulationPressure}道。锁定云结可提前破雷。` :
-    line ? bonus + line.intro : world.echoes.map(id => echoes[id]).join('　') || COPY.ui.mapHint;
-  const words = label(layer, message, x + w / 2, s.bottom - 83, { size: 14, wrap: w - 30 });
-  words.anchor.y = .5;
-  if (selected && line && available) {
-    add(layer, 'enter', COPY.ui.enterNode + ' · ' + line.title, { x: x + 116, y: s.bottom - 47, w: w - 116, h: M.btnH }, () => onEnter(selected));
-  } else {
-    label(layer, line ? line.title + ' · 仅供预览' : '先选印信，再踏入此关', x + (w + 110) / 2, s.bottom - 37,
-      { size: 15, kai: true, color: C.gold, outline: true });
-  }
 }
 
 type Decision = Extract<RunCommand, { op: 'choose_event' | 'buy' }>;
@@ -274,23 +246,21 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   const cx = x + w / 2;
   const compact = h < 572;
   const body = y + (compact ? 91 : 117);
-  const space = s.bottom - 258 - body;
+  const wheelTop = routeWheel(s, false).top;
+  const space = wheelTop - 32 - body;
   const name = COPY.nodes[node.id].title;
   ceramic(root, { x, y: y + 55, w, h: compact ? 30 : 56 }, 'teal');
   image(root, atlas, seals[node.kind][1], x + 31, compact ? y + 70 : y + 82, 47, compact ? 30 : 47);
   if (!compact) {
     label(root, name, x + 61, y + 57, { size: 19, color: C.gold, kai: true, align: 'left' });
-    label(root, '墨云 ' + state.worldState.tribulationClouds, x + w - 50, y + 60, { size: 15, kai: true });
+    label(root, '劫云 ' + run.tribulationPressure, x + w - 50, y + 60, { size: 15, kai: true });
   }
   const ruins = state.ruins;
-  const debt = state.worldState.unfinishedAffairs.find(a => a.kind === 'debt');
   const hints: Partial<Record<NodeKind, string>> = {
-    market: debt?.kind === 'debt' ? '灵债契 · 两战内自动偿还 ' + debt.amount + ' 石' :
-      state.worldState.factions.market === 'hostile' ? COPY.factions.market.feud : '可赊一宝，两战内还款，逾期结仇添云',
-    forge: '点下方槽位选宝，炉火只够炼一次',
-    dojo: '选一脉立护送誓，下战客剑相助，胜赏25石',
-    spring: '一泉三用，只能择一',
-    ruins: '第一层已得 ' + RUINS_STONES + ' 灵石和' + (ruins ? COPY.mods[ruins.mod].name : ''),
+    market: '先点槽位，再买入法宝或拓窍',
+    forge: '点下方槽位选宝，只能锻造一次',
+    spring: '选一项恢复，立即生效',
+    ruins: '已得 ' + RUINS_STONES + ' 灵石和' + (ruins ? COPY.mods[ruins.mod].name : ''),
   };
   fit(label(root, notice || hints[node.kind] || '', x + 61, body - 32,
     { size: 13, align: 'left', color: notice ? C.warn : C.mistText }), w - 74);
@@ -318,53 +288,64 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   const act = (optionId: ChoiceId): Decision => ({ op: 'choose_event', optionId, slotIdx });
   if (node.kind === 'market') {
     state.offers.forEach((offer, i) => {
-      const face = offerFace(offer), credit = run.canBorrow(offer), price = run.price(offer);
-      const caption = credit ? '签灵债契\n还' + (price + PRICES.creditFee) + '石' : '购入 ' + price + '石';
-      row(i, 3, face.icon ?? 'ui-tier', face.copy.name, face.copy.desc, caption,
-        'buy-' + i, { op: 'buy', index: i, credit, slotIdx }, !credit && state.spiritStones >= price, 51);
+      const face = offerFace(offer), price = run.price(offer);
+      row(i, 3, face.icon ?? 'ui-tier', face.copy.name, face.copy.desc, '购入 ' + price + '石',
+        'buy-' + i, { op: 'buy', index: i, slotIdx }, state.spiritStones >= price, 51);
     });
     if (!state.offers.length) label(root, '货架已空，可换一架', cx, body + space / 3, { size: 17, outline: true });
-    const width = (w - 12) / 3;
+    const width = (w - 6) / 2;
     run.eventChoices.forEach((id, i) => {
-      const price = id === 'refresh' ? PRICES.refresh : id === 'dispel' ? PRICES.dispel : 0;
+      const price = id === 'refresh' ? PRICES.refresh : 0;
       add(id, COPY.choices[id].name + (price ? ' ' + price + '石' : ''),
         { x: x + (width + 6) * i, y: body + space - 45, w: width, h: 44 }, () => choose(act(id)), id === 'leave');
     });
   } else if (ruins) {
     const deeper = ruins.depth < 3;
-    const pact = run.eventChoices.includes('pact');
-    const risks = { safe: '安然无恙', cloud: '天劫墨云 +1', wound: '山门受损', ambush: '守墓伏兵将在下战出现' };
-    ceramic(root, { x, y: body, w, h: space - 58 }, 'ivory');
-    const center = body + (space - 58) / 2;
-    label(root, '秘境 · 第' + ruins.depth + '层', cx, center - 61, { size: 20, color: C.ink, kai: true });
+    const cardH = space - 58;
+    ceramic(root, { x, y: body, w, h: cardH }, 'ivory');
+    const spacing = Math.min(34, (cardH - 10) / 5);
+    const center = body + cardH / 2;
     const treasure = ruins.honed ? COPY.arts[ruins.honed].name + '已开锋' : ruins.relic ?
-      '获得' + COPY.relics[ruins.relic].name : '此刻撤离，下战再得山野赏赐';
-    label(root, treasure, cx, center - 30, { size: 16, kai: true, color: C.cinnabarDeep });
-    label(root, risks[ruins.risk], cx, center - 5, { size: 14, color: C.ink });
-    label(root, deeper ? '下层' + (ruins.depth === 1 ? '得上品奇珍' : '开锋所选宝或得上品') +
-      ' · ' + run.riskPercent + '%遇险' : '已至墓底，携宝返程', cx, center + 17, { size: 14, color: C.ink });
-    if (deeper || pact) label(root, pact ? COPY.choices.pact.desc : COPY.choices.explore.desc, cx, center + 39, { size: 13, color: C.night });
+      '获得' + COPY.relics[ruins.relic].name : '已拿到首层宝物';
+    const next = ruins.depth === 2 && slot.art && !slot.honed ? '开锋' + COPY.arts[slot.art].name : '得上品奇珍';
+    const lines = [
+      '古修秘境 · 第' + ruins.depth + '层',
+      treasure,
+      ruins.risk === 'wound' ? '山门受损' : '山门无损',
+      deeper ? '下一层 · ' + next : '额外奇珍 · ' + COPY.relics[ruins.bonus!].name,
+      deeper ? `${run.riskPercent}% 概率损失 ${Math.ceil(run.riskDamage)} 点山门气血` : '取宝会增加一朵劫云，渡劫多一道雷',
+    ];
+    lines.forEach((line, i) => {
+      const size = Math.min(spacing * .73, i === 0 ? 20 : i === 1 ? 17 : 14);
+      fit(label(root, line, cx, center + (i - 2) * spacing,
+        { size, color: i === 1 || i === 4 ? C.cinnabarDeep : C.ink, kai: i < 2 }), w - 30).anchor.y = .5;
+    });
     const width = (w - 10) / 2;
     run.eventChoices.forEach((id, i) => add(id, COPY.choices[id].name,
-      { x: deeper || pact ? x + i * (width + 10) : cx - width / 2, y: body + space - 47, w: width, h: 46 },
+      { x: x + i * (width + 10), y: body + space - 47, w: width, h: 46 },
       () => choose(act(id)), id === 'withdraw'));
   } else {
-    const icons: Partial<Record<ChoiceId, string>> = {
-      hone: 'ic-sword', reforge: 'ui-tier', salvage: 'ui-ingot', heal: 'ic-ladle', restFill: 'ic-dantian', restTune: 'fx-cloud',
+    const full = state.gateHp >= state.gateMaxHp;
+    const primary = node.kind === 'forge' ? 'hone' : full ? 'restFill' : 'heal';
+    const socket = node.kind === 'forge' ? offerFace(state.offers[0]).copy : null;
+    const choices: Partial<Record<ChoiceId, [string, string, string?]>> = {
+      hone: [slot.art ? 'ic-' + slot.art : 'ic-sword', slot.art ? COPY.arts[slot.art].name : '选择法宝', honeEffect(slot.art)],
+      reforge: ['ui-tier', socket?.name ?? '', socket?.desc],
+      salvage: ['ui-ingot', '得' + SALVAGE_STONES + '灵石'],
+      heal: ['ic-ladle', full ? '山门气血已满' : '山门回血 35%'],
+      restFill: ['ic-dantian', '丹田与红封'],
+      restTune: ['fx-cloud', '劫云 −1'],
     };
     run.eventChoices.forEach((id, i) => {
       const option = COPY.choices[id];
-      const item = node.kind === 'dojo' ? offerFace(state.offers[i]) : undefined;
-      const title = item?.copy.name ?? (id === 'reforge' ? offerFace(state.offers[0]).copy.name :
-        id === 'salvage' ? '得' + SALVAGE_STONES + '灵石' : option.name);
-      row(i, run.eventChoices.length, item?.icon ?? icons[id] ?? 'ui-tier', title,
-        id === 'hone' ? honeEffect(slot.art) : item?.copy.desc ?? option.desc, option.name, id, act(id), i === 0);
+      const [icon, title, detail] = choices[id]!;
+      row(i, run.eventChoices.length, icon, title, detail ?? option.desc, option.name, id, act(id), id === primary);
     });
   }
-  ceramic(root, { x: x + 7, y: s.bottom - 252, w: w - 14, h: 25 }, 'gilt');
+  ceramic(root, { x: x + 7, y: wheelTop - 26, w: w - 14, h: 25 }, 'gilt');
   const equipped = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : '空槽';
   label(root, '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod),
-    cx, s.bottom - 249, { size: 13, kai: true, color: C.gold });
+    cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
 }
 
 /** The same gold rays and stars tie the draw and realm celebrations together. */

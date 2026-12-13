@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Run, RUN_SAVE_KEY, RUINS_STONES, SALVAGE_STONES } from '../../build/v4b/core/run.js';
-import { createMap, isFight } from '../../build/v4b/core/map.js';
+import { battleSpec, createMap, isFight } from '../../build/v4b/core/map.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
-import { NODE_IDS, FACTION_IDS } from '../../build/v4b/core/ids.js';
-import { ART, RELIC } from '../../build/v4b/core/content.js';
+import { NODE_IDS, ART_IDS } from '../../build/v4b/core/ids.js';
+import { isPassiveArt, PASSIVE_FORBIDDEN_MODS } from '../../build/v4b/core/content.js';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { Wheel } from '../../build/v4b/core/bus.js';
-import { HIGH_RELICS, PRICES, SCHOOLS } from '../../build/v4b/core/offers.js';
+import { HIGH_RELICS, PRICES, marketShelf } from '../../build/v4b/core/offers.js';
+import { migrate } from '../../build/v4b/core/profile.js';
 import { slotCap } from '../../build/v4b/core/slots.js';
 import { fight, playFirstRun } from './bot-p1.mjs';
 
@@ -21,56 +22,63 @@ const win = run => {
   assert.equal(run.state.offers.length, 3);
 };
 
-// Reach an actual first-act venue through its seeded edges, including all combats and drafts.
+// Use the same path as a player, including both real fights on the way to the third step.
 function venue(kind, seed = 1, storage) {
   const run = new Run(seed, { storage });
-  const graph = run.state.actGraph;
-  const target = graph.find(n => n.kind === kind);
-  const route = new Set([target.id]);
-  for (const node of [...graph].reverse()) if (node.next.some(id => route.has(id))) route.add(node.id);
-  while (run.currentNode !== target) {
-    const next = run.availableNodes.find(n => route.has(n.id));
-    enter(run, next);
-    if (next === target) break;
-    if (run.battle) {
-      win(run);
-      if (next.step === 1) assert.ok(run.apply({ op: 'choose_offer', index: 0 }));
-      else skip(run);
-    } else choose(run, { dojo: 'sword', market: 'leave', ruins: 'withdraw' }[next.kind]);
+  for (;;) {
+    const target = run.availableNodes.find(node => node.kind === kind);
+    if (target) {
+      enter(run, target);
+      return run;
+    }
+    enter(run, run.availableNodes[0]);
+    win(run);
+    if (run.currentNode.step === 1) assert.ok(run.apply({ op: 'choose_offer', index: 0 }));
+    else skip(run);
   }
-  return run;
 }
 
-test('each seeded act has distinct reachable routes, all eight kinds, one boss and no preview-only steps', () => {
-  const shapes = new Set();
-  for (let i = 0; i < 64; i++) {
+test('three four-step acts show only the next hand and always end in a single boss', () => {
+  const bosses = ['n4_mountainLord', 'n8_caveKing', 'n12_tribulation'];
+  for (let i = 0; i < 32; i++) {
     const graph = createMap(i % 2 === 0, createStreams(i));
     assert.deepEqual(graph, createMap(i % 2 === 0, createStreams(i)));
     assert.deepEqual(graph.map(n => n.id).sort(), [...NODE_IDS].sort());
-    shapes.add(JSON.stringify(graph.map(n => [n.id, n.next])));
-    const reachable = new Set([graph[0].id]);
-    for (const node of graph) {
-      assert.ok(reachable.has(node.id));
-      assert.ok(FACTION_IDS.includes(node.faction));
-      for (const id of node.next) {
-        assert.equal(graph.find(n => n.id === id).step, node.step + 1);
-        reachable.add(id);
-      }
-      if (node.kind !== 'boss' && node.step % 5 !== 4) assert.ok(node.next.length >= 2 && node.next.length <= 3);
-      if (node.step % 5 === 4) assert.equal(graph.find(n => n.id === node.next[0]).kind, 'boss');
-    }
-    for (const act of [1, 2, 3]) {
-      const nodes = graph.filter(n => n.act === act);
-      assert.equal(new Set(nodes.map(n => n.step)).size, 5);
-      assert.equal(new Set(nodes.map(n => n.kind)).size, 8);
-      assert.equal(nodes.filter(n => n.kind === 'boss').length, 1);
-      for (const layer of [2, 3]) {
-        const row = nodes.filter(n => n.step % 5 === layer);
-        assert.equal(new Set(row.map(n => [...n.next].sort().join())).size, row.length);
+    for (let step = 1; step <= 12; step++) {
+      const row = graph.filter(n => n.step === step);
+      const next = graph.filter(n => n.step === step + 1).map(n => n.id);
+      const act = Math.ceil(step / 4);
+      if (step % 4) {
+        assert.ok(row.length === 2 || row.length === 3);
+        assert.equal(new Set(row.map(n => n.trait ?? n.kind)).size, row.length);
+      } else assert.deepEqual(row.map(n => n.id), [bosses[act - 1]]);
+      for (const node of row) {
+        assert.equal(node.act, act);
+        assert.equal(node.kind === 'boss', step % 4 === 0);
+        assert.deepEqual(node.next, next);
+        assert.equal('faction' in node, false);
+        const spec = battleSpec(node, 3);
+        assert.equal(!!spec, isFight(node));
+        assert.equal(!!node.trait, ['battle', 'elite', 'boss'].includes(node.kind));
+        const enemy = { 重甲压阵: ['golem', 'boss', 'caveKing'], 后排施法: ['banner'], 心魔封印: ['heartDemon'],
+          妖潮群聚: ['crow'], 疾影突进: ['bat'], 首领渡劫: ['caveKing'] }[node.trait];
+        if (spec) assert.ok(spec.groups.some(g => enemy.includes(g.kind)), node.id);
       }
     }
   }
-  assert.ok(shapes.size > 50);
+});
+
+test('the first tap starts the advertised fight and its draft includes the promised relic', () => {
+  for (const [id, relic] of [['n1_firstFight', 'stoneLion'], ['n1_batRaid', 'thunderBell']]) {
+    const run = new Run(42);
+    assert.equal(run.apply({ op: 'choose_node', targetNodeId: 'n4_mountainLord' }), false);
+    enter(run, run.availableNodes.find(n => n.id === id));
+    assert.equal(run.state.phase, 'battle');
+    assert.equal(run.state.commandLog.length, 1);
+    win(run);
+    assert.deepEqual(run.state.offers.map(o => o.id), ['splitSword', relic, 'bell']);
+    snapshot(run);
+  }
 });
 
 test('elite always pays the extra bounty and drafts only superior relics or rare socket mods', () => {
@@ -83,69 +91,39 @@ test('elite always pays the extra bounty and drafts only superior relics or rare
   snapshot(run);
 });
 
-test('a real market visit supports purchases, reroll, cloud cleansing, one signed debt and automatic repayment', () => {
+test('market charges upfront, rerolls all three goods and never accepts credit', () => {
   const store = new Map();
   const run = venue('market', 1, store);
   const s = run.state;
+  assert.deepEqual(run.eventChoices, ['refresh', 'leave']);
   const initial = s.spiritStones, original = s.offers.map(o => o.id);
   assert.deepEqual(s.offers.map(o => o.kind), ['relic', 'art', 'mod']);
   choose(run, 'refresh');
   assert.ok(s.offers.every((o, i) => o.id !== original[i]));
-  choose(run, 'dispel');
-  assert.equal(s.worldState.tribulationClouds, 2);
-  assert.equal(s.spiritStones, initial - PRICES.dispel - PRICES.refresh);
-  const mod = s.offers[2].id;
-  assert.ok(run.apply({ op: 'buy', index: 2, slotIdx: 1 }));
-  assert.equal(s.slots[1].mod, mod);
-  const available = s.spiritStones;
+  assert.equal(s.spiritStones, initial - PRICES.refresh);
   const art = s.offers[1].id;
-  assert.equal(run.apply({ op: 'buy', index: 1, slotIdx: 3 }), false);
-  assert.ok(run.apply({ op: 'buy', index: 1, slotIdx: 3, credit: true }));
+  assert.equal(run.apply({ op: 'buy', index: 1, slotIdx: 3, credit: true }), false);
+  assert.ok(run.apply({ op: 'buy', index: 1, slotIdx: 3 }));
   assert.equal(s.slots[3].art, art);
-  assert.equal(s.spiritStones, available);
-  assert.equal(run.apply({ op: 'buy', index: 0, credit: true }), false);
-  assert.equal(s.worldState.unfinishedAffairs[0].amount, PRICES.art + PRICES.creditFee);
+  assert.equal(s.spiritStones, initial - PRICES.refresh - PRICES.art);
+  assert.equal(s.offers.length, 2);
+  const hash = run.hash();
+  assert.equal(run.apply({ op: 'buy', index: 0 }), false);
+  assert.equal(run.hash(), hash);
+  assert.equal(Run.resume(store).hash(), hash);
+  choose(run, 'leave');
+  assert.equal(s.worldState.tribulationClouds, 3);
+  assert.equal('factions' in s.worldState, false);
   assert.equal(Run.resume(store).hash(), run.hash());
   snapshot(run);
-  choose(run, 'leave');
-  enter(run, run.availableNodes.find(n => !isFight(n)));
-  choose(run, run.currentNode.kind === 'spring' ? 'restFill' : 'hone', 0);
-  assert.equal(s.worldState.unfinishedAffairs[0].visitsRemaining, 2);
-  enter(run, run.availableNodes[0]);
-  win(run);
-  assert.equal(s.worldState.unfinishedAffairs[0].visitsRemaining, 1);
-  assert.ok(s.worldState.echoes.includes('collected'));
-  skip(run);
-  enter(run, run.availableNodes[0]);
-  win(run);
-  assert.equal(s.worldState.factions.market, 'ally');
-  assert.equal(s.worldState.unfinishedAffairs.length, 0);
-  assert.ok(s.worldState.echoes.includes('paid'));
-  assert.equal(Run.resume(store).hash(), run.hash());
-  snapshot(run);
-});
-
-test('an unpaid relic contract expires after two wins and raises the storm exactly once', () => {
-  const run = venue('market', 2);
-  const s = run.state, world = s.worldState;
-  while (s.spiritStones >= PRICES.refresh) choose(run, 'refresh');
-  assert.equal(run.apply({ op: 'buy', index: 2, credit: true }), false);
-  assert.ok(run.apply({ op: 'buy', index: 0, credit: true }));
-  assert.equal(run.apply({ op: 'choose_event', optionId: 'refresh' }), false);
-  choose(run, 'leave');
-  enter(run, run.availableNodes.find(n => !isFight(n)));
-  choose(run, run.currentNode.kind === 'spring' ? 'restFill' : 'hone', 0);
-  for (let i = 0; i < 2; i++) {
-    enter(run, run.availableNodes[0]);
-    win(run);
-    assert.ok(run.apply({ op: 'choose_offer', index: 0 }));
+  for (const index of [0, 2]) {
+    const other = venue('market');
+    const [offer, stones] = [other.state.offers[index], other.state.spiritStones];
+    assert.ok(other.apply({ op: 'buy', index, slotIdx: 0 }));
+    assert.equal(other.state.spiritStones, stones - PRICES[offer.kind]);
+    if (offer.kind === 'mod') assert.equal(other.state.slots[0].mod, offer.id);
+    else assert.equal(other.state.relics[offer.id], 1);
   }
-  assert.equal(world.tribulationClouds, 4);
-  assert.equal(world.factions.market, 'hostile');
-  assert.equal(world.unfinishedAffairs.length, 0);
-  assert.ok(world.echoes.includes('defaulted'));
-  assert.equal(run.price({ kind: 'art' }), PRICES.art + 20);
-  snapshot(run);
 });
 
 test('forge operations use the selected slot, preserve displaced mods and never transfer honing to a replacement', () => {
@@ -175,27 +153,69 @@ test('forge operations use the selected slot, preserve displaced mods and never 
   snapshot(melt);
 });
 
-test('all four school gifts match their engine and the escort oath supplies a guest sword and a bounty', () => {
-  for (const school of SCHOOLS) {
-    const run = venue('dojo', 4);
-    const gift = run.state.offers[SCHOOLS.indexOf(school)];
-    assert.equal((gift.kind === 'art' ? ART : RELIC)[gift.id].engine, school);
-    choose(run, school, 3);
-    assert.equal(run.state.worldState.factions.righteous, 'ally');
-    assert.equal(run.state.worldState.unfinishedAffairs[0].kind, 'escort_vow');
-    if (gift.kind === 'art') assert.equal(run.state.slots[3].art, gift.id);
-    else assert.ok(run.state.relics[gift.id]);
-    enter(run, run.availableNodes[0]);
-    if (!run.battle) {
-      choose(run, run.currentNode.kind === 'spring' ? 'restFill' : 'hone', 0);
-      enter(run, run.availableNodes[0]);
+test('passives are offered after unlock and count toward the limit both equipped and banked', () => {
+  const storage = new Map();
+  const profile = migrate({ runs: 4, unlockedArtifacts: ['swordStele', 'thunderBanner'] });
+  const run = new Run(13, { profile, storage });
+  assert.ok(run.apply({ op: 'draw_lot' }));
+  enter(run, run.availableNodes[1]);
+  win(run);
+  const passive = run.state.offers.find(o => o.kind === 'art' && isPassiveArt(o.id));
+  assert.ok(profile.unlockedArtifacts.includes(passive.id));
+  const index = run.state.offers.indexOf(passive);
+  for (const slotIdx of [3, undefined]) {
+    const copy = Run.replay(run.replayRecord());
+    assert.ok(copy.apply({ op: 'choose_offer', index, slotIdx }));
+    enter(copy, copy.availableNodes[0]);
+    win(copy);
+    assert.ok(copy.state.offers.every(o => o.kind !== 'art' || !isPassiveArt(o.id)));
+    skip(copy);
+    enter(copy, copy.availableNodes.find(n => n.kind === 'market'));
+    while (copy.state.spiritStones >= PRICES.refresh) {
+      assert.ok(copy.state.offers.every(o => o.kind !== 'art' || !isPassiveArt(o.id)));
+      choose(copy, 'refresh');
     }
-    assert.ok(run.battle.guestSword);
-    win(run);
-    assert.equal(run.state.worldState.righteousGuestSwordNextFight, false);
-    assert.ok(run.state.worldState.echoes.includes('escorted'));
-    snapshot(run);
+    snapshot(copy);
   }
+  assert.ok(run.apply({ op: 'choose_offer', index, slotIdx: 3 }));
+  enter(run, run.availableNodes.find(n => n.kind === 'ruins'));
+  choose(run, 'withdraw');
+  enter(run, run.availableNodes.find(n => n.kind === 'forge'));
+  choose(run, 'hone', 3);
+  assert.equal(run.state.slots[3].honed, true);
+  assert.equal(Run.resume(storage).hash(), run.hash());
+  snapshot(run);
+
+  const ctx = { slots: [], body: 'sanxiu', relics: {}, bagArtifacts: [], unlockedArtifacts: [] };
+  const seen = new Set();
+  for (let seed = 0; seed < 100; seed++) {
+    const art = unlockedArtifacts => marketShelf({ ...ctx, unlockedArtifacts }, createStreams(seed))[1].id;
+    assert.ok(!isPassiveArt(art([])));
+    seen.add(art(['swordStele']));
+  }
+  assert.deepEqual([...seen].filter(isPassiveArt), ['swordStele']);
+});
+
+test('forbidden socket mods never leak into the bag and spring filling never seals a passive', () => {
+  const forge = venue('forge');
+  const market = venue('market');
+  for (const id of PASSIVE_FORBIDDEN_MODS) {
+    for (const run of [forge, market]) {
+      run.state.slots[3].art = 'swordStele';
+      run.state.offers[0] = { kind: 'mod', id, resonance: [] };
+      const before = run.hash();
+      const command = run === forge ? { op: 'choose_event', optionId: 'reforge' } : { op: 'buy', index: 0 };
+      for (let i = 0; i < 2; i++) assert.equal(run.apply({ ...command, slotIdx: 3 }), false);
+      assert.equal(run.hash(), before);
+    }
+  }
+  const spring = venue('spring');
+  spring.state.slots[2].art = 'swordStele';
+  choose(spring, 'restFill', 2);
+  assert.equal(spring.state.slots[2].mod, null);
+  assert.equal(spring.state.slots[2].chargeMilli, 0);
+  assert.ok(spring.state.slots.some(slot => slot.mod === 'lock' && slot.chargeMilli === slotCap(slot)));
+  assert.equal(spring.state.carryOver.dantianChargeMilli, 36_000);
 });
 
 test('a honed censer banks two echoes per tier and a manual-only build can summon its promised guest', () => {
@@ -212,56 +232,48 @@ test('a honed censer banks two echoes per tier and a manual-only build can summo
   assert.ok(battle.projectiles.some(p => p.src === 'sword' && p.power === 80));
 });
 
-test('ruins pay one guaranteed floor, then two escalating rolls, with reload, ambush and withdrawal paths', () => {
-  const first = venue('ruins');
-  assert.ok(first.state.spiritStones >= RUINS_STONES);
-  assert.equal(first.state.bagMods.at(-1), first.state.ruins.mod);
-  choose(first, 'withdraw');
-  assert.equal(first.state.worldState.unfinishedAffairs[0].kind, 'wild_gift');
-  assert.equal(first.state.worldState.factions.wild, 'ally');
+test('ruins allow withdrawal at each floor and only the optional last treasure adds lightning', () => {
   const seen = new Set();
-  let recovered = false, pact = false;
-  for (let seed = 1; seed <= 40 && (!pact || !recovered || seen.size < 4); seed++) {
+  for (let seed = 1; seed <= 8; seed++) {
     const storage = new Map();
     const run = venue('ruins', seed, storage);
     const s = run.state;
-    const chance = run.riskPercent;
-    for (const depth of [2, 3]) {
-      const hp = s.gateHp, clouds = s.worldState.tribulationClouds;
-      choose(run, 'explore', 2);
-      assert.equal(s.ruins.depth, depth);
-      assert.ok(HIGH_RELICS.includes(s.ruins.relic));
-      if (depth === 2) assert.ok(run.riskPercent > chance);
-      seen.add(s.ruins.risk);
-      if (s.ruins.risk === 'wound') assert.ok(s.gateHp < hp);
-      if (s.ruins.risk === 'cloud') assert.equal(s.worldState.tribulationClouds, clouds + 1);
+    assert.ok(s.spiritStones >= RUINS_STONES);
+    assert.equal(s.bagMods.at(-1), s.ruins.mod);
+    assert.equal(run.apply({ op: 'choose_event', optionId: 'pact' }), false);
+    for (let depth = 1; depth <= 3; depth++) {
       const resumed = Run.resume(storage);
       assert.equal(resumed?.hash(), run.hash());
-      assert.equal(resumed.state.ruins.depth, depth);
+      const exit = Run.replay(resumed.replayRecord());
+      choose(exit, 'withdraw');
+      assert.equal(exit.state.phase, 'map');
+      assert.equal(exit.tribulationPressure, 3);
+      assert.equal(exit.state.ruins, null);
+      snapshot(exit);
+      if (depth === 3) break;
+      assert.equal(run.riskPercent, 40 * depth);
+      const hp = s.gateHp;
+      choose(run, 'explore', 2);
+      assert.equal(s.ruins.depth, depth + 1);
+      assert.ok(HIGH_RELICS.includes(s.ruins.relic));
+      seen.add(s.ruins.risk);
+      assert.equal(s.gateHp, s.ruins.risk === 'wound' ? hp - 6 * (depth + 1) : hp);
+      assert.equal(run.tribulationPressure, 3);
     }
     assert.ok(s.slots[2].honed);
     assert.equal(run.apply({ op: 'choose_event', optionId: 'explore' }), false);
-    const sign = run.eventChoices.includes('pact');
-    choose(run, sign ? 'pact' : 'withdraw');
-    pact ||= sign;
-    assert.equal(s.worldState.unfinishedAffairs[0].kind, 'ambush');
-    snapshot(run);
-    if (!recovered) {
-      enter(run, run.availableNodes[0]);
-      if (!run.battle) {
-        choose(run, run.currentNode.kind === 'spring' ? 'restFill' : 'hone', 0);
-        enter(run, run.availableNodes[0]);
-      }
-      assert.ok(run.battle.spec.groups.some(group => group.hp === 460));
-      assert.equal(Run.resume(storage).hash(), run.hash());
-      win(run);
-      assert.ok(s.worldState.echoes.includes('ambushed'));
-      assert.equal(s.worldState.unfinishedAffairs.length, 0);
-      recovered = true;
-    }
+    const bonus = s.ruins.bonus;
+    assert.ok(HIGH_RELICS.includes(bonus));
+    const before = s.relics[bonus] ?? 0;
+    const restored = Run.resume(storage);
+    assert.equal(restored.state.ruins.bonus, bonus);
+    choose(restored, 'pact');
+    assert.equal(restored.state.relics[bonus], before + 1);
+    assert.equal(restored.tribulationPressure, 4);
+    assert.equal(Run.resume(storage).hash(), restored.hash());
+    snapshot(restored);
   }
-  assert.ok(pact && recovered);
-  assert.deepEqual(seen, new Set(['safe', 'wound', 'cloud', 'ambush']));
+  assert.deepEqual(seen, new Set(['safe', 'wound']));
 });
 
 test('spring choices are exclusive and either restore 35%, precharge a real seal, or clear a cloud while tuning', () => {
@@ -284,32 +296,68 @@ test('spring choices are exclusive and either restore 35%, precharge a real seal
   snapshot(clear);
 });
 
-test('the last gate schedules every cloud and unresolved threat before the end of tribulation', () => {
+test('the last gate schedules exactly the displayed number of strikes', () => {
   const log = playFirstRun(4).run.replayRecord();
   const last = log.commands.find(entry => entry.command.targetNodeId === 'n12_tribulation');
-  for (const [clouds, threats, strikes] of [[0, 0, 0], [3, 1, 4], [3, 2, 5], [8, 2, 9]]) {
+  for (const clouds of [0, 3, 4, 9]) {
     const run = Run.replay({ ...log, finalFrame: last.frame, commands: log.commands.slice(0, last.seq) });
     run.state.worldState.tribulationClouds = clouds;
-    run.state.worldState.unfinishedAffairs = [
-      { affairId: 'a3_market', kind: 'debt', faction: 'market', amount: 135, visitsRemaining: 2 },
-      { affairId: 'a3_ruins', kind: 'ambush', faction: 'wild', visitsRemaining: 1 },
-    ].slice(0, threats);
-    assert.equal(run.tribulationPressure, strikes);
+    assert.equal(run.tribulationPressure, clouds);
     enter(run, run.availableNodes[0]);
-    assert.equal(run.battle.clouds.length, strikes);
+    assert.equal(run.battle.clouds.length, clouds);
     assert.ok(run.battle.clouds.every(cloud => cloud.strikeMs < run.battle.spec.minMs));
   }
 });
 
-test('checkpoint validation rejects fabricated routes, debt and exploration depth without losing profile data', () => {
+test('expedition 2 checkpoints expire without losing permanent unlocks or settings', () => {
+  const storage = new Map();
+  const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
+  const run = new Run(27, { storage, profile });
+  assert.equal(run.state.contentVersion, 'v4b-expedition-3');
+  const old = JSON.parse(storage.get(RUN_SAVE_KEY));
+  old.run.contentVersion = 'v4b-expedition-2';
+  storage.set(RUN_SAVE_KEY, JSON.stringify(old));
+  assert.equal(Run.resume(storage), null);
+  assert.equal('run' in JSON.parse(storage.get(RUN_SAVE_KEY)), false);
+  assert.deepEqual(new Run(28, { storage }).profile, profile);
+});
+
+test('resuming at every boundary preserves the next hand, battle setup, rewards and replay hash', () => {
+  const { run } = playFirstRun(10);
+  const log = run.replayRecord();
+  const disk = new Map();
+  let resumed = new Run(log.seed, { storage: disk });
+  let raw = disk.get(RUN_SAVE_KEY);
+  const check = () => {
+    const next = disk.get(RUN_SAVE_KEY);
+    if (raw === next) return;
+    raw = next;
+    const restored = Run.resume(disk);
+    assert.equal(restored?.hash(), resumed.hash(), resumed.state.currentNodeId);
+    resumed = restored;
+  };
+  for (const entry of log.commands) {
+    resumed.advanceFrames(entry.frame - resumed.state.frame);
+    check();
+    assert.ok(resumed.apply(entry.command));
+    check();
+  }
+  resumed.advanceFrames(log.finalFrame - resumed.state.frame);
+  check();
+  assert.equal(resumed.hash(), run.hash());
+  snapshot(resumed);
+});
+
+test('checkpoint validation rejects fabricated previews, clouds and exploration depth, preserving unlocks', () => {
   const store = new Map();
   venue('ruins', 6, store);
   const raw = store.get(RUN_SAVE_KEY);
   for (const mutate of [
     s => { s.ruins.depth = 3; },
-    s => { s.actGraph[0].faction = 'unknown'; },
-    s => { s.worldState.unfinishedAffairs.push({ kind: 'debt', faction: 'market', visitsRemaining: 2, amount: -1 }); },
-    s => { s.worldState.unfinishedAffairs.push({ affairId: 'a1_market', kind: 'debt', faction: 'market', visitsRemaining: 2, amount: 135 }); },
+    s => { s.actGraph[0].trait = 'unknown'; },
+    s => { s.worldState.tribulationClouds = 4; },
+    s => { s.worldState.tribulationClouds = 10; },
+    s => { s.worldState.unfinishedAffairs.push({ kind: 'debt' }); },
     s => { s.honedBag.push('censer'); },
   ]) {
     const data = JSON.parse(raw);
@@ -323,7 +371,9 @@ test('checkpoint validation rejects fabricated routes, debt and exploration dept
 test('the clay map and decision cards fit above the live wheel on a short portrait stage', async () => {
   const { readFile } = await import('node:fs/promises');
   const { Container, DOMAdapter, Texture } = await import('pixi.js');
-  const { routeMap, eventScreen } = await import('../../build/v4b/game/screens.js');
+  const { useMaterials } = await import('../../build/v4b/game/components/index.js');
+  const { COPY } = await import('../../build/v4b/content/copy.js');
+  const { routeMap, routeWheel, eventScreen } = await import('../../build/v4b/game/screens.js');
   const { makeStage } = await import('../../build/v4b/game/layout.js');
   const { pages } = JSON.parse(await readFile('dist-v4b/atlas/index.json', 'utf8'));
   const atlas = new Map();
@@ -342,18 +392,35 @@ test('the clay map and decision cards fit above the live wheel on a short portra
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => context }),
     getCanvasRenderingContext2D: () => Object });
   try {
-    const venues = ['market', 'dojo', 'ruins', 'forge', 'spring'].map(kind => venue(kind));
-    for (const height of [620, 659, 852]) {
+    useMaterials(atlas);
+    const venues = ['market', 'ruins', 'forge', 'spring'].map(kind => venue(kind));
+    for (const height of [568, 620, 659, 852]) {
       const stage = makeStage({ width: 393, height, safeArea: { left: 0, right: 393, top: 0, bottom: height },
         capsule: { bottom: 42 } });
-      const root = new Container();
-      const { nodes, area } = routeMap(root, atlas, stage, new Run(7), () => {}, () => {});
-      assert.equal(nodes.length, 10);
-      for (const n of nodes) {
-        assert.ok(n.visible && n.y > area.y && n.y < area.y + area.h);
-        assert.ok(nodes.every(m => n === m || Math.hypot(n.x - m.x, n.y - m.y) > n.radius + m.radius));
+      const run = new Run(7);
+      for (let step = 1; step <= 12; step++) {
+        const root = new Container();
+        run.state.visibleNodeIds = run.state.actGraph.filter(n => n.step === step).map(n => n.id);
+        const controls = [];
+        const { nodes, area } = routeMap(root, atlas, stage, run, (id, _, box) => controls.push({ id, ...box }), () => {});
+        const wheel = routeWheel(stage, true);
+        assert.deepEqual(nodes.map(n => n.id), run.state.visibleNodeIds);
+        assert.deepEqual(controls.map(b => b.id), ['tune']);
+        assert.ok(controls[0].y > wheel.center + wheel.scale * 112);
+        const progress = `第${['一', '二', '三'][Math.floor((step - 1) / 4)]}幕 · ${(step - 1) % 4 + 1}/4 步`;
+        assert.ok(root.children.some(child => child.text === progress));
+        assert.ok(area.y >= stage.safe.y + 90 && area.y + area.h < wheel.top);
+        for (const { id, rect, face, trait } of nodes) {
+          for (const copy of [COPY.nodes[id].title, COPY.nodes[id].intro]) {
+            assert.ok(face.children.some(child => child.text === copy), copy);
+          }
+          assert.ok(rect.w >= 100 && rect.h >= 150);
+          assert.ok(rect.x >= stage.safe.x && rect.x + rect.w <= stage.safe.x + stage.safe.w);
+          assert.ok(nodes.every(({ rect: b }) => rect === b || rect.x + rect.w <= b.x || b.x + b.w <= rect.x));
+          if (trait) assert.equal(face.children.filter(child => child.text === trait).length, 1);
+        }
+        root.destroy({ children: true });
       }
-      root.destroy({ children: true });
       for (const run of venues) {
         const layer = new Container(), buttons = [];
         const add = (id, title, box, press) => buttons.push({ id, ...box, press });
@@ -362,7 +429,7 @@ test('the clay map and decision cards fit above the live wheel on a short portra
         assert.equal(buttons.length, run.eventChoices.length + (run.currentNode.kind === 'market' ? 3 : 0));
         for (const b of buttons) {
           assert.ok(b.x >= stage.safe.x && b.x + b.w <= stage.safe.x + stage.safe.w);
-          assert.ok(b.y >= stage.safe.y + 48 && b.y + b.h < stage.bottom - 252);
+          assert.ok(b.y >= stage.safe.y + 48 && b.y + b.h < routeWheel(stage, false).top - 26);
           assert.ok(buttons.every(a => a === b || a.x >= b.x + b.w || a.y >= b.y + b.h ||
             b.x >= a.x + a.w || b.y >= a.y + a.h), b.id);
           b.press();
@@ -372,6 +439,7 @@ test('the clay map and decision cards fit above the live wheel on a short portra
       }
     }
   } finally {
+    useMaterials(undefined);
     DOMAdapter.set(adapter);
   }
 });

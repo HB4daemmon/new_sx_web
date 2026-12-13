@@ -1,4 +1,4 @@
-import { ART } from './content.js';
+import { ART, BANNER_CAST, BELL_MIN_Z, FIRE_MIN_Z, FOX_DASH } from './content.js';
 import { ENEMIES as BASE_ENEMIES } from './data.js';
 import type { ArtId, EnemyId } from './ids.js';
 import {
@@ -25,6 +25,8 @@ const PUZZLE_BREAK_HITS = 3;
 const PUZZLE_TAP_POWER = 55;
 /** Light (non-armor-breaking) hits keep only this share against heavy armor (04_DEMO_B: 挂机守不住重甲). */
 export const ARMOR_CHIP = 0.04;
+const SHIELD_CHIP = .08;
+const VULNERABLE_FACTOR = 1.35;
 const LEFT_WALL_LANE = -0.35;
 const RIGHT_WALL_LANE = 2.35;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
@@ -37,6 +39,7 @@ export interface SpawnGroup {
   gapMs: number;
   lane?: number;
   hp?: number;
+  hitShield?: number;
 }
 
 export interface BattleSpec {
@@ -67,14 +70,15 @@ interface EnemyDef {
   dmg: number;
   stays: boolean;
   elite?: boolean;
+  hitShield?: number;
 }
 
 const ENEMIES: Record<EnemyId, EnemyDef> = {
   crow: { ...BASE_ENEMIES.crow, hp: 56 },
-  bat: { ...BASE_ENEMIES.bat, hp: 40 },
-  fox: { ...BASE_ENEMIES.fox, hp: 180 },
+  bat: { ...BASE_ENEMIES.bat, hp: 40, speed: .165 },
+  fox: { ...BASE_ENEMIES.fox, hp: 180, speed: .125 },
   golem: { ...BASE_ENEMIES.golem, hp: 330 },
-  banner: { ...BASE_ENEMIES.banner, hp: 270 },
+  banner: { ...BASE_ENEMIES.banner, hp: 270, armor: 0, hitShield: 3 },
   boss: { ...BASE_ENEMIES.boss, hp: 1700 },
   caveKing: { hp: 3000, speed: 0.025, armor: 2, dmg: 19, stays: true, elite: true },
   heartDemon: { hp: 3500, speed: 0.021, armor: 2, dmg: 18, stays: true, elite: true },
@@ -88,10 +92,13 @@ export interface Enemy {
   hp: number;
   maxHp: number;
   armor: number;
+  hitShield: number;
   carry: { stones: number };
   controlledUntil: number;
   immuneUntil: number;
   slowUntil: number;
+  dashUntil: number;
+  vulnerableUntil: number;
   nextActionMs: number;
   nextGateAttackMs: number;
   breakUntil: number;
@@ -107,6 +114,7 @@ interface Attack extends Cause {
   knock?: number;
   ccMs?: number;
   slowMs?: number;
+  minZ?: number;
   thunder?: boolean;
   castKind?: CastKind;
   slotIdx?: SlotIndex;
@@ -137,6 +145,17 @@ export interface Projectile extends Attack {
   returning: boolean;
 }
 
+export interface EnemyProjectile {
+  uid: number;
+  casterUid: number;
+  lane: number;
+  fromZ: number;
+  z: number;
+  bornMs: number;
+  arriveMs: number;
+  damage: number;
+}
+
 interface Zone extends Attack {
   lane: number;
   targetUid?: number;
@@ -156,7 +175,10 @@ export type BattleEvent =
   | { type: 'spawn'; uid: number; kind: EnemyId; lane: number }
   | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
       projectileKind: ProjectileKind }
-  | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean }
+  | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
+      shieldRemaining?: number }
+  | { type: 'enemyImpact'; lane: number; z: number; blocked: boolean }
+  | { type: 'fireField'; lanes: number[] }
   | { type: 'kill'; uid: number; kind: EnemyId; src: CombatSource; lane: number; z: number }
   | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
   | { type: 'break'; uid: number; slotIdx?: SlotIndex }
@@ -166,7 +188,7 @@ export type BattleEvent =
   | { type: 'puzzleUnlocked'; puzzle: Puzzle }
   | { type: 'finished'; outcome: Exit };
 
-interface Spawn { atMs: number; kind: EnemyId; lane: number; hp?: number }
+type Spawn = Omit<SpawnGroup, 'count' | 'gapMs'> & { lane: number };
 
 interface PuzzleProgress {
   condition: typeof PUZZLE_CONDITION[Puzzle];
@@ -189,6 +211,7 @@ export class Battle {
   outcome: Exit | null = null;
   enemies: Enemy[] = [];
   projectiles: Projectile[] = [];
+  enemyProjectiles: EnemyProjectile[] = [];
   events: BattleEvent[] = [];
   lastLedger: TickLedger | null = null;
   private ledgers: TickLedger[] = [];
@@ -241,10 +264,12 @@ export class Battle {
     this.clouds = Array.from({ length: cloudCount }, (_, index) =>
       ({ index, hp: 95, strikeMs: 9000 + index * strikeGap, status: 'gathering' }));
     for (const group of spec.groups) {
+      const veteran = group.kind === 'golem' && (group.hp ?? 0) > ENEMIES.golem.hp;
       for (let i = 0; i < group.count; i++) {
         this.spawns.push({
           atMs: group.atMs + i * group.gapMs, kind: group.kind,
           lane: group.lane ?? Math.floor(random(streams, 'combatStream') * 3), hp: group.hp,
+          hitShield: group.hitShield ?? (veteran ? 3 : undefined),
         });
       }
     }
@@ -355,10 +380,11 @@ export class Battle {
     this.elapsedMs += FRAME_MS;
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
       this.spawns.shift();
-      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp);
+      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield);
     }
     this.guardGate();
     this.advanceEnemies();
+    this.advanceEnemyProjectiles();
     this.advanceClouds();
     this.advanceProjectiles();
     this.advanceZones();
@@ -397,14 +423,16 @@ export class Battle {
     }
   }
 
-  spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry']): Enemy {
+  spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0): Enemy {
     const def = ENEMIES[kind];
     const maxHp = hp ?? def.hp;
+    if (kind === 'banner') z = Math.min(z, BANNER_CAST.stopZ);
     const enemy: Enemy = {
       uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp, armor: def.armor,
+      hitShield: Math.max(0, Math.floor(hitShield)),
       carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? 12 : 2 },
-      controlledUntil: 0, immuneUntil: 0, slowUntil: 0,
-      nextActionMs: this.elapsedMs + (kind === 'banner' ? 3400 : 4000),
+      controlledUntil: 0, immuneUntil: 0, slowUntil: 0, dashUntil: 0, vulnerableUntil: 0,
+      nextActionMs: this.elapsedMs + (kind === 'fox' ? FOX_DASH.intervalMs : kind === 'banner' ? 3400 : 4000),
       breakUntil: 0, silhouetteIndex: 0, telegraphedArt: null, summons: 0, nextGateAttackMs: 0,
     };
     this.enemies.push(enemy);
@@ -419,49 +447,90 @@ export class Battle {
     if (durationMs <= 0 || enemy.immuneUntil > this.elapsedMs || this.enemies.indexOf(enemy) < 0) return false;
     enemy.controlledUntil = this.elapsedMs + Math.min(P.MAX_HARD_CC_MS, durationMs);
     enemy.immuneUntil = enemy.controlledUntil + P.CC_IMMUNITY_AFTER_MS;
+    if (enemy.kind === 'fox') this.cancelDash(enemy, enemy.controlledUntil);
     return true;
   }
 
-  primary() {
-    return this.enemies.find(enemy => enemy.uid === this.lockId) ??
-      this.enemies.find(enemy => enemy.breakUntil > this.elapsedMs) ?? this.targetList()[0];
+  primary(minZ = 0) {
+    return this.enemies.find(enemy => enemy.z >= minZ && enemy.uid === this.lockId) ??
+      this.enemies.find(enemy => enemy.z >= minZ && enemy.breakUntil > this.elapsedMs) ??
+      this.targetList().find(enemy => enemy.z >= minZ);
   }
 
   private targetList() { return [...this.enemies].sort((a, b) => b.z - a.z || a.uid - b.uid); }
 
+  private cancelDash(enemy: Enemy, until: number) {
+    enemy.dashUntil = 0;
+    enemy.nextActionMs = Math.max(enemy.nextActionMs, until + FOX_DASH.windupMs);
+  }
+
+  private foxMovement(enemy: Enemy, walk: number) {
+    if (enemy.slowUntil > this.elapsedMs) return walk;
+    if (enemy.nextActionMs <= this.elapsedMs) {
+      enemy.dashUntil = this.elapsedMs + FOX_DASH.durationMs;
+      enemy.nextActionMs = this.elapsedMs + FOX_DASH.intervalMs;
+    }
+    if (enemy.dashUntil > this.elapsedMs) return FOX_DASH.distance * FRAME_MS / FOX_DASH.durationMs;
+    return enemy.nextActionMs - this.elapsedMs <= FOX_DASH.windupMs ? 0 : walk;
+  }
+
+  private fireBanner(enemy: Enemy) {
+    this.enemyProjectiles.push({
+      uid: this.nextId++, casterUid: enemy.uid, lane: enemy.lane, fromZ: enemy.z, z: enemy.z,
+      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + BANNER_CAST.flightMs, damage: ENEMIES.banner.dmg,
+    });
+    // 召来的墨鸦与幡主共用一份灵石，不会靠拖延反复产出。
+    if (enemy.summons < 8) {
+      for (const offset of [1, 2]) this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry);
+      enemy.summons += 2;
+    }
+  }
+
+  private advanceEnemyProjectiles() {
+    if (!this.enemyProjectiles.length) return;
+    this.enemyProjectiles = this.enemyProjectiles.filter(shot => {
+      if (this.elapsedMs < shot.arriveMs) {
+        shot.z = trajectory(shot.fromZ, undefined, 1, (this.elapsedMs - shot.bornMs) / (shot.arriveMs - shot.bornMs));
+        return true;
+      }
+      this.events.push({ type: 'enemyImpact', lane: shot.lane, z: 1, blocked: this.shield > 0 });
+      this.damageGate(shot.damage, shot.lane);
+      return false;
+    });
+  }
+
   private advanceEnemies() {
     for (const enemy of [...this.enemies]) {
+      if (enemy.hp <= 0) continue; // Earlier gate recoil can clear this lane mid-frame.
       const def = ENEMIES[enemy.kind];
       const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
+      const banner = enemy.kind === 'banner';
+      if (banner && controlled) {
+        if (enemy.breakUntil) enemy.breakUntil += FRAME_MS;
+        enemy.nextActionMs += FRAME_MS;
+        continue;
+      }
       if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
         enemy.breakUntil = 0;
-        if (this.inGateRange(enemy)) {
+        if (banner) this.fireBanner(enemy);
+        else if (this.inGateRange(enemy)) {
           const mirrored = enemy.telegraphedArt ? ART[enemy.telegraphedArt] : undefined;
           this.damageGate(def.dmg * (mirrored?.kind === 'manual' ? 0.68 : 0.42), enemy.lane);
         }
         enemy.telegraphedArt = null;
       }
-      if (enemy.nextActionMs <= this.elapsedMs) {
-        if (def.elite && enemy.kind !== 'banner') {
-          enemy.nextActionMs += 7000;
-          enemy.breakUntil = this.elapsedMs + 1250;
-          const art = enemy.kind === 'heartDemon' ?
-            this.silhouettes[enemy.silhouetteIndex++ % Math.max(1, this.silhouettes.length)] ?? null : null;
-          enemy.telegraphedArt = art;
-          this.events.push({ type: 'telegraph', uid: enemy.uid, art, untilMs: enemy.breakUntil });
-        } else if (enemy.kind === 'banner' && !controlled && enemy.summons < 8) {
-          enemy.nextActionMs = this.elapsedMs + 4900;
-          enemy.summons += 2;
-          for (const offset of [1, 2]) {
-            this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry);
-          }
-        }
+      if (def.elite && enemy.nextActionMs <= this.elapsedMs) {
+        enemy.nextActionMs += banner ? BANNER_CAST.intervalMs : 7000;
+        enemy.breakUntil = this.elapsedMs + (banner ? BANNER_CAST.windupMs : 1250);
+        const art = enemy.kind === 'heartDemon' ?
+          this.silhouettes[enemy.silhouetteIndex++ % Math.max(1, this.silhouettes.length)] ?? null : null;
+        enemy.telegraphedArt = art;
+        this.events.push({ type: 'telegraph', uid: enemy.uid, art, untilMs: enemy.breakUntil });
       }
       if (controlled) continue;
-      const isBackline = enemy.kind === 'banner' && enemy.z >= 0.34 && enemy.summons < 8;
-      if (isBackline) continue;
       const slowed = enemy.slowUntil > this.elapsedMs;
-      enemy.z = Math.min(1, enemy.z + def.speed * FRAME_MS / 1000 * (slowed ? 0.5 : 1));
+      const walk = def.speed * FRAME_MS / 1000 * (slowed ? .4 : 1);
+      enemy.z = Math.min(banner ? BANNER_CAST.stopZ : 1, enemy.z + (enemy.kind === 'fox' ? this.foxMovement(enemy, walk) : walk));
       if (enemy.z < 1) continue;
       if (def.stays) {
         if (enemy.nextGateAttackMs <= this.elapsedMs) {
@@ -542,21 +611,18 @@ export class Battle {
     if (castKind !== 'projection' && !this.usedArtifacts.includes(art) && this.usedArtifacts.length < 3 && ART[art].power) {
       this.usedArtifacts.push(art);
     }
-    const target = this.primary();
-    // Unmarked enemies approach across the bridge before automatic fire opens.
-    // Locks, break windows, puzzle targets and manual seals still reach the far gate.
-    if (castKind === 'auto_base' && (art === 'sword' || art === 'fire') && target && target.z < 0.30 &&
-        this.lockId === null && this.cloudLock === null && !this.breakWindow && !this.spec.puzzle) return;
+    const minZ = art === 'fire' ? FIRE_MIN_Z : art === 'bell' ? (tier === 3 ? BELL_MIN_Z.full : BELL_MIN_Z.normal) : 0;
+    const target = this.primary(minZ);
     const tierPower = Math.max(1, tier);
     const mod = this.wheel.slots[slotIdx].mod;
-    let power = ART[art].power * (art === 'sword' ? 1 + tier * 0.17 : 0.8 + tierPower * 0.26);
+    let power = ART[art].power * (art === 'sword' ? 1 + tier * 0.15 : 0.8 + tierPower * 0.26);
     if (this.wheel.slots[slotIdx].honed) power *= 1.25;
     if (castKind === 'projection') power *= 0.65;
     if (mod === 'abyss') power *= 1.45;
     const zoneBp = event.zoneBp ?? 0;
     const attack: Attack = {
       originCausalId: event.originCausalId, chainDepth: event.chainDepth, src: art, power, castKind, slotIdx, zoneBp,
-      armorBreak: tier === 3 ? 1 : 0, rowImpact: mod === 'abyss',
+      armorBreak: tier === 3 ? 1 : 0, rowImpact: mod === 'abyss', minZ,
       narrowLane: mod === 'shallow' && art === 'sword' ? target?.lane : undefined,
     };
     const inArea = mod === 'shallow' ? (enemy: Enemy) => enemy.uid === target?.uid :
@@ -565,22 +631,25 @@ export class Battle {
     if (castKind === 'player_manual' && tier === 3) this.interrupt(slotIdx, target, attack);
     switch (art) {
       case 'sword':
-        const followup = mod === 'shallow' ? [] :
-          this.targetList().filter(enemy => enemy.lane === target?.lane && enemy !== target);
         for (let i = 0; i < tierPower; i++) {
-          this.launch(i > 0 ? followup[i - 1] ?? target : target, attack, projectileKind, tier === 3);
+          this.launch(target, attack, projectileKind, tier === 3);
         }
         if (this.wheel.slots[slotIdx].honed && castKind === 'auto_base' && this.wheel.slots[slotIdx].autoPulses % 6 === 0) {
           this.launch(target, { ...attack, chainDepth: attack.chainDepth + 1 });
         }
         break;
       case 'fire': {
-        const center = target?.lane ?? 1;
-        const lanes = tierPower >= 3 ? [0, 1, 2] : tierPower === 2 ? [center, (center + 1) % 3] : [center];
-        this.sweep({ ...attack, slowMs: 650 }, inArea ?? (enemy => lanes.includes(enemy.lane)));
-        if (this.wheel.slots[slotIdx].honed && (mod !== 'shallow' || target)) this.zones.push({
-          ...attack, power: power * 0.6, knock: 0.03, lane: center,
-          targetUid: mod === 'shallow' ? target?.uid : undefined,
+        // 远处有敌人时也在其前方铺火，命中与开锋余焰仍受同一射程限制。
+        const aim = target ?? this.primary();
+        if (!aim) break;
+        const center = aim.lane;
+        const lanes = inArea || tierPower === 1 ? [center] : tierPower === 2 ? [center, (center + 1) % 3] : [0, 1, 2];
+        const fire = { ...attack, slowMs: 1100 };
+        this.events.push({ type: 'fireField', lanes });
+        this.sweep(fire, inArea ?? (enemy => lanes.includes(enemy.lane)));
+        if (this.wheel.slots[slotIdx].honed) this.zones.push({
+          ...fire, power: power * 0.6, knock: 0.03, lane: center,
+          targetUid: mod === 'shallow' ? aim.uid : undefined,
           untilMs: this.elapsedMs + 500, nextMs: this.elapsedMs + 500,
         });
         break;
@@ -590,14 +659,13 @@ export class Battle {
           this.shield = 1;
           this.events.push({ type: 'shield', remaining: this.shield });
         }
-        this.sweep({ ...attack, knock: tier === 3 ? 0.13 : 0.06 }, enemy =>
-          (inArea?.(enemy) ?? true) && (attack.rowImpact || tier === 3 || enemy.z >= 0.25));
+        this.sweep({ ...attack, knock: tier === 3 ? .19 : .1 }, inArea);
         break;
       case 'greatsword':
         if (this.hitCloud(attack)) break;
-        if (mod === 'abyss') this.sweep({ ...attack, knock: 0.07 }, inArea);
+        if (mod === 'abyss') this.sweep({ ...attack, armorBreak: 2, knock: .16 }, inArea);
         else {
-          if (target) this.hit(target, { ...attack, armorBreak: 2, knock: 0.07 });
+          if (target) this.hit(target, { ...attack, armorBreak: 2, knock: .16 });
           if (mod !== 'shallow') this.sweep({ ...attack, armorBreak: 1, power: power * 0.42, knock: 0.06 },
             enemy => enemy.uid !== target?.uid && (tier === 3 || enemy.lane === target?.lane));
         }
@@ -608,8 +676,12 @@ export class Battle {
           mod === 'shallow' ? target?.uid : undefined);
         break;
       case 'pearl':
-        this.sweep({ ...attack, ccMs: tier === 3 ? 1500 : 1000 }, enemy =>
-          (inArea?.(enemy) ?? true) && (attack.rowImpact || tier === 3 || enemy.z > 0.45));
+        this.sweep({ ...attack, ccMs: tier === 3 ? 1500 : 1000 }, inArea);
+        if (tier === 3) this.enemyProjectiles = this.enemyProjectiles.filter(shot => {
+          if ((mod === 'shallow' && shot.casterUid !== target?.uid) || (mod === 'abyss' && shot.lane !== target?.lane)) return true;
+          this.events.push({ type: 'enemyImpact', lane: shot.lane, z: shot.z, blocked: true });
+          return false;
+        });
         break;
       case 'stamp':
         this.sweep({ ...attack, armorBreak: 2, knock: 0.18 }, inArea ?? (enemy => tier === 3 || enemy.lane === target?.lane));
@@ -623,30 +695,31 @@ export class Battle {
     }
     if (castKind === 'auto_base' && this.wheel.stacks('splitSword') && ART[art].power) {
       for (let i = 0; i < this.wheel.stacks('splitSword'); i++) {
-        this.launch(target, { ...attack, src: 'splitSword', power: power * 0.45, chainDepth: attack.chainDepth + 1 });
+        this.launch(this.primary(), { ...attack, minZ: 0, src: 'splitSword', power: power * 0.45, chainDepth: attack.chainDepth + 1 });
       }
     }
     if (this.guestSword && (castKind === 'auto_base' || castKind === 'player_manual') &&
-        ART[art].power && (target || this.cloudLock !== null)) {
+        ART[art].power && (this.enemies.length || this.cloudLock !== null)) {
       this.guestSword = false;
-      this.launch(target, { ...attack, src: 'sword', power: 80, armorBreak: 2, chainDepth: attack.chainDepth + 1 });
+      this.launch(this.primary(), { ...attack, minZ: 0, src: 'sword', power: 80, armorBreak: 2, chainDepth: attack.chainDepth + 1 });
     }
   }
 
   private interrupt(slotIdx: SlotIndex, target: Enemy | undefined, attack: Attack) {
     const enemy = (target && target.breakUntil > this.elapsedMs ? target : undefined) ??
-      this.enemies.find(candidate => candidate.breakUntil > this.elapsedMs);
+      this.enemies.find(candidate => candidate.z >= (attack.minZ ?? 0) && candidate.breakUntil > this.elapsedMs);
     if (!enemy) return;
-    this.completeBreak(enemy, slotIdx);
-    this.hit(enemy, { ...attack, armorBreak: 2, power: 55 });
+    this.completeBreak(enemy, slotIdx, attack.src === 'pearl' ? 0 : attack.src === 'greatsword' ? 1200 : 750);
+    // 符盾挡下打断的额外破甲伤害，不能让一记重斩拆掉两层。
+    if (!enemy.hitShield) this.hit(enemy, { ...attack, armorBreak: 2, power: 55 });
   }
 
-  private completeBreak(enemy: Enemy, slotIdx?: SlotIndex) {
+  private completeBreak(enemy: Enemy, slotIdx?: SlotIndex, stunMs = 750) {
     enemy.breakUntil = 0;
     enemy.telegraphedArt = null;
     this.stats.interrupts++;
     this.events.push({ type: 'break', uid: enemy.uid, ...(slotIdx === undefined ? {} : { slotIdx }) });
-    this.hardControl(enemy, 750);
+    this.hardControl(enemy, stunMs);
     if (this.puzzleProgress?.condition === 'firstBreak' && this.puzzleProgress.targetUid === enemy.uid) this.unlockPuzzle();
   }
 
@@ -767,17 +840,26 @@ export class Battle {
     }
   }
 
-  private thunder(attack: Attack, count: number, highest: boolean, lane?: number, onlyUid?: number) {
+  private thunder(attack: Attack, count: number, chain: boolean, lane?: number, onlyUid?: number) {
     const struck = new Set<number>();
+    const threat = (enemy: Enemy) => enemy.breakUntil > this.elapsedMs ? 2 :
+      enemy.z >= P.DANTIAN_DANGER_Z || enemy.dashUntil > this.elapsedMs ? 1 : 0;
+    const visitedLanes = new Set<number>();
     if (this.cloudLock !== null) this.hitCloud(attack);
     for (let i = 0; i < count; i++) {
       const targets = onlyUid === undefined ? this.targetList() : this.enemies.filter(enemy => enemy.uid === onlyUid);
-      const ordered = highest ? targets.sort((a, b) => b.hp - a.hp || a.uid - b.uid) :
-        targets.sort((a, b) => Number(b.lane === lane) - Number(a.lane === lane));
-      const locked = targets.find(enemy => enemy.uid === this.lockId);
-      const enemy = (i === 0 ? locked : undefined) ?? ordered.find(item => !struck.has(item.uid)) ?? ordered[0];
+      const locked = i === 0 ? targets.find(enemy => enemy.uid === this.lockId) : undefined;
+      // 雷印先跨路击中各幡主，再集中余雷收掉残血，避免被前排杂兵分摊。
+      const casters = chain ? targets.filter(enemy => enemy.kind === 'banner') : [];
+      const ordered = casters.length ? casters : targets;
+      if (chain) ordered.sort((a, b) => threat(b) - threat(a) ||
+        Number(visitedLanes.has(a.lane)) - Number(visitedLanes.has(b.lane)) ||
+        (casters.length ? a.hp - b.hp : b.hp - a.hp) || a.uid - b.uid);
+      else ordered.sort((a, b) => Number(b.lane === lane) - Number(a.lane === lane));
+      const enemy = locked ?? ordered.find(item => !struck.has(item.uid)) ?? ordered[0];
       if (!enemy) break;
       struck.add(enemy.uid);
+      visitedLanes.add(enemy.lane);
       this.hit(enemy, { ...attack, thunder: true });
     }
     return struck;
@@ -840,9 +922,11 @@ export class Battle {
       if (progress < 1) { flying.push(projectile); continue; }
       const cloudHit = projectile.cloudIndex !== null && this.hitCloud(projectile, projectile.cloudIndex);
       const narrowLane = projectile.narrowLane;
-      const victim = cloudHit ? undefined : target ?? (narrowLane === undefined ? this.primary() :
-        this.targetList().find(enemy => enemy.lane === narrowLane));
-      if (!victim && !cloudHit && narrowLane !== undefined) continue;
+      // 齐射途中目标已死，余剑只顺势刺向同路。折射和回旋仍可跨路。
+      const retargetLane = narrowLane ?? (projectile.src === 'sword' ? projectile.toLane : undefined);
+      const victim = cloudHit ? undefined : target ?? (retargetLane === undefined ? this.primary() :
+        this.targetList().find(enemy => enemy.lane === retargetLane));
+      if (!victim && !cloudHit && retargetLane !== undefined) continue;
       if (victim) {
         if (projectile.rowImpact) {
           for (const enemy of this.targetList()) if (enemy.lane === victim.lane) this.hit(enemy, projectile);
@@ -885,7 +969,7 @@ export class Battle {
   }
 
   private hitCloud(attack: Attack, index = this.cloudLock) {
-    if (index === null) return false;
+    if (index === null || attack.minZ) return false;
     const cloud = this.clouds[index];
     if (!cloud || cloud.status !== 'gathering') return false;
     cloud.hp = Math.max(0, cloud.hp - attack.power);
@@ -898,12 +982,21 @@ export class Battle {
   }
 
   private hit(enemy: Enemy, attack: Attack) {
-    if (!this.enemies.includes(enemy)) return;
+    if (enemy.z < (attack.minZ ?? 0) || !this.enemies.includes(enemy)) return;
     if (attack.knock) enemy.z = Math.max(0, enemy.z - attack.knock);
-    if (attack.ccMs) this.hardControl(enemy, attack.ccMs);
     if (attack.slowMs) enemy.slowUntil = Math.max(enemy.slowUntil, this.elapsedMs + attack.slowMs);
+    if (enemy.kind === 'fox' && (attack.knock || attack.slowMs)) {
+      this.cancelDash(enemy, Math.max(this.elapsedMs, enemy.slowUntil));
+    }
+    const vulnerable = enemy.vulnerableUntil > this.elapsedMs;
+    if (attack.ccMs) {
+      this.hardControl(enemy, attack.ccMs);
+      enemy.vulnerableUntil = Math.max(this.elapsedMs, enemy.controlledUntil) + 3000;
+    }
     if (attack.power <= 0) return;
-    const armorBroken = enemy.armor > 0 && (attack.rowImpact || (attack.armorBreak ?? 0) >= enemy.armor);
+    const shielded = enemy.hitShield > 0;
+    if (shielded) enemy.hitShield--;
+    const armorBroken = !shielded && enemy.armor > 0 && (attack.rowImpact || (attack.armorBreak ?? 0) >= enemy.armor);
     const puzzle = this.wheel.puzzleLockActive && this.puzzleProgress?.targetUid === enemy.uid ? this.puzzleProgress : null;
     if (puzzle?.condition === 'firstBreak' && enemy.breakUntil > this.elapsedMs) {
       if (puzzle.windowUntil !== enemy.breakUntil) {
@@ -915,13 +1008,15 @@ export class Battle {
     const zone = attack.zoneBp ? (BOSS_KINDS.includes(enemy.kind) ?
       Math.floor(attack.zoneBp * PP.BOSS_ZONE_PERMILLE / 1000) : attack.zoneBp) : 0;
     const base = zone ? attack.power * (10_000 + zone) / 10_000 : attack.power;
-    const power = armorBroken || !enemy.armor ? base : base * ARMOR_CHIP;
+    const power = base * (vulnerable ? VULNERABLE_FACTOR : 1) * (shielded ? SHIELD_CHIP : 1) *
+      (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP);
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;
     if (armorBroken) enemy.armor = 0;
     enemy.hp -= damage;
-    this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken });
+    this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken,
+      ...(shielded ? { shieldRemaining: enemy.hitShield } : {}) });
     this.events.push({ type: 'onEnemyHit', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
       enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind, amount: damage });
     if (puzzle && puzzle.condition !== 'firstBreak' && (++puzzle.hits >= PUZZLE_BREAK_HITS || enemy.hp <= 0)) {
@@ -964,7 +1059,9 @@ export class Battle {
   }
 
   private removeEnemy(enemy: Enemy) {
-    this.enemies.splice(this.enemies.indexOf(enemy), 1);
+    const index = this.enemies.indexOf(enemy);
+    if (index < 0) return;
+    this.enemies.splice(index, 1);
     if (this.lockId === enemy.uid) this.lockId = null;
   }
 
@@ -976,7 +1073,8 @@ export class Battle {
 
   private checkExit() {
     if (this.gateHp <= 0) this.finish('lost');
-    else if (this.elapsedMs >= (this.spec.minMs ?? FRAME_MS) && !this.spawns.length && !this.enemies.length) this.finish('won');
+    else if (this.elapsedMs >= (this.spec.minMs ?? FRAME_MS) && !this.spawns.length &&
+        !this.enemies.length && !this.enemyProjectiles.length) this.finish('won');
     else if (this.elapsedMs >= (this.spec.maxMs ?? (this.spec.puzzle === 'treasure' ? 25_000 : 90_000))) {
       this.finish('timeout');
     }

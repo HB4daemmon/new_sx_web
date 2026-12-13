@@ -1,88 +1,54 @@
 import type { BattleSpec, SpawnGroup } from './battle.js';
-import type { ChoiceId, EnemyId, FactionId, NodeId } from './ids.js';
-import { pick, random, type RngStreams } from './rng.js';
+import type { ChoiceId, EnemyId, NodeId } from './ids.js';
+import { pick, type RngStreams } from './rng.js';
 
 type Act = 1 | 2 | 3;
-export type NodeKind = 'battle' | 'elite' | 'market' | 'forge' | 'dojo' | 'ruins' | 'spring' | 'boss';
+type FightKind = 'battle' | 'elite' | 'boss';
+type Venue = 'market' | 'forge' | 'ruins' | 'spring';
+export type NodeKind = FightKind | Venue;
+type Trait = '重甲压阵' | '疾影突进' | '后排施法' | '妖潮群聚' | '心魔封印' | '首领渡劫';
 export interface RunNode {
   id: NodeId;
   act: Act;
+  /** Global step, also used by settlement diagnostics. */
   step: number;
   kind: NodeKind;
-  faction: FactionId;
+  trait?: Trait;
   next: NodeId[];
   variation?: EnemyId;
 }
 
 export type ActMapGraph = RunNode[];
-export const isFight = (node: RunNode) => ['battle', 'elite', 'boss'].includes(node.kind);
+export const STEPS_PER_ACT = 4;
+export const isFight = (node: RunNode) => node.trait !== undefined;
 export const decisions: Record<NodeKind, readonly ChoiceId[]> = {
   battle: [], elite: [], boss: [],
-  market: ['refresh', 'dispel', 'leave'],
+  market: ['refresh', 'leave'],
   forge: ['hone', 'reforge', 'salvage'],
-  dojo: ['sword', 'thunder', 'overflow', 'seal'],
   ruins: ['explore', 'pact', 'withdraw'],
   spring: ['heal', 'restFill', 'restTune'],
 };
 
+// Each choice advances to the entire next hand. No hidden edges or preview-only destinations.
 const routes = [
-  [['n1_firstFight'], ['n2a_crowTide', 'n2b_bannerHunt'], ['a1_market', 'a1_dojo', 'a1_ruins'],
-    ['a1_forge', 'a1_spring', 'a1_elite'], ['n4_mountainLord']],
-  [['a2_pass'], ['a2_market', 'a2_ruins'], ['a2_patrol', 'a2_dojo', 'n7_eliteBreak'],
-    ['a2_spring', 'a2_forge', 'a2_tide'], ['n8_caveKing']],
-  [['n9_harvest'], ['n10_heartDemon', 'a3_dojo'], ['a3_market', 'a3_ruins', 'a3_patrol'],
-    ['a3_spring', 'a3_forge', 'a3_elite'], ['n12_tribulation']],
+  [['n1_firstFight', 'n1_batRaid'], ['n2a_crowTide', 'n2b_bannerHunt', 'a1_ruins'],
+    ['a1_forge', 'a1_market', 'a1_spring'], ['n4_mountainLord']],
+  [['a2_pass', 'a2_patrol'], ['n7_eliteBreak', 'a2_market', 'a2_ruins'],
+    ['a2_forge', 'a2_tide', 'a2_spring'], ['n8_caveKing']],
+  [['n9_harvest', 'a3_patrol'], ['n10_heartDemon', 'a3_market', 'a3_ruins'],
+    ['a3_forge', 'a3_elite', 'a3_spring'], ['n12_tribulation']],
 ] as const satisfies readonly (readonly (readonly NodeId[])[])[];
-
-function kindOf(id: NodeId): NodeKind {
-  if (['n4_mountainLord', 'n8_caveKing', 'n12_tribulation'].includes(id)) return 'boss';
-  if (id === 'n7_eliteBreak' || id === 'n10_heartDemon') return 'elite';
-  for (const kind of ['market', 'forge', 'dojo', 'ruins', 'spring', 'elite'] as const) {
-    if (id.endsWith('_' + kind)) return kind;
-  }
-  return 'battle';
-}
-
-export function createMap(first: boolean, rng: RngStreams): ActMapGraph {
-  const graph: RunNode[] = [];
-  let previous: RunNode[] = [];
-  for (const act of [1, 2, 3] as const) {
-    for (const [layer, ids] of routes[act - 1].entries()) {
-      const row: RunNode[] = ids.map(id => {
-        const kind = kindOf(id);
-        const faction = kind === 'market' || kind === 'forge' ? 'market' :
-          kind === 'dojo' || kind === 'boss' ? 'righteous' :
-          kind === 'ruins' || kind === 'spring' ? 'wild' :
-          pick(['wild', 'market', 'righteous'] as const, rng, 'mapStream')!;
-        const node: RunNode = { id, act, step: (act - 1) * 5 + layer + 1, kind, faction, next: [] };
-        if (!first && kind === 'battle') node.variation = pick(['bat', 'crow', 'fox', 'golem'], rng, 'mapStream');
-        return node;
-      });
-      // Shuffle destinations, not just the order of buttons. Two paths share the
-      // centre but retain exclusive edges. Only the act boss funnels all paths.
-      for (let i = row.length - 1; i > 0; i--) {
-        const j = Math.floor(random(rng, 'mapStream') * (i + 1));
-        [row[i], row[j]] = [row[j], row[i]];
-      }
-      const fork = layer === 3 && random(rng, 'mapStream') < .5;
-      previous.forEach((node, i) => {
-        node.next = row.filter((_, j) => row.length < 3 || (previous.length === 2 ? j === i || j === i + 1 :
-          i === 1 ? (fork || j !== 1) : j === i || j === 1)).map(n => n.id);
-      });
-      graph.push(...row);
-      previous = row;
-    }
-  }
-  return graph;
-}
 
 const group = (seconds: number, kind: EnemyId, count: number, gap: number, lane?: number, hp?: number): SpawnGroup =>
   ({ atMs: seconds * 1000, kind, count, gapMs: gap * 1000, lane, hp });
 
-const BATTLES: Partial<Record<NodeId, BattleSpec>> = {
+const BATTLES = {
   n1_firstFight: { minMs: 30_000, groups: [
     group(0.6, 'crow', 6, 1.4), group(12, 'bat', 8, 0.55), group(18, 'golem', 1, 0, 1, 230),
     group(23, 'crow', 6, 0.5),
+  ] },
+  n1_batRaid: { minMs: 28_000, groups: [
+    group(.6, 'bat', 8, 1), group(9, 'crow', 7, .7), group(15, 'fox', 3, 2), group(20, 'bat', 9, .6),
   ] },
   n2a_crowTide: { minMs: 32_000, groups: [
     group(0.7, 'crow', 16, 1.1), group(6, 'golem', 2, 5), group(11, 'fox', 8, 1.5), group(24, 'bat', 9, 0.55),
@@ -112,15 +78,50 @@ const BATTLES: Partial<Record<NodeId, BattleSpec>> = {
   n12_tribulation: { minMs: 45_000, groups: [
     group(1, 'caveKing', 1, 0, 1, 3800), group(14, 'fox', 12, 0.95), group(25, 'golem', 2, 4.5), group(31, 'bat', 15, 0.62),
   ] },
+} satisfies Partial<Record<NodeId, BattleSpec>>;
+
+// Keep the preview and the actual encounter together, including reused waves.
+type Destination = { kind: Venue; trait?: never } |
+  { kind: FightKind; trait: Trait; wave: keyof typeof BATTLES };
+const destinations: Record<NodeId, Destination> = {
+  n1_firstFight: { kind: 'battle', trait: '重甲压阵', wave: 'n1_firstFight' },
+  n1_batRaid: { kind: 'battle', trait: '疾影突进', wave: 'n1_batRaid' },
+  n2a_crowTide: { kind: 'battle', trait: '妖潮群聚', wave: 'n2a_crowTide' },
+  n2b_bannerHunt: { kind: 'elite', trait: '后排施法', wave: 'n2b_bannerHunt' },
+  n4_mountainLord: { kind: 'boss', trait: '重甲压阵', wave: 'n4_mountainLord' },
+  a2_pass: { kind: 'battle', trait: '妖潮群聚', wave: 'n2a_crowTide' },
+  a2_patrol: { kind: 'battle', trait: '后排施法', wave: 'n2b_bannerHunt' },
+  n7_eliteBreak: { kind: 'elite', trait: '重甲压阵', wave: 'n7_eliteBreak' },
+  a2_tide: { kind: 'battle', trait: '疾影突进', wave: 'n9_harvest' },
+  n8_caveKing: { kind: 'boss', trait: '重甲压阵', wave: 'n8_caveKing' },
+  n9_harvest: { kind: 'battle', trait: '妖潮群聚', wave: 'n9_harvest' },
+  a3_patrol: { kind: 'battle', trait: '后排施法', wave: 'n2b_bannerHunt' },
+  n10_heartDemon: { kind: 'elite', trait: '心魔封印', wave: 'n10_heartDemon' },
+  a3_elite: { kind: 'elite', trait: '重甲压阵', wave: 'n7_eliteBreak' },
+  n12_tribulation: { kind: 'boss', trait: '首领渡劫', wave: 'n12_tribulation' },
+  a1_market: { kind: 'market' }, a2_market: { kind: 'market' }, a3_market: { kind: 'market' },
+  a1_forge: { kind: 'forge' }, a2_forge: { kind: 'forge' }, a3_forge: { kind: 'forge' },
+  a1_ruins: { kind: 'ruins' }, a2_ruins: { kind: 'ruins' }, a3_ruins: { kind: 'ruins' },
+  a1_spring: { kind: 'spring' }, a2_spring: { kind: 'spring' }, a3_spring: { kind: 'spring' },
 };
 
-export function battleSpec(node: RunNode, clouds: number, ambush = false): BattleSpec | undefined {
-  if (!isFight(node)) return;
-  const base = BATTLES[node.id] ?? (node.kind === 'elite' ? BATTLES.n7_eliteBreak :
-    node.act === 3 || node.id === 'a2_tide' ? BATTLES.n9_harvest :
-    node.id === 'a2_patrol' ? BATTLES.n2b_bannerHunt : BATTLES.n2a_crowTide)!;
+export function createMap(first: boolean, rng: RngStreams): ActMapGraph {
+  const hands = routes.flat();
+  return hands.flatMap((ids, i) => ids.map(id => {
+    const { kind, trait } = destinations[id];
+    const act = (Math.floor(i / STEPS_PER_ACT) + 1) as Act;
+    const node: RunNode = { id, act, step: i + 1, kind, next: [...(hands[i + 1] ?? [])] };
+    if (trait) node.trait = trait;
+    if (!first && kind === 'battle') node.variation = pick(['bat', 'crow', 'fox', 'golem'], rng, 'mapStream');
+    return node;
+  }));
+}
+
+export function battleSpec(node: RunNode, clouds: number): BattleSpec | undefined {
+  const destination = destinations[node.id];
+  if (!destination.trait) return;
+  const base = BATTLES[destination.wave];
   const groups = [...base.groups];
   if (node.variation) groups.push(group(19, node.variation, node.variation === 'golem' ? 1 : 6, .9));
-  if (ambush) groups.push(group(3, 'golem', 1, 0, 1, 460), group(5, 'fox', 5, .75));
   return { ...base, groups, ...(node.id === 'n12_tribulation' ? { clouds } : {}) };
 }

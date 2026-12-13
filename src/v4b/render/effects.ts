@@ -1,6 +1,8 @@
 import { Filter, GlProgram, defaultFilterVert, type Graphics } from 'pixi.js';
+import { FIRE_MIN_Z } from '../core/content.js';
 import type { Point } from '../game/components/index.js';
 import type { Lights } from './lights.js';
+import { project, type Layout } from '../ui/layout.js';
 import { C } from '../ui/theme.js';
 
 const fragment = `
@@ -326,6 +328,53 @@ function flame(g: Graphics, x: number, y: number, h: number, w: number, bend: nu
       .bezierCurveTo(tip + w + r, y - z * .65, x + r * .6, y - z * .54, x + r, y)
       .fill({ color: i === 0 ? '#ce3217' : i === 1 ? '#ff8925' : '#fff5bb', alpha: Math.min(1, alpha * 1.5) });
   }
+}
+
+/** Draw on the ground, behind the mobs. The bright far edge is the actual damage boundary. */
+export function fireLane(g: Graphics, layout: Layout, lane: number, age: number, simple: boolean) {
+  const far = project(layout, lane, FIRE_MIN_Z), near = project(layout, lane, 1);
+  const w = layout.laneGap * .47, f = far.x - project(layout, lane - .47, FIRE_MIN_Z).x;
+  const alpha = Math.min(1, (.5 - age) * 5);
+  g.poly([far.x - f, far.y, far.x + f, far.y, near.x + w, near.y, near.x - w, near.y], true)
+    .fill({ color: '#f8470c', alpha: alpha * .33 }).stroke({ color: '#ffad46', width: 2, alpha: alpha * .72 });
+  g.moveTo(far.x - f, far.y).lineTo(far.x + f, far.y).stroke({ color: '#ffeb88', width: 3, alpha });
+  const rows = simple ? 3 : 5;
+  for (let i = 0; i < rows; i++) {
+    const t = (i + .5) / rows;
+    const y = far.y + (near.y - far.y) * t;
+    const x = far.x + (near.x - far.x) * t;
+    const r = f + (w - f) * t;
+    const phase = age * 18 + lane * 7 + i * 3;
+    flame(g, x + r * Math.cos(phase * .18) * .56, y, r * (.52 + .24 * Math.sin(phase)), r * .21,
+      Math.sin(phase) * 9, alpha * .82);
+  }
+}
+
+export function runeShield(g: Graphics, x: number, y: number, r: number, layers: number, time: number, alpha: number) {
+  g.circle(x, y, r).stroke({ color: '#064e61', width: 5, alpha: alpha * .75 })
+    .circle(x, y, r).stroke({ color: '#68ffdf', width: 2, alpha });
+  for (let i = 0; i < 4; i++) {
+    const a = time * 1.9 + i * Math.PI / 2;
+    g.regularPoly(x + Math.cos(a) * r, y + Math.sin(a) * r, 4.4, 4, a)
+      .fill({ color: C.gold, alpha }).stroke({ color: '#136865', width: 1, alpha });
+  }
+  // 盾层圆点固定在下缘，不随符文旋转。
+  const count = Math.min(12, layers);
+  for (let i = 0; i < count; i++) {
+    const dx = (i - (count - 1) / 2) * Math.min(9, r * 1.6 / count);
+    g.circle(x + dx, y + r, 3.6).fill({ color: '#ffdf72', alpha }).stroke({ color: '#064e61', width: 1.5, alpha });
+  }
+}
+
+export function spiritOrb(g: Graphics, x: number, y: number, radius: number, tail?: Point) {
+  if (tail) {
+    g.moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#810f58', width: radius * 1.45, alpha: .7, cap: 'round' })
+      .moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#ff6297', width: radius * .63, alpha: .95, cap: 'round' });
+  }
+  g.circle(x, y, radius * 1.55).fill({ color: '#ff3769', alpha: .3 })
+    .circle(x, y, radius).fill('#a10c53').stroke({ color: '#ffbdd3', width: 1.7 })
+    .circle(x, y, radius * .64).fill('#ff6f67');
+  flashMark(g, x, y, radius * .97, '#fff4d9');
 }
 
 export function lightning(g: Graphics, glow: Graphics, fromX: number, fromY: number, x: number, y: number,

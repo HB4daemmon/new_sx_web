@@ -1,11 +1,15 @@
 import { Container, Sprite, Text } from 'pixi.js';
 import type { Battle, Enemy, Projectile } from '../core/battle.js';
+import { BANNER_CAST, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
 import type { ArtId } from '../core/ids.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
-import { blade, flashMark, greatsword, ImpactField, ParticleBudget, lightning, shockwave, spriteEffect, type ImpactKind } from '../render/effects.js';
+import {
+  blade, fireLane, flashMark, greatsword, ImpactField, ParticleBudget, lightning, runeShield, shockwave, spiritOrb,
+  spriteEffect, type ImpactKind,
+} from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
 import { C, M, PASSIVE_TONE, TIER_APEX } from '../ui/theme.js';
@@ -54,6 +58,8 @@ export class BattleView {
   readonly root = new Container();
   private readonly world = new Container();
   private readonly shadows = batch();
+  private readonly fireAge = [1, 1, 1];
+  private readonly trails = new Container<Sprite>();
   private readonly mobs = new Container();
   private readonly ink = batch();
   private readonly effectsLayer = new Container();
@@ -138,7 +144,7 @@ export class BattleView {
     this.lights = new Lights(atlas, 24);
     this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.mobs, this.ink, this.hero, this.shades, this.shade, this.lights.root, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shades, this.shade, this.lights.root, this.glow, this.magic);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 25, kai: true, color: C.gold, outline: 5 });
       text.anchor.y = .5;
@@ -323,6 +329,12 @@ export class BattleView {
       return;
     }
     const h = event.damage >= 220 ? 3 : event.armorBroken || event.damage >= 100 ? 2 : event.damage >= 40 ? 1 : 0;
+    if (event.shieldRemaining !== undefined) {
+      const broken = event.shieldRemaining === 0;
+      this.effects.burst(at, broken ? 55 : 26, 'ring', '#58fff1', false, this.simple);
+      if (!this.simple) this.effects.scatter(at, 'spark', broken ? 15 : 5, broken ? C.gold : '#5bffec', 260, 4);
+      if (broken) this.play('clank');
+    }
     if (vis) {
       vis.flash = .055;
       vis.squeeze = .17;
@@ -471,12 +483,23 @@ export class BattleView {
             this.play('bell');
           } else if (art === 'sword') this.play('sword');
           else if (art === 'fire') {
-            this.effects.burst(p, 40 + tier * 8, 'fire', '#ffab32', false, this.simple);
-            this.play('fire');
+            if (target) this.effects.burst(p, 40 + tier * 8, 'fire', '#ffab32', false, this.simple);
           } else if (art === 'pearl' || manual) {
             const [kind, color] = IMPACT[art] ?? ['ring', C.gold];
             this.effects.burst(p, 76, kind, color, true, this.simple);
           }
+          break;
+        }
+        case 'fireField':
+          for (const lane of event.lanes) this.fireAge[lane] = 0;
+          this.play('fire');
+          break;
+        case 'enemyImpact': {
+          const p = project(L, event.lane, event.z);
+          const color = event.blocked ? '#85fff1' : '#ff4e7c';
+          this.effects.burst(p, 62, 'ring', color, true, this.simple);
+          if (!this.simple) this.effects.scatter(p, 'spark', 14, color, 290, 4);
+          if (event.blocked) this.play('clank');
           break;
         }
         case 'onProjectileFire':
@@ -700,6 +723,11 @@ export class BattleView {
     const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
     const g = this.ink.clear();
     const shadows = this.shadows.clear();
+    for (let lane = 0; lane < 3; lane++) {
+      if (this.fireAge[lane] >= .5) continue;
+      fireLane(shadows, L, lane, this.fireAge[lane], this.simple);
+      this.fireAge[lane] += dt;
+    }
     contact(shadows, L.heroX - 5, L.heroY + 54, 47, 11);
     const color = C.ink;
     if (active && !this.simple) {
@@ -745,6 +773,8 @@ export class BattleView {
     });
     const live = new Set<number>();
     const foes = [...(beat?.enemies ?? [])].sort((a, b) => a.z - b.z);
+    const now = beat?.elapsedMs ?? 0;
+    let ghostCount = 0;
     let flashing = 0;
     for (const [index, enemy] of foes.entries()) {
       live.add(enemy.uid);
@@ -782,7 +812,8 @@ export class BattleView {
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
       sprite.rotation = animate * (flying ? .13 : .04) + flight * vis.kick * .64;
-      const frozen = enemy.controlledUntil > (beat?.elapsedMs ?? 0);
+      const frozen = enemy.controlledUntil > now;
+      sprite.tint = frozen ? '#9eeaff' : '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.72, vis.flash / .07));
         sprite.filters = [this.white.filter];
@@ -794,6 +825,29 @@ export class BattleView {
       vis.flash = Math.max(0, vis.flash - dt);
       vis.tumble = Math.max(0, vis.tumble - dt);
       const sx = sprite.x, sy = sprite.y;
+      const centerY = sy - height * .48;
+      if (enemy.kind === 'fox') {
+        const windup = 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs;
+        if (windup > 0 && !frozen && enemy.slowUntil <= now) {
+          const pulse = .55 + .45 * Math.sin(windup * 14);
+          g.ellipse(sx, sy, width * (.6 - windup * .25), width * .13).stroke({ color: '#ffb53d', width: 3, alpha: pulse });
+          flashMark(g, sx, centerY, 11 + 13 * windup, '#fff2a9', pulse);
+        }
+        if (enemy.dashUntil > now) {
+          const phase = 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs;
+          for (let j = 1; j <= (this.simple ? 1 : 3); j++) {
+            const echo = this.trails.children[ghostCount++] ?? this.trails.addChild(new Sprite(sprite.texture));
+            const back = project(L, enemy.lane, enemy.z - FOX_DASH.distance * Math.min(phase, j * .26));
+            echo.anchor.set(.5, 1);
+            echo.position.set(sx + back.x - p.x, sy + back.y - p.y);
+            echo.scale.set(scale * back.s / p.s);
+            echo.tint = '#ff934d';
+            echo.alpha = .51 - j * .12;
+            echo.visible = true;
+          }
+        }
+      }
+      if (enemy.hitShield > 0) runeShield(g, sx, centerY, width * .5, enemy.hitShield, this.clock, fade);
       const bar = Math.max(26, Math.min(width * .74, 94));
       const hp = Math.max(0, enemy.hp / enemy.maxHp);
       const left = sx - bar / 2, top = Math.max(stage.safe.y + 82, sy - height - 10);
@@ -803,12 +857,24 @@ export class BattleView {
       if (hp) g.roundRect(left, top, bar * hp, 5, 2).fill({ color: enemy.armor ? C.goldBtn : '#ed493b', alpha: fade });
       if (hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
         .fill({ color: '#fff1cd', alpha: .5 * fade });
-      const open = enemy.breakUntil > (beat?.elapsedMs ?? 0);
+      const open = enemy.breakUntil > now;
+      if (open && enemy.kind === 'banner') {
+        const charge = 1 - (enemy.breakUntil - now) / BANNER_CAST.windupMs;
+        g.roundRect(left - 1, top - 9, bar + 2, 7, 3).fill('#461330');
+        if (charge > 0) g.roundRect(left, top - 8, bar * charge, 5, 2).fill('#ff6491');
+        spiritOrb(g, sx, centerY, 4 + charge * 7);
+      }
+      if (enemy.vulnerableUntil > now) {
+        const x = left + bar + 8, y = top + 2 + Math.sin(this.clock * 7) * 1.5;
+        g.poly([x - 6, y - 5, x, y - 2, x + 6, y - 5, x, y + 7], true)
+          .fill('#ea2859').stroke({ color: '#bdffff', width: 1.6 });
+      }
       if (beat?.lockId === enemy.uid || open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, open ? 13 : 8);
       const w = Math.max(44, sprite.width);
       const h = Math.max(44, sprite.height);
       this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (sprite.height + h) / 2 + this.world.y, w, h });
     }
+    for (let i = ghostCount; i < this.trails.children.length; i++) this.trails.children[i].visible = false;
 
     for (const [uid, vis] of this.foes) {
       if (live.has(uid) || this.held.has(uid)) continue;
@@ -836,6 +902,13 @@ export class BattleView {
     });
     let trails = 0;
     this.avatars(fx, glow, stage);
+    for (const shot of beat?.enemyProjectiles ?? []) {
+      const t = (now - shot.bornMs) / (shot.arriveMs - shot.bornMs);
+      const head = project(L, shot.lane, shot.z);
+      const tail = project(L, shot.lane, Math.max(shot.fromZ, shot.z - .15));
+      tail.y -= 28 * (1 - Math.max(0, t - .19));
+      spiritOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, tail);
+    }
     for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
     this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights);
     const screen = this.screenFx.clear();

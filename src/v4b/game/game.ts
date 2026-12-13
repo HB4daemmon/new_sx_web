@@ -4,7 +4,7 @@ import 'pixi.js/graphics';
 import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
-import { ART_IDS, ENEMY_IDS, RELIC_IDS, type NodeId } from '../core/ids.js';
+import { ART_IDS, ENEMY_IDS, RELIC_IDS } from '../core/ids.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
 import { SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
@@ -17,7 +17,7 @@ import { BattleView } from './battle-view.js';
 import { MATERIALS, useMaterials, bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
-import { battleHud, eventScreen, hud, lotScreen, nodePanel, realmScreen, routeMap, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
+import { battleHud, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop, settlementScreen, titleScene, type Stats } from './screens.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
 import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
@@ -30,7 +30,7 @@ type Drag =
   | WheelGesture
   | { kind: 'card'; index: number }
   | { kind: 'slot'; index: SlotIndex }
-  | { kind: 'book'; offset: number } | { kind: 'map' }
+  | { kind: 'book'; offset: number }
   | { kind: 'tap' };
 type Pointer = {
   id: number; start: Point; at: Point; started: number; moved: boolean; drag: Drag; generation: number;
@@ -57,12 +57,13 @@ const SOUND_GAP: Partial<Record<Sound, number>> = {
 };
 const WHEEL_ART = ['fx-light', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
+const ENEMY_ART = ENEMY_IDS.map(id => `en-${id.toLowerCase()}`);
 const BATTLE_ART = [
-  ...WHEEL_ART, ...RELIC_ART, ...ENEMY_IDS.map(id => `en-${id.toLowerCase()}`),
+  ...WHEEL_ART, ...RELIC_ART, ...ENEMY_ART,
   'bg-dusk', 'bg-cave', 'bg-peak', 'hero', 'hero-cut', 'fx-cloud', 'prize', 'realm-jade', 'realm-gold',
 ];
 const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
-  title: ['bg-cover', 'title-ink'], lot: ['bg-map', ...WHEEL_ART, ...RELIC_ART], map: ['bg-map', 'fx-cloud', ...WHEEL_ART, ...RELIC_ART],
+  title: ['bg-cover', 'title-ink'], lot: ['bg-map', ...WHEEL_ART, ...RELIC_ART], map: ['bg-map', 'fx-cloud', ...WHEEL_ART, ...RELIC_ART, ...ENEMY_ART],
   battle: BATTLE_ART, offer: BATTLE_ART, realm: BATTLE_ART,
   event: ['bg-map', 'fx-cloud', 'ui-ingot', ...WHEEL_ART, ...RELIC_ART],
   tune: ['bg-map', ...WHEEL_ART, ...RELIC_ART], settlement: ['bg-peak', 'end-victory', 'end-defeat', ...WHEEL_ART, ...RELIC_ART],
@@ -107,9 +108,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let press: { face: PressFace; age: number; releasing: boolean } | undefined;
   let modalAge = 1;
   let detailAge = 1;
-  let panelAge = 1;
   let cardFaces: PressFace[] = [];
-  const mapPanel = new Container();
   let stage = makeStage(platform.viewport());
   let run: Run | null = null;
   const readOnlyStorage = () => { try { return Run.isProfileReadOnly(platform.storage); } catch { return false; } };
@@ -151,8 +150,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let vibrationAt = -Infinity;
   let vibrationMs = 0;
   let eventSlot: SlotIndex = 0;
-  let routeArea: Box | undefined;
-  let selectedNode: NodeId | null = null;
   let selectedCard: number | null = null;
   let tune: TuneDraft | undefined;
   let rows: ReturnType<typeof tuneRows> = [];
@@ -166,7 +163,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   const debugEnabled = platform.launchQuery().debug === '1';
   let lotRevealed = false;
   let revealedAt = -1;
-  let restTuning = false;
   let stats = emptyStats();
   const streak = { combo: 0, lastKill: -1000 };
   /** This session's latest profile: carried across the title screen even when it could not be saved. */
@@ -201,7 +197,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       platform.audio.unlock();
       if (!restoreExpedition) {
         const previous = { run, stats, streak: { ...streak }, lastVoidedMilli, tune, bagPage, eventSlot,
-          selectedCard, selectedNode, stagedSlots, swaps: [...swaps], timeScale, holdPresentation };
+          selectedCard, stagedSlots, swaps: [...swaps], timeScale, holdPresentation };
         const destination = scene === 'battle' && !run?.battle ? afterBattle : scene === 'loading' ? 'title' : scene;
         restoreExpedition = () => {
           restoreExpedition = undefined;
@@ -210,7 +206,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           simBacklog = simResidue = simStall = 0;
           pause(destination === 'battle');
           void show(destination, () => {
-            ({ tune, bagPage, eventSlot, selectedCard, selectedNode, stagedSlots } = previous);
+            ({ tune, bagPage, eventSlot, selectedCard, stagedSlots } = previous);
             swaps.splice(0, swaps.length, ...previous.swaps);
           });
         };
@@ -229,8 +225,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   });
 
   const clear = (layer: Container) => {
-    // mapPanel is a long-lived layer: detach it, never destroy it.
-    for (const child of layer.removeChildren()) if (child !== mapPanel) child.destroy({ children: true });
+    for (const child of layer.removeChildren()) child.destroy({ children: true });
   };
 
   function play(sound: Sound, heavy = false, ms = sound === 'tooth' ? 10 : 0) {
@@ -363,7 +358,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     lastVoidedMilli = 0;
     streak.combo = 0;
     streak.lastKill = -1000;
-    lotRevealed = false;
+    // A returning player sees the rolled omen on the opening cards, with no extra confirmation.
+    lotRevealed = run.state.phase === 'lot' && safeApply({ op: 'draw_lot' });
+    if (lotRevealed) run.drainEvents();
     void show(run.state.phase);
   }
 
@@ -446,7 +443,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     cardFaces = [];
     rows = [];
     nodes = [];
-    routeArea = undefined;
     sheet = undefined;
     updateMotion = undefined;
     hudUpdate = undefined;
@@ -543,14 +539,13 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     }
     if (scene === 'map') {
       screenBackdrop(content, art, stage, 'bg-map', .33);
-      const route = routeMap(content, art, stage, run, add,
-        () => { restTuning = false; void show('tune'); });
-      nodes = route.nodes;
-      routeArea = route.area;
-      content.addChild(mapPanel);
-      drawNodePanel();
+      nodes = routeMap(content, art, stage, run, add, () => void show('tune')).nodes;
+      for (const { id, rect, face } of nodes) {
+        buttons.push({ id: 'node-' + id, ...rect, face, action: () => dispatch({ op: 'choose_node', targetNodeId: id }) });
+      }
+      wheelView = new WheelView(art);
+      content.addChild(wheelView.root);
       hudUpdate = hud(content, stage, run, add, () => pause(true));
-      if (run.saveDetached) label(content, COPY.ui.saveDetached, cx, y + 50, { size: 12, color: C.warn, wrap: w - 40 });
       return;
     }
     if (scene === 'tune' && tune) {
@@ -573,8 +568,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       }, false);
       add('confirm', COPY.ui.confirm, { x: x + width + 12, y: by, w: width, h: M.btnH }, () => {
         for (const edit of tune!.edits) safeApply(edit);
-        if (restTuning) dispatch({ op: 'choose_event', optionId: 'restTune' });
-        else void show('map');
+        void show('map');
       });
       if (bagPage !== null) {
         buttons = [];
@@ -602,17 +596,19 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       screenBackdrop(content, art, stage, 'bg-map', .43);
       hudUpdate = hud(content, stage, run, add, () => pause(true));
       eventScreen(content, art, stage, run, eventSlot, add, command => {
-        if (command.op === 'choose_event' && command.optionId === 'restTune') {
-          restTuning = true;
-          void show('tune');
-          return;
-        }
         notice = null;
-        if (!dispatch(command)) {
+        if (!dispatch(command) && run) {
           const id = command.op === 'choose_event' ? command.optionId : 'buy';
-          notice = id === 'hone' ? '请选择尚未开锋的法宝' : id === 'salvage' ? '须保留至少一件攻击法宝' :
-            id === 'dispel' ? '需要墨云与足够灵石' : id === 'refresh' ? '灵石不足' :
-            id === 'buy' ? '灵石或行囊不足，可选空槽' : COPY.hints.bagFull;
+          const item = command.op === 'buy' ? run.state.offers[command.index] : id === 'reforge' ? run.state.offers[0] : null;
+          if (id === 'refresh' || (id === 'buy' && item && run.state.spiritStones < run.price(item))) notice = '灵石不足';
+          else if (item?.kind === 'mod' && !run.canEquipMod(item.id, eventSlot)) notice = COPY.ui.passiveModForbidden;
+          else if (item?.kind === 'art' && !run.canEquipArt(item.id, eventSlot)) {
+            notice = run.state.slots[eventSlot].mod ? COPY.ui.passiveModForbidden : COPY.ui.passiveLimit;
+          } else if (id === 'hone') notice = '请选择尚未开锋的法宝';
+          else if (id === 'salvage') notice = '须保留至少一件攻击法宝';
+          else if (id === 'heal') notice = '山门气血已满，可选吐纳或散劫';
+          else if (id === 'restTune') notice = '已无劫云';
+          else notice = COPY.hints.bagFull;
           noticeUntil = age + 1.8;
         }
         if (scene === 'event') { refresh(); animate(0); }
@@ -680,10 +676,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;
     bagPage = null;
-    if (next === 'map') selectedNode = null;
     if (next === 'event' && run) {
       const kind = run.currentNode?.kind;
-      eventSlot = ((kind === 'dojo' || kind === 'market') ?
+      eventSlot = (kind === 'market' ?
         run.state.slots.find(slot => !slot.art)?.index : undefined) ?? run.state.activeSlotIndex;
     }
     if (next !== 'offer' && next !== 'realm') {
@@ -757,8 +752,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           PASSIVE_FORBIDDEN_MODS.includes(run.state.slots[command.slotIdx].mod!) ? COPY.ui.passiveModForbidden : COPY.ui.passiveLimit;
         noticeUntil = age + 1.8;
         refresh();
-      } else if (offer?.kind === 'art') {
-        notice = COPY.hints.bagFull;
+      } else if (offer?.kind === 'art' || offer?.kind === 'mod') {
+        notice = offer.kind === 'art' ? COPY.hints.bagFull : COPY.ui.passiveModForbidden;
         noticeUntil = age + 1.8;
         refresh();
       }
@@ -786,7 +781,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     if (scene === 'battle' && !run?.battle) return false;
     if (!safeApply(command)) return false;
     afterWork();
-    if (command.op === 'choose_node' && scene === 'map' && run?.state.phase === 'map') void show('map');
     return true;
   }
 
@@ -801,7 +795,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       clear(hover);
       afterBattle = events.some(event => event.type === 'realm') ? 'realm' : run.state.phase;
       slowRemaining = .94;
-    } else if (scene === 'tune' ? run.state.phase === 'map' && restTuning : run.state.phase !== scene) {
+    } else if (scene !== 'tune' && run.state.phase !== scene) {
       void show(run.state.phase);
     }
   }
@@ -839,7 +833,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   function animate(dt: number) {
     age += dt;
     enter(content, scene === 'battle' ? 1 : age, .035);
-    if (mapPanel.children.length) enter(mapPanel, panelAge += dt, .1);
     if (pointer?.held) enter(hover, detailAge += dt, .12);
     else enter(hover, 1, 0);
     if (!run) { updateMotion?.(age); return; }
@@ -851,8 +844,19 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       lift = target + (lift - target) * Math.exp(-dt * 4 / T.liftWheel);
       if (timeScale !== 1 || !run.battle) battleView?.advanceFeedback(Math.round(dt * 1e6));
       wheel = battleView?.draw(stage, dt, lift, drag, scene === 'battle', swaps.length ? stagedSlots : undefined);
-    } else if (scene === 'event') {
-      wheel = wheelView?.draw(stage, run, age, dt, 0, null, { selected: eventSlot, simple });
+    } else if ((scene === 'map' || scene === 'event') && wheelView) {
+      const { scale, center } = routeWheel(stage, scene === 'map');
+      wheel = wheelView.draw(stage, run, age, dt, stage.layout.wheelY - center, null,
+        { selected: scene === 'event' ? eventSlot : null, simple });
+      wheelView.root.pivot.copyFrom(wheel.center);
+      wheelView.root.position.copyFrom(wheel.center);
+      wheelView.root.scale.set(scale);
+      // Hit tests and long-press details use stage coordinates.
+      for (const slot of wheel.slots) {
+        slot.x = wheel.center.x + (slot.x - wheel.center.x) * scale;
+        slot.y = center + (slot.y - center) * scale;
+        slot.radius *= scale;
+      }
     } else if (scene === 'tune' && tune) {
       const moving = new Map<SlotIndex, Point>();
       const lastRow = rows[rows.length - 1];
@@ -931,12 +935,11 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         else if (slot !== undefined && (scene === 'offer' || scene === 'tune')) drag = { kind: 'slot', index: slot };
         else if (scene === 'battle' && wheel && (slot !== undefined || within(p, wheel.center, stage.layout.ringR + stage.layout.slotR))) {
           drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started);
-        } else if (scene === 'map' && routeArea && contains(routeArea, p)) drag = { kind: 'map' };
+        }
         if (drag.kind === 'card') face = cardFaces[drag.index];
-        else if (drag.kind === 'map') face = nodeAt(p)?.face;
         else if (slot !== undefined) {
           face = rows.find(row => contains(row, p))?.face ??
-            (scene === 'tune' || scene === 'event' ? wheelView : battleView?.wheel)?.slotFace(slot);
+            (wheelView ?? battleView?.wheel)?.slotFace(slot);
         }
       }
       resetPress();
@@ -946,7 +949,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         if (paused) { app.start(); app.render(); }
       }
       pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation,
-        inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer', 'event'].includes(scene) ? undefined : slot };
+        inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer', 'event', 'map'].includes(scene) ? undefined : slot };
       return;
     }
     if (!pointer || p.id !== pointer.id) return;
@@ -1018,23 +1021,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     animate(0);
   }
 
-  /** Redraws only the selected-node panel (never the whole route, which leaks GL buffers in Pixi 8.12). */
-  function drawNodePanel() {
-    clear(mapPanel);
-    buttons = buttons.filter(b => b.id !== 'enter');
-    if (!run || scene !== 'map') return;
-    for (const node of nodes) node.selection.visible = node.id === selectedNode;
-    panelAge = 0;
-    nodePanel(mapPanel, stage, run, selectedNode, (layer, id, title, rect, action) => {
-      buttons.push({ id, ...rect, action, face: button(layer, rect, title, true) });
-    }, id => dispatch({ op: 'choose_node', targetNodeId: id }));
-  }
-
-  function nodeAt(p: Point) {
-    return nodes.find(n => n.visible && (within(n, p, n.radius) ||
-      (Math.abs(n.x - p.x) <= 51 && p.y >= n.y + n.radius - 9 && p.y <= n.y + n.radius + 18)));
-  }
-
   function slotAt(p: Point) {
     return wheel?.slots.find(slot => within(slot, p, slot.radius));
   }
@@ -1044,8 +1030,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       if (drag.move(at, performance.now())) play('tooth');
     } else if (drag.kind === 'book') {
       scrollBook(drag.offset + start.y - at.y, true);
-    } else if (drag.kind === 'map') {
-      if (selectedNode) { selectedNode = null; drawNodePanel(); }
     } else if (drag.kind === 'slot' && tune && atlas) {
       if (!hover.children.length) {
         const ghost = new Container();
@@ -1100,15 +1084,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       return;
     }
     if (paused || !run) return;
-    if (scene === 'map') {
-      const node = nodeAt(p);
-      if (node) {
-        selectedNode = node.id;
-        play('tap');
-        drawNodePanel();
-      }
-      return;
-    }
     const slot = slotAt(p);
     if (scene === 'event' && slot) {
       eventSlot = slot.index;
@@ -1300,7 +1275,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         tuneRows: rows.map(({ row, face, ...r }) => box(r)), tuneSelected: tune?.selected ?? null,
         tuneMoving: !!tuneMotion, bookOffset, bookSections: book?.offsets.length ?? 0,
         cards: cards.map(box), slots: wheel?.slots.map(circle) ?? [], dantian: wheel ? point(wheel.center) : null,
-        nodes: nodes.map(({ face, selection, ...n }) => circle(n)), enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
+        nodes: nodes.map(({ face, rect, ...n }) => ({ ...n, open: true, visible: true, rect: box(rect),
+          ...point({ x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 }) })),
+        enemies: scene === 'battle' ? battleView?.enemies.map(box) ?? [] : [],
         clouds: scene === 'battle' ? battleView?.cloudTargets.map(box) ?? [] : [],
       });
     },
@@ -1312,7 +1289,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         phase: s.phase, frame: s.frame, realm: s.realm, runId: s.runId, currentNode: s.currentNodeId,
         visited: s.visitedNodeIds, available: s.visibleNodeIds, stones: s.spiritStones, hp: b?.gateHp ?? s.gateHp,
         nodeKind: run.currentNode?.kind, ruins: s.ruins, world: s.worldState, guardMs: b?.guardRemainingMs,
-        affairs: s.worldState.unfinishedAffairs.length, top: b?.wheel.top ?? s.activeSlotIndex, pipePending: b?.wheel.pipePending,
+        top: b?.wheel.top ?? s.activeSlotIndex, pipePending: b?.wheel.pipePending,
         puzzleLock: b?.wheel.puzzleLockActive, ultimate: b?.wheel.canUseUltimate, flow: b?.wheel.dantianTotalMilli,
         time: b?.elapsedMs, lock: b?.lockId, cloudLock: b?.cloudLock, breakWindow: b?.breakWindow,
         enemies: b?.enemies, clouds: b?.clouds,

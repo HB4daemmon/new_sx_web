@@ -83,23 +83,23 @@ export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'boss', 'cave
 export type EnemyId = typeof ENEMY_IDS[number];
 
 export const NODE_IDS = [
-  'n1_firstFight', 'n2a_crowTide', 'n2b_bannerHunt', 'a1_market', 'a1_dojo', 'a1_ruins',
-  'a1_forge', 'a1_spring', 'a1_elite', 'n4_mountainLord',
-  'a2_pass', 'a2_market', 'a2_ruins', 'a2_patrol', 'a2_dojo', 'n7_eliteBreak',
+  'n1_firstFight', 'n1_batRaid', 'n2a_crowTide', 'n2b_bannerHunt', 'a1_ruins',
+  'a1_forge', 'a1_market', 'a1_spring', 'n4_mountainLord',
+  'a2_pass', 'a2_patrol', 'n7_eliteBreak', 'a2_market', 'a2_ruins',
   'a2_spring', 'a2_forge', 'a2_tide', 'n8_caveKing',
-  'n9_harvest', 'n10_heartDemon', 'a3_dojo', 'a3_market', 'a3_ruins', 'a3_patrol',
+  'n9_harvest', 'a3_patrol', 'n10_heartDemon', 'a3_market', 'a3_ruins',
   'a3_spring', 'a3_forge', 'a3_elite', 'n12_tribulation',
 ] as const;
 export type NodeId = typeof NODE_IDS[number];
 
 export const CHOICE_IDS = [
-  'refresh', 'dispel', 'leave', 'hone', 'reforge', 'salvage',
-  'sword', 'thunder', 'overflow', 'seal', 'explore', 'pact', 'withdraw', 'heal', 'restFill', 'restTune',
+  'refresh', 'leave', 'hone', 'reforge', 'salvage',
+  'explore', 'pact', 'withdraw', 'heal', 'restFill', 'restTune',
 ] as const;
 export type ChoiceId = typeof CHOICE_IDS[number];
 
-export const FACTION_IDS = ['righteous', 'market', 'wild'] as const;
-export type FactionId = typeof FACTION_IDS[number];
+/** The shared copy schema still declares a faction table. This expedition has no factions. */
+export type FactionId = never;
 
 export const REALM_IDS = ['lianqi', 'zhuji', 'jindan'] as const; // 练气 / 筑基 / 金丹
 export type RealmId = typeof REALM_IDS[number];

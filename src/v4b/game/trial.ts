@@ -106,7 +106,7 @@ export class TrialBattle extends Battle {
 
   clearField() {
     if (this.enemies.some(enemy => enemy.kind === 'heartDemon')) this.unlockPuzzle();
-    this.enemies.length = this.projectiles.length = this.zones.length = 0;
+    this.enemies.length = this.projectiles.length = this.enemyProjectiles.length = this.zones.length = 0;
     this.cloudLock = this.lockId = null;
     this.syncBreakWindow();
   }
@@ -114,7 +114,7 @@ export class TrialBattle extends Battle {
   summon(kind: typeof SPAWNS[number]) {
     if (kind === 'crow') {
       for (let i = 0; i < 6; i++) this.spawn(kind, i % 3, i < 3 ? .38 : .15);
-    } else this.spawn(kind, 1, .35);
+    } else this.spawn(kind, 1, kind === 'banner' ? .2 : .35);
   }
 }
 

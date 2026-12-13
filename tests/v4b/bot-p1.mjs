@@ -45,7 +45,7 @@ export function fight(run) {
   run.step(0.25);
 }
 
-export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 === 0, storage, style = 'rotation' } = {}) {
+export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, style = 'rotation' } = {}) {
   // The input generator has its own stream so random gestures never reroll game outcomes.
   const inputs = createStreams(seed);
   let pulse = 0;
@@ -55,21 +55,19 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, escort = seed % 3 
     const { phase } = run.state;
     if (phase === 'map') {
       const available = run.availableNodes;
-      const target = available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
+      const target = available.find(node => node.id === (bats ? 'n1_batRaid' : 'n1_firstFight')) ??
+        available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
         available.find(node => node.id === 'n10_heartDemon') ??
-        available.find(node => node.kind === (escort ? 'dojo' : 'ruins')) ??
-        available.find(node => node.kind === 'spring') ?? available[0];
-      run.apply({ op: 'choose_node', targetNodeId: target.id });
+        available.find(node => node.kind === 'ruins' || node.kind === 'spring') ?? available[0];
+      if (!run.apply({ op: 'choose_node', targetNodeId: target.id })) throw new Error('Invalid route ' + target.id);
     } else if (phase === 'event') {
       const kind = run.currentNode.kind;
-      const honeSlot = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
-      const emptySlot = run.state.slots.find(slot => !slot.art)?.index;
-      const slotIdx = kind === 'dojo' ? emptySlot : honeSlot;
-      const optionId = { forge: honeSlot === undefined ? 'reforge' : 'hone', spring: 'restFill',
-        dojo: 'sword', ruins: 'withdraw', market: 'leave' }[kind];
+      const slotIdx = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
+      const optionId = { forge: slotIdx === undefined ? 'reforge' : 'hone', spring: 'restFill',
+        ruins: 'withdraw', market: 'leave' }[kind];
       if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {
-      const index = run.currentNode.id === 'n1_firstFight' ? 0 : run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
+      const index = run.currentNode.step === 1 ? 0 : run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
       run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index });
     } else if (phase === 'battle') {
       if (style === 'rotation') fight(run);

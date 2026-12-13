@@ -296,13 +296,15 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
   for (const seed of [1, 2, 3, 4, 5, 6, 17, 42]) {
     const { run, milestones } = playFirstRun(seed);
     assert.equal(run.state.settlement.won, true, `seed ${seed}`);
-    assert.equal(run.state.visitedNodeIds.length, 15);
+    assert.equal(run.state.visitedNodeIds.length, 12);
+    assert.deepEqual([3, 7, 11].map(i => run.state.visitedNodeIds[i]),
+      ['n4_mountainLord', 'n8_caveKing', 'n12_tribulation']);
     assert.deepEqual(milestones.filter(event => event.type === 'realm').map(event => event.id), ['zhuji', 'jindan']);
     assert.ok(milestones.some(event => event.type === 'break'));
     assert.ok(milestones.some(event => event.type === 'break' && event.slotIdx === undefined));
     assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
     assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
-    assert.equal(run.state.worldState.unfinishedAffairs.length, 0);
+    assert.equal(run.state.worldState.tribulationClouds, 3);
     assert.ok(run.state.frame * 10 >= 270_000 && run.state.frame * 10 <= 520_000);
     assert.equal(run.profile.clearedAct3Count, 1);
   }
@@ -763,7 +765,7 @@ test('random save mutations cannot throw or resume an unreachable frontier', () 
       const { state } = resumed;
       const graph = createMap(state.isFirstRunCurated, createStreams(state.seed));
       assert.deepEqual(state.actGraph, graph);
-      let frontier = ['n1_firstFight'];
+      let frontier = ['n1_firstFight', 'n1_batRaid'];
       let entry = frontier;
       for (const id of state.visitedNodeIds) {
         assert.ok(frontier.includes(id));

@@ -2,13 +2,12 @@
 // Strict adherence to 05/07 design docs, 393px portrait budgets, and compliance terminology.
 import type { Copy } from './copy-schema.js';
 
-const market = { title: '仙家坊市', intro: '购宝、换货或散劫。灵石不足可签灵债契，限两战还清。' };
-const forge = { title: '器炉洞天', intro: '点选玉轮一槽，开锋、重铸拓窍或熔宝换取灵石。' };
-const dojo = { title: '悟道碑林', intro: '择一脉受传承，立护送誓。客剑助战，再访正道还可散劫。' };
-const ruins = { title: '古修秘境', intro: '首层稳获灵石与拓窍，深探可得上品，亦可能招来伏兵与劫云。' };
-const spring = { title: '灵泉洞府', intro: '引泉回血、吐纳满珠或散劫调阵，只取其一。' };
-const elite = { title: '镇妖破禁', intro: '击破重甲守卫，得80额外灵石，择上品奇珍或拓窍。', bannerSub: '守住红封，待破绽一击碎甲' };
-const patrol = { title: '山野伏妖', intro: '三路妖潮，镇守山门。斩妖取灵石，战后三选一。', bannerSub: '飞剑破阵，离火清群' };
+const market = { title: '仙家坊市', intro: '花灵石买宝' };
+const forge = { title: '器炉洞天', intro: '开锋或镶拓窍' };
+const ruins = { title: '古修秘境', intro: '拿灵石和拓窍' };
+const spring = { title: '灵泉洞府', intro: '回血或蓄红封' };
+const elite = { title: '镇妖破禁', intro: '得80石选上品', bannerSub: '趁破绽用重剑碎甲' };
+const patrol = { title: '山道伏妖', intro: '战利品三选一', bannerSub: '离火清群，重剑破甲' };
 
 export const COPY: Copy = {
   ui: {
@@ -31,15 +30,15 @@ export const COPY: Copy = {
     confirm: '确认',
     stones: '灵石',
     hp: '山门',
-    clouds: '墨云',
-    unresolved: '未了事',
+    clouds: '劫云',
+    unresolved: '',
     realm: '境界',
     act: '幕',
     pickOne: '选择奖励',
     drawLot: '摇一签',
     lotTitle: '山门问签',
     lotHint: '抽取一支灵签，查看本次历练的机缘',
-    mapHint: '点亮起的印信择路，向上破境',
+    mapHint: '点一张路标，直接出发',
     offerHint: '轻点选择，再点一次收取。长按查看详情',
     equipHint: '点槽位装配，或再点卡片收入行囊',
     relicHint: '再点一次卡片，收取这件奇珍',
@@ -183,43 +182,43 @@ export const COPY: Copy = {
       name: '青冥飞剑',
       short: '飞剑',
       verb: '斩',
-      tiers: ['单剑快刺（1主弹）', '穿列三剑（2主弹）', '满路青朱剑雨（3主弹）'],
-      flavor: '剑气如水，坐镇顶位便连绵不绝',
+      tiers: ['全场单剑追击', '双剑追击，连破两层符盾', '三剑齐刺，锁头直取后排'],
+      flavor: '全场追击，剑剑拆符盾。难穿重甲，怕群妖分路',
     },
     fire: {
       name: '离火阵',
       short: '离火',
       verb: '落',
-      tiers: ['单路火舌焚敌', '双路连焰灼烧', '封门三路火海，减速灼烧'],
-      flavor: '南明离火落道成墙，专克群妖冲阵',
+      tiers: ['中近程一路焚敌减速', '双路烈焰拦截疾冲', '三路火海，减速六成持续1.1秒'],
+      flavor: '中近程铺火拦群妖，烧不到远处的幡主',
     },
     bell: {
       name: '护山玉钟',
       short: '玉钟',
       verb: '罩',
-      tiers: ['微震击退近身妖物', '震退并补1层青钟护盾', '全线重钟大退敌'],
-      flavor: '钟声一起山门自稳，护身稳阵两不误',
+      tiers: ['震退近门妖物', '震退并补1层青钟护盾', '护圈扩大，强震退并补盾'],
+      flavor: '钟声震退扑门妖物，护盾可挡灵弹',
     },
     greatsword: {
       name: '破岳重剑',
       short: '重剑',
       verb: '斩',
-      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：纵劈穿轻甲斩首', '满红破封：巨剑天降碎重甲震后排'],
-      flavor: '重剑无锋，蓄满红封一剑劈开铁壁',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释，破重甲击退', '满红碎重甲，打断蓄力并重击退'],
+      flavor: '一剑破重甲，趁敌蓄力断招。先用连击拆符盾',
     },
     thunder: {
       name: '九霄雷印',
       short: '雷印',
       verb: '雷',
-      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：粗雷劈最高血3怪', '满红破封：全屏九道紫霄天雷连劈'],
-      flavor: '引九霄清雷入印，群妖强敌一并扫清',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释，三雷跨路破甲', '全场九雷连劈，优先后排幡主'],
+      flavor: '雷随锁头瞬落，跨路破甲，先劈幡主与蓄力强敌',
     },
     pearl: {
       name: '定风珠',
       short: '风珠',
       verb: '定',
-      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释：半场定身1.0秒', '满红破封：全场停步1.5秒并消敌弹'],
-      flavor: '一珠压定八方风波，弹雨与妖阵皆止',
+      tiers: ['青瓷蓄势，满三阶亲点破封', '悬封提前释，全场冰封1秒', '全场冰封1.5秒，消去敌方灵弹'],
+      flavor: '冰封时及解冻后3秒内，妖物受到的伤害增加35%',
     },
     stamp: {
       name: '翻山铜印',
@@ -473,106 +472,84 @@ export const COPY: Copy = {
   },
 
   enemies: {
-    crow: { name: '墨鸦', line: '成群俯冲的寻常山妖' },
-    bat: { name: '鬼蝠', line: '之字疾掠，飘忽难捉' },
-    fox: { name: '赤狐', line: '脚程飞快，直扑山门' },
-    golem: { name: '玄铁石傀', line: '身披重甲，须破甲重击' },
-    banner: { name: '招魂幡主', line: '止步后排摇幡，宜锁头速斩' },
-    boss: { name: '山君', line: '百兽之长，啸震山林！' },
-    caveKing: { name: '古窟妖王', line: '盘踞幽窟百载，威压如山！' },
+    crow: { name: '墨鸦', line: '成群扑来，最怕三路火海' },
+    bat: { name: '鬼蝠', line: '分路疾掠，雷链可扫蝠群' },
+    fox: { name: '疾风赤狐', line: '闪光后疾冲，减速可截住它' },
+    golem: { name: '玄铁石傀', line: '重甲缓行，宜用重剑破甲' },
+    banner: { name: '招魂幡主', line: '后排蓄力发弹召鸦，锁头连击拆符盾' },
+    boss: { name: '山君', line: '重甲压阵，蓄力时可用红封打断' },
+    caveKing: { name: '古窟洞主', line: '盘踞幽窟百载，威压如山！' },
     heartDemon: { name: '本我心魔', line: '照见你手中招式，破妄方得大道' },
   },
 
   nodes: {
     n1_firstFight: {
-      title: '山门试锋',
-      intro: '初下山门正逢墨鸦与石傀挡道，借机试手拨盘、换岗与破甲。',
-      banner: '山门试锋',
-      bannerSub: '拨转玉轮，蓄红重剑碎石傀重甲',
+      title: '山门试锋', intro: '可选石狮挡伤',
+      banner: '山门试锋', bannerSub: '拨转玉轮，蓄红重剑碎石傀重甲',
+    },
+    n1_batRaid: {
+      title: '夜蝠袭林', intro: '可选铜铃引雷',
+      banner: '夜蝠袭林', bannerSub: '转出离火阵，迎击成群鬼蝠',
     },
     n2a_crowTide: {
-      title: '快鸦蔽空',
-      intro: '山道上空墨鸦成阵疾冲，火海连烧正趁手，清得越快越痛快。',
-      banner: '墨鸦袭道',
-      bannerSub: '快妖成潮，离火铺路稳守阵门',
+      title: '快鸦蔽空', intro: '战利品三选一',
+      banner: '墨鸦袭道', bannerSub: '快妖成潮，离火铺路稳守阵门',
     },
     n2b_bannerHunt: {
-      title: '斩幡清源',
-      intro: '招魂幡主缩在后排摇幡召鸦，点怪锁头先斩源头最省力。',
-      banner: '幡主拦路',
-      bannerSub: '轻点后排幡主，锁头斩断妖源',
+      ...elite, title: '斩幡清源', banner: '幡主拦路', bannerSub: '轻点后排幡主，锁头斩断妖源',
     },
-    a1_market: market, a1_dojo: dojo, a1_ruins: ruins, a1_forge: forge, a1_spring: spring, a1_elite: elite,
+    a1_market: market, a1_ruins: ruins, a1_forge: forge, a1_spring: spring,
     n4_mountainLord: {
-      title: '山君破境',
-      intro: '啸声震落松针，重甲山君踞道拦关！斩破此劫便可迈入筑基。',
-      banner: '山君临门',
-      bannerSub: '蓄满红封破重甲，一战踏入筑基',
+      title: '山君拦路', intro: '击败山君，突破筑基',
+      banner: '山君临门', bannerSub: '蓄满红封破重甲，一战踏入筑基',
     },
     a2_pass: { ...patrol, title: '古道妖影' }, a2_market: market, a2_ruins: ruins,
     a2_patrol: { ...patrol, title: '幽谷招魂', bannerSub: '锁定幡主，先斩后排' },
-    a2_dojo: { ...dojo, title: '宗门道场' }, n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge,
-    a2_tide: { ...patrol, title: '万妖奔袭' },
+    n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge,
+    a2_tide: { ...patrol, title: '万妖奔袭', bannerSub: '离火清群，守住三路' },
     n8_caveKing: {
-      title: '古窟妖王',
-      intro: '幽窟深处妖气翻涌，古窟妖王统众而来。克此大敌即成金丹双灵河！',
-      banner: '古窟妖王',
-      bannerSub: '克此妖王破境金丹，开双灵河',
+      title: '古窟洞主', intro: '击败洞主，凝结金丹',
+      banner: '古窟洞主', bannerSub: '克此妖王破境金丹，开双灵河',
     },
     n9_harvest: {
-      title: '灵河试锋',
-      intro: '初结金丹灵气奔涌，正好借漫山妖潮试遍周身法宝，痛快清场！',
-      banner: '金丹灵河',
-      bannerSub: '双河灌顶，尽情倾泻满盘剑雨',
+      title: '灵河试锋', intro: '战利品三选一',
+      banner: '金丹灵河', bannerSub: '双河灌顶，尽情倾泻满盘剑雨',
     },
     n10_heartDemon: {
-      title: '本我心魔',
-      intro: '镜湖照出执剑身影，心魔借你旧招来试道心。入阵禁制先散跨战红封。',
-      banner: '镜湖问心',
-      bannerSub: '入阵红封归零，破妄方见真我',
+      ...elite, title: '本我心魔', banner: '镜湖问心', bannerSub: '入阵红封归零，点破绽解封',
     },
-    a3_dojo: dojo, a3_market: market, a3_ruins: ruins, a3_forge: forge, a3_spring: spring,
-    a3_patrol: patrol, a3_elite: elite,
+    a3_market: market, a3_ruins: ruins, a3_forge: forge, a3_spring: spring,
+    a3_patrol: { ...patrol, title: '妖幡引魂', bannerSub: '点后排幡主，阻断召唤' },
+    a3_elite: elite,
     n12_tribulation: {
-      title: '九霄渡劫',
-      intro: '九霄墨云压顶，天劫法相降临！拆散云结或强攻法相，渡过便成飞升！',
-      banner: '九霄天劫',
-      bannerSub: '顶住墨云天雷，破劫直上九霄',
+      title: '九霄渡劫', intro: '渡过天劫，飞升通关',
+      banner: '九霄天劫', bannerSub: '点劫云锁定，提前击散天雷',
     },
   },
 
   choices: {
-    refresh: { name: '换一架', desc: '重置三件货品' },
-    dispel: { name: '散劫', desc: '消一朵渡劫墨云' },
+    refresh: { name: '换一架', desc: '刷新三件货品' },
     leave: { name: '离坊', desc: '保留灵石，继续上路' },
-    hone: { name: '开锋淬炼', desc: '法宝开锋，威力提高25%' },
-    reforge: { name: '重铸拓窍', desc: '原拓窍拆回行囊' },
-    salvage: { name: '熔宝化石', desc: '销毁法宝，保留槽上拓窍' },
-    sword: { name: '飞剑', desc: '以剑化影' },
-    thunder: { name: '雷法', desc: '引雷贯阵' },
-    overflow: { name: '溢灵', desc: '借灵渡窍' },
-    seal: { name: '红封', desc: '蓄满破禁' },
-    explore: { name: '再探深一层', desc: '或遇伏兵、伤及山门、染上劫云' },
-    pact: { name: '签魔契取宝', desc: '多取一件上品，添一云，下战招伏兵' },
+    hone: { name: '开锋', desc: '法宝威力提高25%' },
+    reforge: { name: '镶拓窍', desc: '替换的拓窍放回行囊' },
+    salvage: { name: '熔铸', desc: '销毁法宝，保留槽上拓窍' },
+    explore: { name: '深入一层', desc: '冒险取宝，山门可能受损' },
+    pact: { name: '再取一宝', desc: '再拿一件上品奇珍，渡劫时多一道雷' },
     withdraw: { name: '见好就收', desc: '带走所得，退出秘境' },
     heal: { name: '引泉疗伤', desc: '恢复山门最大气血的35%' },
-    restTune: { name: '散劫清心', desc: '消一朵墨云，免费调阵易位' },
-    restFill: { name: '闭关吐纳', desc: '聚灵珠与一格红封蓄满入战' },
+    restTune: { name: '散去劫云', desc: '消一朵劫云，渡劫少一道雷' },
+    restFill: { name: '闭关吐纳', desc: '蓄满丹田和一格红封' },
   },
 
-  factions: {
-    righteous: { name: '正道', bond: '护送灵药，客剑助阵，胜后赏25灵石', feud: '失信于宗门' },
-    market: { name: '坊市', bond: '如期还债，货品减价10灵石', feud: '商盟拒赊，每件加价20灵石' },
-    wild: { name: '山野', bond: '不扰古冢，下战得赏，深探风险降低', feud: '惊动守墓人，深探风险提高' },
-  },
+  factions: {},
 
   diagnostics: {
-    gateLeak: '第{node}节点阵门失血 {hp} 点：下次先蓄红封破甲或先退近怪',
+    gateLeak: '第{node}步山门失血 {hp} 点：下次先蓄红封破甲或先退近怪',
     slowRed: '携 {count} 枚红封，均需 {avgSec} 秒才满：早补溢渡或双溢窍',
     nearSet: '已凑齐 {have}，仅差 {need} 便成联动：下趟留槽或跳过待它',
     unusedDantian: '满珠候机共 {sec} 秒，可点盘心提前释放剑雨',
     skippedLock: '后排 {enemy} 未被锁头放任施压：下次进战先点怪锁头',
-    cloudsHeavy: '渡劫携 {clouds} 朵墨云，试试在坊市或灵泉散劫',
+    cloudsHeavy: '渡劫时有 {clouds} 朵劫云，下次可在灵泉散去一朵',
     overflowWaste: '整趟作废 {points} 点溢灵：早换顶位或配连环玉扣承接',
     passiveLow: '{art} 平均只到 {tier} 阶：起手先冲 5 阶，金星闪时回顶续一口',
   },

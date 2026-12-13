@@ -1,6 +1,12 @@
 import type { ArtId, BodyId, LotId, ModId, PassiveProcId, RelicId, UltId } from './ids.js';
 
 export type ArtKind = 'auto' | 'manual' | 'passive';
+/** z 从远端 0 到阵门 1。战斗判定与地面特效共用边界。 */
+export const FIRE_MIN_Z = .34;
+export const BELL_MIN_Z = { normal: .42, full: .25 };
+export const FOX_DASH = { intervalMs: 2400, windupMs: 480, durationMs: 200, distance: .16 };
+export const BANNER_CAST = { stopZ: .2, intervalMs: 4900, windupMs: 1250, flightMs: 1100 };
+
 export type PassiveBuffTarget = 'swordDamage' | 'thunderDamage' | 'manualDamage' | 'gateDamageTaken' | 'topInflow';
 
 export interface PassiveDef {

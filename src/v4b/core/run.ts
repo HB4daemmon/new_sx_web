@@ -1,14 +1,14 @@
 import { Battle, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
 import type { RelicStacks, TickLedger } from './bus.js';
 import { FrameClock } from './clock.js';
-import { ART, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_LAUNCH_OFFER_LIMIT, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
+import { ART, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
 import { diagnose, settlementHint, type BattleReport, type Diagnosis } from './diagnostics.js';
 import {
-  ART_IDS, BODY_IDS, CHOICE_IDS, DIAG_IDS, FACTION_IDS, LOT_IDS, MOD_IDS, NODE_IDS, REALM_IDS, RELIC_IDS,
-  type ArtId, type BodyId, type ChoiceId, type FactionId, type LotId, type ModId, type NodeId, type RealmId, type RelicId,
+  ART_IDS, BODY_IDS, CHOICE_IDS, DIAG_IDS, LOT_IDS, MOD_IDS, NODE_IDS, REALM_IDS, RELIC_IDS,
+  type ArtId, type BodyId, type ChoiceId, type LotId, type ModId, type NodeId, type RealmId, type RelicId,
 } from './ids.js';
 import { battleSpec, createMap, decisions, isFight, type ActMapGraph, type RunNode } from './map.js';
-import { artOffer, drawLot, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffer, relicOffers, schoolGifts, SCHOOLS, type Offer } from './offers.js';
+import { artOffer, availableArts, drawLot, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffer, relicOffers, type Offer } from './offers.js';
 import { createProfile, isFutureProfile, migrate, settleProfile, type ProfileState, type Storage, type UnlockBatch } from './profile.js';
 import { createStreams, pick, random, stateHash, type RngStreams } from './rng.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-const CONTENT_VERSION = 'v4b-expedition-2';
+const CONTENT_VERSION = 'v4b-expedition-3';
 /** 行囊 holds at most this many spare artifacts. */
 export const BAG_ART_MAX = 3;
 export const RUN_SAVE_KEY = 'v4b.expedition';
@@ -27,18 +27,9 @@ const SKIP_STONES = 15;
 const DEFAULT_ARTS = ['sword', 'fire', 'greatsword'] as const;
 
 type Phase = 'lot' | 'map' | 'battle' | 'event' | 'offer' | 'settlement';
-type Attitude = 'ally' | 'neutral' | 'hostile';
 
-export type UnfinishedAffair = { affairId: NodeId } & (
-  | { faction: 'market'; kind: 'debt'; visitsRemaining: 1 | 2; amount: number }
-  | { faction: 'righteous'; kind: 'escort_vow'; visitsRemaining: 1 }
-  | { faction: 'wild'; kind: 'ambush' | 'wild_gift'; visitsRemaining: 1 }
-);
-
-const ECHOES = ['paid', 'defaulted', 'collected', 'ambushed', 'escorted', 'gift', 'dispelled'] as const;
-export type Echo = typeof ECHOES[number];
-const RISKS = ['safe', 'ambush', 'wound', 'cloud'] as const;
-export type Risk = typeof RISKS[number];
+const RISKS = ['safe', 'wound'] as const;
+type Risk = typeof RISKS[number];
 export const SALVAGE_STONES = 75;
 export const RUINS_STONES = 35;
 
@@ -80,7 +71,7 @@ export interface RunState {
   bagArtifacts: ArtId[];
   bagMods: ModId[];
   honedBag: ArtId[];
-  ruins: { depth: number; mod: ModId; risk: Risk; relic?: RelicId; honed?: ArtId } | null;
+  ruins: { depth: number; mod: ModId; risk: Risk; relic?: RelicId; honed?: ArtId; bonus?: RelicId } | null;
   carryOver: {
     dantianChargeMilli: number;
     pipeMilli: number;
@@ -91,11 +82,9 @@ export interface RunState {
     lastBattleUsedArtifacts: ArtId[];
   };
   worldState: {
-    factions: Record<FactionId, Attitude>;
-    echoes: Echo[];
     tribulationClouds: number;
-    unfinishedAffairs: UnfinishedAffair[];
-    righteousGuestSwordNextFight: boolean;
+    /** The battle banner reads this list. There are no pending events in this ruleset. */
+    readonly unfinishedAffairs: readonly { kind: never }[];
   };
   offers: Offer[];
   battleReports: BattleReport[];
@@ -108,7 +97,7 @@ export type RunCommand = BattleCommand
   | { op: 'draw_lot' }
   | { op: 'choose_node'; targetNodeId: NodeId }
   | { op: 'choose_event'; optionId: ChoiceId; slotIdx?: SlotIndex }
-  | { op: 'buy'; index: number; credit?: boolean; slotIdx?: SlotIndex }
+  | { op: 'buy'; index: number; slotIdx?: SlotIndex }
   | { op: 'choose_offer'; index: number; slotIdx?: SlotIndex }
   | { op: 'skip' }
   | { op: 'swap_slots'; left: SlotIndex; right: SlotIndex }
@@ -176,11 +165,13 @@ const arrayOf = <T>(value: unknown, test: (entry: unknown) => entry is T): value
 const ids = <T>(value: unknown, valid: readonly T[]): value is T[] =>
   arrayOf(value, (entry): entry is T => oneOf(entry, valid));
 
+const openingHand = (graph: ActMapGraph) => graph.filter(node => node.step === 1).map(node => node.id);
+
 function validGraph(value: unknown, expected: ActMapGraph): value is ActMapGraph {
   return Array.isArray(value) && value.length === expected.length && expected.every((node, index) => {
     const saved: unknown = value[index];
     return isRecord(saved) && saved.id === node.id && saved.act === node.act && saved.step === node.step &&
-      saved.kind === node.kind && saved.faction === node.faction && saved.variation === node.variation &&
+      saved.kind === node.kind && saved.trait === node.trait && saved.variation === node.variation &&
       ids(saved.next, NODE_IDS) && saved.next.length === node.next.length &&
       saved.next.every((id, i) => id === node.next[i]);
   });
@@ -244,9 +235,8 @@ function validCommand(command: unknown): command is RunCommand {
     case 'choose_node': return oneOf(command.targetNodeId, NODE_IDS);
     case 'choose_event': return oneOf(command.optionId, CHOICE_IDS) &&
       (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
-    case 'buy': return integer(command.index, 0, 2) && (command.credit === undefined || typeof command.credit === 'boolean') &&
+    case 'buy': case 'choose_offer': return !('credit' in command) && integer(command.index, 0, 2) &&
       (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
-    case 'choose_offer': return integer(command.index, 0, 2) && (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
     case 'swap_slots': return integer(command.left, 0, 4) && integer(command.right, 0, 4) && command.left !== command.right;
     case 'equip': return oneOf(command.kind, ['art', 'mod']) && integer(command.index) && integer(command.slotIdx, 0, 4);
     case 'bind': return integer(command.slotIdx, 0, 4) && integer(command.targetSlotIdx, 0, 4) &&
@@ -274,7 +264,7 @@ function migrateRun(value: unknown): RunState | undefined {
   const expected = createMap(value.isFirstRunCurated, createStreams(value.seed));
   if (!validGraph(value.actGraph, expected) ||
       !ids(value.visibleNodeIds, NODE_IDS) || !ids(value.visitedNodeIds, NODE_IDS)) return;
-  const root = [expected[0].id];
+  const root = openingHand(expected);
   const visited = value.visitedNodeIds;
   let successors = root;
   let entryNodes = root;
@@ -292,35 +282,16 @@ function migrateRun(value: unknown): RunState | undefined {
   const visible = value.phase === 'map' ? successors : value.phase === 'settlement' ? [] : entryNodes;
   if (value.visibleNodeIds.length !== visible.length || value.visibleNodeIds.some((id, i) => id !== visible[i])) return;
   if (!isRecord(value.worldState) || !integer(value.worldState.tribulationClouds, 0, P.CLOUDS_MAX)) return;
-  const world = value.worldState;
+  if (!Array.isArray(value.worldState.unfinishedAffairs) || value.worldState.unfinishedAffairs.length) return;
   if (value.phase === 'battle' && (!current || !isFight(current))) return;
   if (value.phase === 'event' && (!current || isFight(current))) return;
   if (value.phase === 'lot' && current) return;
   if (value.phase === 'offer' && (!current || !isFight(current) || current.id === 'n12_tribulation')) return;
-  const factions = world.factions;
-  const validAffair = (affair: unknown) => {
-    if (!isRecord(affair) || !oneOf(affair.affairId, visited)) return false;
-    const origin = expected.find(n => n.id === affair.affairId)!;
-    if (affair.kind === 'debt') {
-      if (!isRecord(factions) || factions.market === 'hostile') return false;
-      const fee = PRICES.creditFee - (factions.market === 'ally' ? 10 : 0);
-      return origin.kind === 'market' && affair.faction === 'market' &&
-        oneOf(affair.amount, [PRICES.art + fee, PRICES.relic + fee]) && integer(affair.visitsRemaining, 1, 2);
-    }
-    if (affair.visitsRemaining !== 1) return false;
-    return affair.kind === 'escort_vow' ? origin.kind === 'dojo' && affair.faction === 'righteous' :
-      oneOf(affair.kind, ['ambush', 'wild_gift']) && origin.kind === 'ruins' && affair.faction === 'wild';
-  };
-  if (!isRecord(factions) || !FACTION_IDS.every(id => oneOf(factions[id], ['ally', 'neutral', 'hostile'])) ||
-      !ids(world.echoes, ECHOES) || typeof world.righteousGuestSwordNextFight !== 'boolean' ||
-      !Array.isArray(world.unfinishedAffairs) || world.unfinishedAffairs.length > P.MAX_AFFAIRS ||
-      !world.unfinishedAffairs.every(validAffair) ||
-      new Set(world.unfinishedAffairs.map(a => a.faction)).size !== world.unfinishedAffairs.length ||
-      world.righteousGuestSwordNextFight !== world.unfinishedAffairs.some(a => a.kind === 'escort_vow')) return;
   const ruins = value.ruins;
   if (value.phase === 'event' && current?.kind === 'ruins') {
     if (!isRecord(ruins) || !integer(ruins.depth, 1, 3) || !oneOf(ruins.mod, MOD_IDS) || !oneOf(ruins.risk, RISKS) ||
-      (ruins.relic !== undefined && !oneOf(ruins.relic, HIGH_RELICS)) ||
+      (ruins.depth === 1 ? ruins.relic !== undefined : !oneOf(ruins.relic, HIGH_RELICS)) ||
+      (ruins.depth === 3 ? !oneOf(ruins.bonus, HIGH_RELICS) : ruins.bonus !== undefined) ||
       (ruins.honed !== undefined && !oneOf(ruins.honed, ART_IDS))) return;
   } else if (ruins !== null) return;
   const emberPoolMilli = value.emberPoolMilli === undefined ? 0 : value.emberPoolMilli;
@@ -348,12 +319,10 @@ function migrateRun(value: unknown): RunState | undefined {
       !(carry.preStakedSlotIdx === null || integer(carry.preStakedSlotIdx, 0, 4)) ||
       !oneOf(carry.preStakedStones, [0, 25]) || typeof carry.puzzleLockActive !== 'boolean' ||
       !ids(carry.lastBattleUsedArtifacts, ART_IDS) || carry.lastBattleUsedArtifacts.length > 3) return;
-  if (!Array.isArray(value.offers) || value.offers.length > 4 || !value.offers.every(validOffer)) return;
+  if (!Array.isArray(value.offers) || value.offers.length > 3 || !value.offers.every(validOffer)) return;
   const event = value.phase === 'event' ? current?.kind : null;
-  if (event === 'market') {
-    if (value.offers.length > 3) return;
-  } else if (value.offers.length !== (value.phase === 'offer' ? 3 : event === 'dojo' ? 4 : event === 'forge' ? 1 : 0) ||
-      (event === 'forge' && value.offers[0].kind !== 'mod')) return;
+  if (event !== 'market' && value.offers.length !== (value.phase === 'offer' ? 3 : event === 'forge' ? 1 : 0)) return;
+  if (event === 'forge' && value.offers[0].kind !== 'mod') return;
   if (value.phase === 'settlement' ? !validSettlement(value.settlement) ||
       (isRecord(value.settlement) && value.settlement.won && current?.id !== 'n12_tribulation') : value.settlement !== null) return;
   if (!Array.isArray(value.battleReports) || !value.battleReports.every(report =>
@@ -366,6 +335,7 @@ function migrateRun(value: unknown): RunState | undefined {
   let entered = 0;
   let lastFrame = 0;
   let depth = 1;
+  let clouds: number = P.CLOUDS_BASE;
   const resolvedEvents = new Set<NodeId>();
   if (!Array.isArray(value.commandLog) || !value.commandLog.every((entry, seq) => {
     const active = visited[entered - 1] ?? null;
@@ -379,14 +349,18 @@ function migrateRun(value: unknown): RunState | undefined {
       const option = entry.command.optionId;
       if (!decisions[node.kind].includes(option)) return false;
       if (option === 'explore') return ++depth <= 3;
-      if (option === 'pact' && depth !== 3) return false;
-      if (option !== 'refresh' && option !== 'dispel') resolvedEvents.add(node.id);
+      if (option === 'pact') {
+        if (depth !== 3) return false;
+        clouds++;
+      }
+      if (option === 'restTune' && --clouds < 0) return false;
+      if (option !== 'refresh') resolvedEvents.add(node.id);
     }
     if (entry.command.op !== 'choose_node') return true;
     depth = 1;
     return entry.command.targetNodeId === visited[entered++];
   }) || entered !== visited.length) return;
-  if (isRecord(ruins) && depth !== ruins.depth) return;
+  if (clouds !== value.worldState.tribulationClouds || (isRecord(ruins) && depth !== ruins.depth)) return;
   if (visited.some(id => !isFight(expected.find(node => node.id === id)!) &&
       resolvedEvents.has(id) !== (value.phase !== 'event' || id !== current?.id))) return;
   const pastBattles = visited.filter(id => isFight(expected.find(node => node.id === id)!));
@@ -488,7 +462,7 @@ export class Run {
       contentVersion: CONTENT_VERSION, seed: canonicalSeed, mode: 'expedition', seasonId: 's1',
       phase: isFirstRunCurated ? 'map' : 'lot', bodyId: options.bodyId ?? 'sanxiu',
       isFirstRunCurated, realm: 'lianqi', actIndex: 1, actGraph, currentNodeId: null,
-      visibleNodeIds: [actGraph[0].id], visitedNodeIds: [], rngStreams,
+      visibleNodeIds: openingHand(actGraph), visitedNodeIds: [], rngStreams,
       slots: createSlots(DEFAULT_ARTS.map(art => ({ art }))),
       activeSlotIndex: 0, lastPlayerDir: 0, gateHp: 100, gateMaxHp: 100, spiritStones: 0, emberPoolMilli: 0,
       omenId: null, relics: {}, bagArtifacts: [], bagMods: [], honedBag: [], ruins: null,
@@ -496,10 +470,7 @@ export class Run {
         dantianChargeMilli: 0, pipeMilli: 0, manualSealedChargeMilli: [0, 0, 0, 0, 0],
         preStakedSlotIdx: null, preStakedStones: 0, puzzleLockActive: false, lastBattleUsedArtifacts: [],
       },
-      worldState: {
-        factions: { righteous: 'neutral', market: 'neutral', wild: 'neutral' }, echoes: [],
-        tribulationClouds: P.CLOUDS_BASE, unfinishedAffairs: [], righteousGuestSwordNextFight: false,
-      },
+      worldState: { tribulationClouds: P.CLOUDS_BASE, unfinishedAffairs: [] },
       offers: [], battleReports: [], frame: 0, commandLog: [], settlement: null,
     };
     this.checkpoint();
@@ -554,40 +525,24 @@ export class Run {
 
   get eventChoices(): readonly ChoiceId[] {
     if (this.state.phase !== 'event' || !this.currentNode) return [];
-    if (this.state.ruins) {
-      if (this.state.ruins.depth < 3) return ['explore', 'withdraw'];
-      return this.state.worldState.unfinishedAffairs.some(a => a.kind === 'ambush') ? ['withdraw'] : ['pact', 'withdraw'];
-    }
+    if (this.state.ruins) return this.state.ruins.depth < 3 ? ['explore', 'withdraw'] : ['pact', 'withdraw'];
     return decisions[this.currentNode.kind];
   }
 
-  get tribulationPressure() {
-    const { tribulationClouds, unfinishedAffairs } = this.state.worldState;
-    const unsettled = unfinishedAffairs.filter(a => a.kind === 'debt' || a.kind === 'ambush').length;
-    return Math.min(P.CLOUDS_MAX, tribulationClouds + unsettled);
+  get tribulationPressure() { return this.state.worldState.tribulationClouds; }
+
+  get riskPercent() { return this.state.ruins?.depth === 1 ? 40 : 80; }
+
+  get riskDamage() {
+    const nextFloor = (this.state.ruins?.depth ?? 0) + 1;
+    return Math.min(nextFloor * 6, Math.max(0, this.state.gateHp - 1));
   }
 
-  get riskPercent() {
-    const base = this.state.ruins?.depth === 1 ? 40 : 80;
-    const wild = this.state.worldState.factions.wild;
-    return base + (wild === 'hostile' ? 10 : wild === 'ally' ? -10 : 0);
-  }
-
-  price(offer: Offer) {
-    const reputation = this.state.worldState.factions.market;
-    return PRICES[offer.kind] + (reputation === 'hostile' ? 20 : reputation === 'ally' ? -10 : 0);
-  }
-
-  canBorrow(offer: Offer) {
-    const s = this.state;
-    return s.phase === 'event' && this.currentNode?.kind === 'market' && offer.kind !== 'mod' &&
-      s.spiritStones < this.price(offer) && s.worldState.factions.market !== 'hostile' &&
-      !s.worldState.unfinishedAffairs.some(a => a.kind === 'debt');
-  }
+  price(offer: Offer) { return PRICES[offer.kind]; }
 
   private get inventory() {
-    const { slots, bodyId, relics, bagArtifacts, bagMods } = this.state;
-    return { slots, body: bodyId, relics, bagArtifacts, bagMods, unlockedArtifacts: this.profile.unlockedArtifacts };
+    const { slots, bodyId, relics, bagArtifacts } = this.state;
+    return { slots, body: bodyId, relics, bagArtifacts, unlockedArtifacts: this.profile.unlockedArtifacts };
   }
 
   get heartDemonSilhouettes() {
@@ -648,7 +603,7 @@ export class Run {
       case 'choose_event':
         return this.chooseEvent(command.optionId, command.slotIdx);
       case 'buy':
-        return this.buy(command.index, !!command.credit, command.slotIdx);
+        return !('credit' in command) && this.buy(command.index, command.slotIdx);
       case 'choose_offer': {
         if (this.state.phase !== 'offer' || !this.earnOffer(this.state.offers[command.index], command.slotIdx)) return false;
         this.openMap();
@@ -697,12 +652,10 @@ export class Run {
     this.events.push({ type: 'node', id });
     this.checkpointPending = true;
     const s = this.state;
-    s.worldState.echoes = [];
     if (isFight(node)) return this.startBattle(node);
     s.phase = 'event';
     switch (node.kind) {
       case 'market': s.offers = marketShelf(this.inventory, s.rngStreams); break;
-      case 'dojo': s.offers = schoolGifts(this.inventory, s.rngStreams); break;
       case 'forge': {
         const mod = pick(MOD_IDS.filter(id => !s.slots.some(slot => slot.mod === id)), s.rngStreams, 'lootStream')!;
         s.offers = [modOffer(mod, this.inventory)];
@@ -720,8 +673,7 @@ export class Run {
   }
 
   private startBattle(node: RunNode) {
-    const world = this.state.worldState;
-    const spec = battleSpec(node, this.tribulationPressure, world.unfinishedAffairs.some(a => a.kind === 'ambush'));
+    const spec = battleSpec(node, this.tribulationPressure);
     if (!spec) return false;
     const s = this.state;
     this.battleStartStreams = { ...s.rngStreams };
@@ -740,9 +692,8 @@ export class Run {
       pipeMilli: s.carryOver.pipeMilli, emberPoolMilli: s.emberPoolMilli,
       lastBattleUsedArtifacts: s.carryOver.lastBattleUsedArtifacts,
       gateHp: s.gateHp, gateMaxHp: s.gateMaxHp, preStakedStones: s.carryOver.preStakedStones,
-      shield: (isFirstBattle && s.omenId === 'shouzhuo' ? 2 : 0) + Number(node.kind !== 'boss' && world.factions[node.faction] === 'ally'),
+      shield: isFirstBattle && s.omenId === 'shouzhuo' ? 2 : 0,
       suppressStones: s.actIndex === 1 && s.omenId === 'shouzhuo',
-      guestSword: s.worldState.righteousGuestSwordNextFight,
     });
     s.carryOver.puzzleLockActive = this.battle.wheel.puzzleLockActive;
     return true;
@@ -752,17 +703,13 @@ export class Run {
     return new Battle(spec, setup, this.state.rngStreams);
   }
 
-  private buy(index: number, credit: boolean, slotIdx?: SlotIndex) {
+  private buy(index: number, slotIdx?: SlotIndex) {
     const s = this.state;
     const offer = s.offers[index];
     if (s.phase !== 'event' || this.currentNode?.kind !== 'market' || !Number.isInteger(index) || !offer) return false;
     const price = this.price(offer);
-    if (credit ? !this.canBorrow(offer) : s.spiritStones < price) return false;
-    if (!this.earnOffer(offer, slotIdx)) return false;
-    if (credit) {
-      s.worldState.unfinishedAffairs.push({ affairId: this.currentNode.id, faction: 'market',
-        kind: 'debt', amount: price + PRICES.creditFee, visitsRemaining: 2 });
-    } else this.changeStones(-price);
+    if (s.spiritStones < price || !this.earnOffer(offer, slotIdx)) return false;
+    this.changeStones(-price);
     s.offers.splice(index, 1);
     this.checkpointPending = true;
     return true;
@@ -773,16 +720,10 @@ export class Run {
     world.tribulationClouds = Math.max(0, Math.min(P.CLOUDS_MAX, world.tribulationClouds + delta));
   }
 
-  private disturbTomb() {
-    const world = this.state.worldState;
-    world.factions.wild = 'hostile';
-    world.unfinishedAffairs.push({ affairId: this.currentNode!.id, faction: 'wild', kind: 'ambush', visitsRemaining: 1 });
-  }
-
   private explore(slot: WheelSlot) {
     const s = this.state;
     const ruins = s.ruins!;
-    const risk = random(s.rngStreams, 'lootStream') < this.riskPercent / 100;
+    const damage = random(s.rngStreams, 'lootStream') < this.riskPercent / 100 ? this.riskDamage : 0;
     ruins.depth++;
     if (ruins.depth === 3 && slot.art && !slot.honed) {
       slot.honed = true;
@@ -792,30 +733,21 @@ export class Run {
       this.addRelic(relic.id);
       ruins.relic = relic.id;
     }
-    ruins.risk = risk ? pick(['ambush', 'wound', 'cloud'] as const, s.rngStreams, 'lootStream')! : 'safe';
-    if (ruins.risk === 'ambush' && s.worldState.unfinishedAffairs.some(a => a.kind === 'ambush')) ruins.risk = 'cloud';
-    if (ruins.risk === 'ambush') this.disturbTomb();
-    if (ruins.risk === 'cloud') this.changeClouds(1);
-    if (ruins.risk === 'wound') this.heal(-Math.min(ruins.depth * 6, Math.max(0, s.gateHp - 1)));
+    // Roll before the checkpoint so the player sees the same stake after resuming.
+    if (ruins.depth === 3) ruins.bonus = relicOffers(HIGH_RELICS, this.inventory, s.rngStreams, 1)[0].id;
+    ruins.risk = damage ? 'wound' : 'safe';
+    if (damage) this.heal(-damage);
   }
 
   private chooseEvent(option: ChoiceId, slotIdx = this.state.activeSlotIndex) {
     if (!this.eventChoices.includes(option) || !isSlot(slotIdx)) return false;
     const s = this.state;
-    const world = s.worldState;
     const slot = s.slots[slotIdx];
-    const node = this.currentNode!;
     switch (option) {
       case 'refresh':
         if (s.spiritStones < PRICES.refresh) return false;
         this.changeStones(-PRICES.refresh);
         s.offers = marketShelf(this.inventory, s.rngStreams, s.offers);
-        this.checkpointPending = true;
-        return true;
-      case 'dispel':
-        if (s.spiritStones < PRICES.dispel || !world.tribulationClouds) return false;
-        this.changeStones(-PRICES.dispel);
-        this.changeClouds(-1);
         this.checkpointPending = true;
         return true;
       case 'leave': break;
@@ -835,34 +767,19 @@ export class Run {
         slot.chargeMilli = s.carryOver.manualSealedChargeMilli[slotIdx] = 0;
         this.changeStones(SALVAGE_STONES);
         break;
-      case 'sword': case 'thunder': case 'overflow': case 'seal': {
-        const gift = s.offers[SCHOOLS.indexOf(option)];
-        if (!this.earnOffer(gift, slotIdx)) return false;
-        if (world.factions.righteous === 'ally' && world.tribulationClouds) {
-          this.changeClouds(-1);
-          world.echoes.push('dispelled');
-        }
-        world.factions.righteous = 'ally';
-        world.righteousGuestSwordNextFight = true;
-        world.unfinishedAffairs.push({ affairId: node.id, kind: 'escort_vow', faction: 'righteous', visitsRemaining: 1 });
-        break;
-      }
       case 'explore':
         this.explore(slot);
         this.checkpointPending = true;
         return true;
       case 'pact':
-        this.addRelic(relicOffers(HIGH_RELICS, this.inventory, s.rngStreams, 1)[0].id);
+        if (!s.ruins?.bonus || !this.addRelic(s.ruins.bonus)) return false;
         this.changeClouds(1);
-        this.disturbTomb();
         break;
-      case 'withdraw':
-        if (s.ruins?.depth === 1) {
-          world.factions.wild = 'ally';
-          world.unfinishedAffairs.push({ affairId: node.id, faction: 'wild', kind: 'wild_gift', visitsRemaining: 1 });
-        }
+      case 'withdraw': break;
+      case 'heal':
+        if (s.gateHp >= s.gateMaxHp) return false;
+        this.heal(Math.ceil(s.gateMaxHp * .35));
         break;
-      case 'heal': this.heal(Math.ceil(s.gateMaxHp * .35)); break;
       case 'restFill': {
         s.carryOver.pipeMilli = 0;
         s.carryOver.dantianChargeMilli = P.DANTIAN_CAP;
@@ -878,7 +795,10 @@ export class Run {
         }
         break;
       }
-      case 'restTune': this.changeClouds(-1); break;
+      case 'restTune':
+        if (!this.tribulationPressure) return false;
+        this.changeClouds(-1);
+        break;
     }
     this.openMap();
     return true;
@@ -931,9 +851,7 @@ export class Run {
       this.settle(false, outcome);
       return;
     }
-    s.worldState.righteousGuestSwordNextFight = false;
     if (node.kind === 'elite') this.changeStones(80);
-    this.resolveAffairs(node);
     if (node.id === 'n12_tribulation') {
       this.settle(true, outcome);
       return;
@@ -944,39 +862,6 @@ export class Run {
       this.heal(27);
     } else this.heal(8);
     this.reward(node);
-  }
-
-  private resolveAffairs(node: RunNode) {
-    const s = this.state;
-    const world = s.worldState;
-    // Noncombat venues never tick a debt. Collect after drops, before the
-    // optional draft, so even a skipped reward cannot count as a third fight.
-    world.unfinishedAffairs = world.unfinishedAffairs.filter(affair => {
-      if (affair.kind === 'debt') {
-        if (s.spiritStones >= affair.amount) {
-          this.changeStones(-affair.amount);
-          world.factions.market = 'ally';
-          world.echoes.push('paid');
-        } else if (affair.visitsRemaining === 2 && node.id !== 'n12_tribulation') {
-          affair.visitsRemaining = 1;
-          world.echoes.push('collected');
-          return true;
-        } else {
-          world.factions.market = 'hostile';
-          this.changeClouds(1);
-          world.echoes.push('defaulted');
-        }
-      } else if (affair.kind === 'ambush') {
-        world.echoes.push('ambushed');
-      } else if (affair.kind === 'escort_vow') {
-        this.changeStones(25);
-        world.echoes.push('escorted');
-      } else {
-        this.changeStones(35);
-        world.echoes.push('gift');
-      }
-      return false;
-    });
   }
 
   private reward(node: RunNode) {
@@ -991,13 +876,14 @@ export class Run {
       s.rngStreams, 'lootStream');
     if (mod) s.offers[1] = modOffer(mod, context);
     if (!elite) {
-      const passivesOwned = [...s.slots.map(slot => slot.art), ...s.bagArtifacts].filter(isPassiveArt).length;
-      const art = pick(this.profile.unlockedArtifacts.filter(id =>
-        !s.slots.some(slot => slot.art === id) && !s.bagArtifacts.includes(id) &&
-        (!isPassiveArt(id) || passivesOwned < PASSIVE_LAUNCH_OFFER_LIMIT)), s.rngStreams, 'lootStream');
+      const arts = availableArts(context, this.profile.unlockedArtifacts);
+      // Put an unlocked passive in the first draft, then use the regular pool.
+      const passives = arts.filter(isPassiveArt);
+      const art = pick(node.step === 1 && passives.length ? passives : arts, s.rngStreams, 'lootStream');
       if (art) s.offers[2] = artOffer(art, context);
-      if (s.isFirstRunCurated && node.id === 'n1_firstFight') {
-        s.offers = [relicOffer('splitSword', context), relicOffer('stoneLion', context), artOffer('bell', context)];
+      if (s.isFirstRunCurated && node.step === 1) {
+        const routeRelic = node.id === 'n1_batRaid' ? 'thunderBell' : 'stoneLion';
+        s.offers = [relicOffer('splitSword', context), relicOffer(routeRelic, context), artOffer('bell', context)];
       }
     }
     s.phase = 'offer';
@@ -1008,6 +894,7 @@ export class Run {
     if (!offer || (index !== undefined && !isSlot(index))) return false;
     if (offer.kind === 'relic') return this.addRelic(offer.id);
     if (offer.kind === 'art') {
+      if (isPassiveArt(offer.id) && !availableArts(this.inventory, [offer.id]).length) return false;
       const bag = this.state.bagArtifacts;
       // Never drop an artifact: a full bag refuses both banking the offer and displacing an equipped one.
       if (bag.length >= BAG_ART_MAX && (index === undefined || this.state.slots[index].art)) return false;
