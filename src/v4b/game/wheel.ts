@@ -1,4 +1,6 @@
 import { Container, Sprite, Texture } from 'pixi.js';
+import { BODY } from '../core/content.js';
+import type { UltId } from '../core/ids.js';
 import type { Run } from '../core/run.js';
 import {
   isPassiveSlot, passiveCum, passiveMaxTier, passiveTierOf, PASSIVE_PHYSICS, SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS,
@@ -18,6 +20,9 @@ import { pointOnWheel, type Stage } from './layout.js';
 export const batch = ink;
 const TAU = Math.PI * 2;
 const TOP_SCALE = 1.12;
+const DAN_COLOR: Record<UltId, string> = {
+  guiyuan: '#63ffcd', qinglian: '#80ffef', wanfa: '#ffbb38', zixiao: '#c399ff', jiuzhuan: '#ff9c38',
+};
 
 type WheelOptions = {
   order?: readonly SlotIndex[];
@@ -84,7 +89,7 @@ export class WheelView {
       icon.anchor.set(.5);
       icon.y = -6;
       const badge = image(root, atlas, 'ui-tier', 30, -26, 26, 28);
-      const enamel = root.addChild(ink().regularPoly(0, 0, 10.6, 6, Math.PI / 6).fill(C.cinnabarDeep));
+      const enamel = root.addChild(ink());
       const caption = ceramic(root, { x: -20, y: 11, w: 40, h: 19 }, 'teal');
       const name = label(root, '', 0, 12, { size: 13, kai: true });
       const sparks = root.addChild(ink());
@@ -205,9 +210,10 @@ export class WheelView {
       item.rise += dt;
       item.absorb += dt;
       item.broken += dt;
-      const tier = tierOf(slot);
+      const maxTier = slot.maxTier ?? 3;
+      const tier = Math.min(tierOf(slot), passive ? 3 : maxTier);
       const ptier = passive ? passiveTierOf(slot) : 0;
-      const full = !passive && tier === 3;
+      const full = !passive && tier === maxTier;
       for (let i = 0; i < 3; i++) {
         item.starPop[i] += dt;
         item.starBreak[i] += dt;
@@ -238,18 +244,23 @@ export class WheelView {
         item.level.position.copyFrom(item.badge.position);
         item.seal.position.set(-30 + 18 * right - 5 * bottom, -26 - 10 * right + 11 * bottom);
         item.shi.position.copyFrom(item.seal.position);
-        item.enamel.visible = full && !!slot.art;
+        item.enamel.visible = !!slot.art && (full || slot.honed);
         item.enamel.position.copyFrom(item.badge.position);
       }
       const selected = options.selected === slot.index;
-      const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${selected}`;
+      const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${maxTier}:${slot.honed}:${selected}`;
       if (item.plateKey !== plateKey) {
         item.plateKey = plateKey;
         this.drawPlate(item.plate.clear(), r, slot, selected);
         item.level.visible = !!slot.art;
         // Two-digit tier plates shrink with the digit count so they never reach the stars or the neighbour.
-        item.level.text = String(passive ? ptier : tier);
-        item.level.style.fontSize = passive && ptier >= 10 ? 13 : passive ? 15 : 16;
+        const capped = !passive && maxTier < 3;
+        item.level.text = passive ? String(ptier) : capped ? `${tier}/${maxTier}` : String(tier);
+        item.level.style.fontSize = capped ? 11 : passive && ptier >= 10 ? 13 : passive ? 15 : 16;
+        item.level.style.fill = full ? '#fff5b6' : C.paperHi;
+        const enamel = item.enamel.clear();
+        if (full) enamel.circle(0, 0, 11.6).fill(C.cinnabarDeep).stroke({ color: C.gold, width: 1.7 });
+        if (slot.honed) enamel.regularPoly(0, -11, 4, 4).fill(C.gold).stroke({ color: '#a34d21', width: 1 });
       }
       const warning = passive && wheel && !options.preview ? wheel.passiveWarning(slot.index) : null;
       const grace = passive && slot.passiveGraceTicks > 0;
@@ -293,7 +304,7 @@ export class WheelView {
           tip = passiveRing(ring, r - 1, view.progress, view.tier, seconds, dash);
           const blink = warning ? MILESTONES.indexOf(warning.milestone) : -1;
           milestoneStars(item.stars.clear(), r + 3, MILESTONES.map(m => ptier >= m), item.starPop, blink, seconds, item.starBreak);
-        } else tip = tierRing(ring, r - 1, item.shown / tierStep(slot));
+        } else tip = tierRing(ring, r - 1, item.shown / tierStep(slot), maxTier);
         if (tip) {
           const { x, y } = tip;
           sparks.circle(x, y, 8 + breathe).fill({ color: '#ffd046', alpha: .27 })
@@ -363,7 +374,8 @@ export class WheelView {
     this.drawSweep(L.cx, y, geometry, dt);
     const total = wheel?.dantianTotalMilli ?? run.state.carryOver.dantianChargeMilli + run.state.carryOver.pipeMilli;
     const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP : total / WHEEL_PHYSICS.DANTIAN_CAP;
-    this.drawDantian(L.cx, y, L.danR, ratio, wheel?.canUseUltimate ? COPY.ults[wheel.ultId].verb : '',
+    const ult = wheel?.ultId ?? (run.state as { ultId?: UltId }).ultId ?? BODY[run.state.bodyId];
+    this.drawDantian(L.cx, y, L.danR, ratio, ult, wheel?.canUseUltimate ? COPY.ults[ult].verb : '',
       seconds, dt, !!options.simple, run.battle?.guardRemainingMs ?? null);
 
     return { angle, center: { x: L.cx, y }, frame, slots: geometry };
@@ -402,13 +414,14 @@ export class WheelView {
     if (slot.art) {
       contact(g, 0, 7, 19, 10, .7);
       if (isPassiveSlot(slot)) passiveTrack(g, r - 1);
-      else tierTrack(g, r - 1);
+      else tierTrack(g, r - 1, slot.maxTier ?? 3);
       if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
     }
     if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
   }
 
-  private drawDantian(x: number, y: number, r: number, ratio: number, verb: string, seconds: number, dt: number, simple: boolean, guardMs: number | null) {
+  private drawDantian(x: number, y: number, r: number, ratio: number, ult: UltId, verb: string,
+    seconds: number, dt: number, simple: boolean, guardMs: number | null) {
     this.danPulse += dt;
     this.releaseAge += dt;
     const g = this.charge.clear();
@@ -418,7 +431,36 @@ export class WheelView {
     const squeeze = Math.sin(Math.PI * Math.min(1, this.releaseAge / .22));
     const absorb = Math.sin(Math.PI * Math.min(1, this.danPulse / .28));
     const pulse = ready ? .08 * beat : .06 * ratio * Math.sin(seconds * (3 + ratio * 4));
-    if (!simple) this.lights.add(x, y, 66, 66, '#ff9c38', ready ? .96 : ratio * .58);
+    const color = DAN_COLOR[ult];
+    if (!simple) this.lights.add(x, y, 66, 66, color, ready ? .96 : ratio * .58);
+    g.circle(x, y, r + 2).stroke({ color, width: 2, alpha: .6 + beat * .3 });
+    if (!simple && ult !== 'jiuzhuan') {
+      const count = ult === 'qinglian' ? 8 : ult === 'wanfa' ? 10 : 4;
+      for (let i = 0; i < count; i++) {
+        const a = TAU * i / count + seconds * .6;
+        const dx = Math.cos(a), dy = Math.sin(a);
+        const px = x + dx * (r + 1), py = y + dy * (r + 1);
+        const length = 6 + beat * 3;
+        if (ult === 'qinglian') {
+          g.moveTo(px - dy * 5, py + dx * 5)
+            .quadraticCurveTo(px + dx * 5 - dy * 5, py + dy * 5 + dx * 5, px + dx * length, py + dy * length)
+            .quadraticCurveTo(px + dx * 5 + dy * 5, py + dy * 5 - dx * 5, px + dy * 5, py - dx * 5)
+            .fill({ color, alpha: .7 }).stroke({ color: C.paperHi, width: .8, alpha: .85 });
+        } else if (ult === 'zixiao') {
+          g.moveTo(px, py).lineTo(px + dx * length - dy * 5, py + dy * length + dx * 5)
+            .lineTo(px + 2 * dx - dy * 7, py + 2 * dy + dx * 7)
+            .lineTo(px + dx * length - dy * 13, py + dy * length + dx * 13)
+            .stroke({ color, width: 2.5, alpha: .68 + .3 * Math.sin(24 * seconds + i) });
+        } else if (ult === 'wanfa') {
+          g.moveTo(px - 3 * dy, py + 3 * dx)
+            .quadraticCurveTo(px + 7 * dx, py + 7 * dy, px + length * dx - 6 * dy, py + length * dy + 6 * dx)
+            .lineTo(px + 3 * dy, py - 3 * dx).fill({ color, alpha: .9 });
+        } else {
+          g.moveTo(px - dy * 2, py + dx * 2).lineTo(px + dx * length, py + dy * length)
+            .lineTo(px + dy * 2, py - dx * 2).fill(C.gold);
+        }
+      }
+    }
     if (ready) {
       const t = seconds * (urgent ? 2.8 : 1.1) % 1;
       if (urgent) g.circle(x, y, r + 4).stroke({ color: '#ffcd40', alpha: .6 + .4 * beat, width: 3 + 5 * beat });
@@ -433,18 +475,18 @@ export class WheelView {
       const draw = (f: number, color: string) => g.moveTo(x + radius * Math.cos(a), y + radius * Math.sin(a))
         .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: 5 });
       draw(1, '#346064');
-      if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : '#ffc746');
+      if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : color);
     }
     const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(4 + ratio * 14)) : 0;
     for (let i = 0; i < sparks; i++) {
       const u = (i * .381 + seconds * (.65 + ratio * .55)) % 1;
       const a = i * 2.4 + u * 1.8;
       const radius = 23 + (ready ? 45 : 25) * (1 - u);
-      flashMark(g, x + Math.cos(a) * radius, y + Math.sin(a) * radius, 4 * Math.sin(u * Math.PI), C.gold);
+      flashMark(g, x + Math.cos(a) * radius, y + Math.sin(a) * radius, 4 * Math.sin(u * Math.PI), color);
     }
     if (this.releaseAge > .11 && this.releaseAge < .5) {
       const t = (this.releaseAge - .11) / .39;
-      g.circle(x, y, 23 + t * 118).stroke({ color: C.gold, width: 6 * (1 - t), alpha: 1 - t });
+      g.circle(x, y, 23 + t * 118).stroke({ color, width: 6 * (1 - t), alpha: 1 - t });
     }
     this.dantian.position.set(x, y - (ready ? 5 : 0));
     this.dantian.scale.set(50 / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze));

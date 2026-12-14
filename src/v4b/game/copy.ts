@@ -5,9 +5,9 @@ import { ART, type RelicEngine } from '../core/content.js';
 import type { Offer, Resonance } from '../core/offers.js';
 import {
   isPassiveSlot, nextPassiveMilestone, passiveCum, passiveDecay, passiveGain, passiveIntakeCap, passiveMaxTier, passiveTierOf,
-  PASSIVE_PHYSICS, tierOf, tierStep, WHEEL_PHYSICS, type WheelSlot,
+  tierOf, tierStep, WHEEL_PHYSICS, type MaxTier, type WheelSlot,
 } from '../core/slots.js';
-import type { RealmId } from '../core/ids.js';
+import type { ArtId, RealmId, StarterArtId, UltId } from '../core/ids.js';
 import type { Form } from '../ui/theme.js';
 
 export { COPY };
@@ -59,23 +59,48 @@ export function passiveCaption(slot: WheelSlot, warning = false) {
   return format(COPY.ui.passiveNext, { art, tier, next, points });
 }
 
-export function offerFace(offer: Offer) {
-  const passive = offer.kind === 'art' ? COPY.arts[offer.id].passive : undefined;
-  const item = offer.kind === 'art' ? { ...COPY.arts[offer.id], desc: passive ?
-    `${COPY.arts[offer.id].flavor}\n${PASSIVE_PHYSICS.MILESTONES.map((m, i) => `★${m} ${passive.names[i]}`).join(' ')}` :
-    COPY.arts[offer.id].flavor } :
-    offer.kind === 'mod' ? COPY.mods[offer.id] : COPY.relics[offer.id];
-  const form: Form = offer.kind === 'relic' ? 'octagon' : offer.kind === 'mod' ? 'engraved' : 'plain';
-  const icon = offer.kind === 'relic' ? `rl-${offer.id}` : offer.kind === 'art' ? `ic-${offer.id}` : undefined;
-  const tag = offer.resonance[0] ? resonance(offer.resonance[0]) : passive ? COPY.ui.passiveKind : undefined;
-  return { copy: { ...item, tag }, form, icon };
+// The picker can also supply a dantian or mark a duplicate art with its target tier.
+export type DisplayOffer = Offer | { kind: 'ult'; id: UltId; resonance?: Resonance[] }
+  | { kind: 'art'; id: ArtId; upgrade?: boolean | MaxTier; resonance?: Resonance[] };
+
+function artFace(id: ArtId, tag?: string) {
+  const { name, flavor: desc, role } = COPY.arts[id];
+  return { copy: { name, desc, role, tag }, form: 'plain' as const, icon: `ic-${id}` };
+}
+
+export function starterFace(id: StarterArtId) {
+  return artFace(id, format(COPY.ui.maxTierLabel, { max: 1 }));
+}
+
+export function ultFace(id: UltId) {
+  const { name, desc, role } = COPY.ults[id];
+  return { copy: { name, desc, role, tag: COPY.ui.dantianTag }, form: 'plain' as const, icon: 'ic-dantian' };
+}
+
+export function offerFace(offer: DisplayOffer) {
+  if (offer.kind === 'ult') return ultFace(offer.id);
+  const match = offer.resonance?.[0];
+  let tag = match && resonance(match);
+  if (offer.kind === 'art') {
+    if ('upgrade' in offer && offer.upgrade) {
+      tag = typeof offer.upgrade === 'number' ? format(COPY.ui.upgradeTag, { tier: offer.upgrade }) : '升阶';
+    }
+    return artFace(offer.id, tag);
+  }
+  const item = offer.kind === 'mod' ? COPY.mods[offer.id] : COPY.relics[offer.id];
+  const form: Form = offer.kind === 'relic' ? 'octagon' : 'engraved';
+  const icon = offer.kind === 'relic' ? `rl-${offer.id}` : undefined;
+  return { copy: { name: item.name, desc: item.desc, role: undefined, tag }, form, icon };
 }
 
 export const manualArt = (art: keyof typeof ART | null) => art && ART[art].kind === 'manual';
 
-export function honeEffect(art: WheelSlot['art']) {
+export function honeEffect(art: WheelSlot['art'], maxTier?: MaxTier) {
   if (!art) return '先在下方选一件法宝';
   if (COPY.arts[art].passive) return COPY.arts[art].passive.honed;
+  if (maxTier !== undefined && maxTier !== 3) {
+    return `${format(COPY.ui.upgradeTag, { tier: maxTier + 1 })}：${COPY.arts[art].tiers[maxTier]}`;
+  }
   if (art === 'censer') return '每升一阶积两缕青烟，上限三缕';
   if (art === 'ladle') return '泼满邻窍时追击该路敌人';
   if (art === 'pipe') return '威力提高25%，分流三成给两邻';
@@ -83,7 +108,7 @@ export function honeEffect(art: WheelSlot['art']) {
 }
 
 export function currentTier(slot: WheelSlot) {
-  return Math.max(0, tierOf(slot) - 1);
+  return Math.max(0, Math.min(tierOf(slot), slot.maxTier ?? 3) - 1);
 }
 
 export function slotEffect(slot: WheelSlot, warning = false) {
@@ -95,5 +120,5 @@ export function slotEffect(slot: WheelSlot, warning = false) {
   const name = reached ? COPY.ui.tiers[tier] : COPY.ui.charging;
   const step = tierStep(slot);
   const progress = format(COPY.ui.nextTier, { tier: name, percent: Math.floor(slot.chargeMilli % step * 100 / step) });
-  return format(COPY.ui.topEffect, { art: art.name, tier: reached === 3 ? name : progress, effect: art.tiers[tier] || art.tiers[0] });
+  return format(COPY.ui.topEffect, { art: art.name, tier: reached >= (slot.maxTier ?? 3) ? name : progress, effect: art.tiers[tier] || art.tiers[0] });
 }

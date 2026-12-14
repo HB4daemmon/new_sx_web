@@ -1,14 +1,171 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DOMAdapter, Graphics, Texture } from 'pixi.js';
+import { Container, DOMAdapter, Graphics, Texture } from 'pixi.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
-import { slotEffect } from '../../build/v4b/game/copy.js';
+import { bossCastBar, card, cardDetailRect, tierRing, tierTrack } from '../../build/v4b/game/components/index.js';
+import { artBook, artEntry, offerEntry, tuneRows, ultEntry } from '../../build/v4b/game/loadout.js';
+import { WheelView } from '../../build/v4b/game/wheel.js';
+import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
-import { ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
+import { enemyOrb, ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
+
+const portrait = makeStage({ width: 393, height: 659, capsule: null,
+  safeArea: { left: 0, top: 0, right: 393, bottom: 659 } });
+
+test('393px portrait cards and tune rows reserve a 32px detail target clear of the title', () => {
+  const adapter = DOMAdapter.get();
+  const context = { measureText(text) {
+    const size = parseFloat(this.font.match(/[\d.]+px/)[0]);
+    const width = text.length * size;
+    return { width, actualBoundingBoxLeft: 0, actualBoundingBoxRight: width,
+      actualBoundingBoxAscent: size * .8, actualBoundingBoxDescent: size * .2 };
+  } };
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => context }), getCanvasRenderingContext2D: () => Object });
+  const root = new Container(), atlas = { get: () => Texture.WHITE };
+  const check = (box, hit, face, offsetY = 0) => {
+    assert.equal(hit.w, 32);
+    assert.equal(hit.h, 32);
+    assert.ok(hit.x >= box.x && hit.x + hit.w <= box.x + box.w && hit.x + hit.w <= portrait.width);
+    assert.ok(hit.y >= box.y && hit.y + hit.h <= box.y + box.h);
+    const button = face.children.find(child => child.text === COPY.ui.detailBtn);
+    assert.equal(button.x, hit.x + 16);
+    assert.ok(Math.abs(button.y + offsetY - hit.y - 16) < 1);
+  };
+  try {
+    const choices = [starterFace('sword'), offerFace({ kind: 'art', id: 'swordStele', resonance: [] }), ultFace('qinglian')];
+    choices.forEach(({ copy, form, icon }, i) => {
+      const r = { x: portrait.safe.x + i * 122, y: 390, w: 115, h: 222 };
+      const face = card(root, atlas, r, copy, form, icon);
+      const hit = cardDetailRect(r);
+      check(r, hit, face);
+      const title = face.children.find(child => child.text === copy.name);
+      assert.ok(title.x + title.width / 2 <= hit.x + .01);
+      const badge = face.children.find(child => child.text === copy.role);
+      assert.ok(badge.y - badge.height / 2 >= hit.y + hit.h);
+      const body = face.children.find(child => child.text === copy.desc);
+      assert.ok(body.y + body.height <= r.y + r.h - (copy.tag ? 34 : 0));
+      const small = card(root, atlas, { ...r, h: 138 }, { ...copy, tag: '共鸣' }, form, icon);
+      const summary = small.children.find(child => child.text === copy.desc);
+      assert.ok(summary.style.fontSize * summary.scale.y >= 12);
+      assert.ok(summary.y + summary.height <= r.y + 138 - 26);
+      const plain = card(root, atlas, r, { ...copy, showDetailBtn: false }, form, icon);
+      assert.ok(!plain.children.some(child => child.text === COPY.ui.detailBtn));
+    });
+    const slots = createSlots([{ art: 'swordStele', honed: true, mod: 'backflow' }, { art: 'pearl' }]);
+    for (const row of tuneRows(root, atlas, portrait, slots, 1, null)) {
+      check(row, row.detailRect, row.face, row.y);
+      for (const text of row.face.children.filter(item => item.text && item.text !== COPY.ui.detailBtn)) {
+        assert.ok(text.x + text.width * (1 - text.anchor.x) <= row.detailRect.x + .01, text.text);
+      }
+    }
+    const run = new Run(9);
+    run.state.ultId = 'qinglian';
+    const book = artBook(root, atlas, portrait, run);
+    assert.ok(book.scroll.children.some(face => face.children.some(child => child.text === COPY.ults.qinglian.detail)));
+  } finally {
+    root.destroy({ children: true });
+    DOMAdapter.set(adapter);
+  }
+});
+
+test('short offer faces keep the mechanics, milestones, stacks and resonance in the detail view', () => {
+  const run = new Run(1);
+  for (const [id, art] of Object.entries(COPY.arts)) {
+    const { copy } = offerFace({ kind: 'art', id, resonance: [] });
+    assert.equal(copy.role, art.role);
+    assert.equal(copy.desc, art.flavor);
+    assert.doesNotMatch(copy.desc, /[★\n]/);
+    const entry = artEntry(createSlots([{ art: id, maxTier: 1 }])[0], run);
+    assert.equal(entry.flavor, art.detail);
+    assert.ok(entry.subtitle.includes(art.role));
+    if (art.passive) {
+      for (const milestone of art.passive.milestones) assert.ok(entry.lines.some(line => line.text.includes(milestone)));
+      assert.equal(honeEffect(id, 1), art.passive.honed);
+    } else {
+      assert.match(entry.subtitle, /品阶上限 1 阶/);
+      assert.equal(entry.lines.filter(line => line.text.endsWith('（未解锁）')).length, 2);
+    }
+  }
+  for (const [id, ult] of Object.entries(COPY.ults)) {
+    assert.deepEqual(offerFace({ kind: 'ult', id }), ultFace(id));
+    assert.equal(ultFace(id).copy.desc, ult.desc);
+    const entry = ultEntry(id);
+    assert.equal(entry.name, ult.name);
+    assert.equal(entry.subtitle, ult.role);
+    assert.equal(entry.flavor, ult.detail);
+  }
+  const tag = { id: 'withArt', art: 'sword' };
+  for (const [kind, id, item] of [['relic', 'splitSword', COPY.relics.splitSword], ['mod', 'shallow', COPY.mods.shallow]]) {
+    const entry = offerEntry({ kind, id, resonance: [tag] }, run);
+    assert.equal(entry.flavor, item.detail ?? item.desc);
+    assert.ok(entry.lines.some(line => line.text === resonance(tag)));
+    if (item.stack) assert.equal(entry.lines[0].text, item.stack);
+  }
+  assert.equal(offerFace({ kind: 'art', id: 'sword', upgrade: 2 }).copy.tag, '升至 2 阶');
+  assert.equal(honeEffect('sword', 1), '升至 2 阶：' + COPY.arts.sword.tiers[1]);
+  assert.equal(honeEffect('sword', 2), '升至 3 阶：' + COPY.arts.sword.tiers[2]);
+  assert.equal(honeEffect('sword', 3), honeEffect('sword'));
+  assert.match(honeEffect('sword', 3), /开锋/);
+});
+
+test('wheel caps clamp the arc, refresh the badge and stop showing progress at the unlocked tier', () => {
+  const g = new Graphics(), atlas = { get: () => Texture.WHITE };
+  const view = new WheelView(atlas), run = new Run(1);
+  const slots = createSlots([{ art: 'sword' }]);
+  const step = tierStep(slots[0]);
+  for (const max of [1, 2, 3]) {
+    tierTrack(g.clear(), 35, max);
+    assert.ok(g.context.instructions.length > 0);
+    assert.equal(tierRing(g.clear(), 35, 0, max), undefined);
+    const full = tierRing(g.clear(), 35, max, max);
+    assert.deepEqual(tierRing(g.clear(), 35, 4, max), full);
+    assert.notDeepEqual(tierRing(g.clear(), 35, max - .25, max), full);
+    slots[0].maxTier = max;
+    slots[0].chargeMilli = step;
+    view.draw(portrait, run, 1, .016, 0, null, { preview: slots });
+    assert.equal(view.items[0].level.text, max < 3 ? '1/' + max : '1');
+    assert.equal(view.items[0].enamel.visible, max === 1);
+    slots[0].chargeMilli = step * max;
+    assert.doesNotMatch(slotEffect(slots[0]), /进阶/);
+  }
+  for (const ultId of Object.keys(COPY.ults)) {
+    run.state.ultId = ultId;
+    view.draw(portrait, run, 1, .016, 0, null, { preview: slots });
+    assert.ok(view.charge.context.instructions.length);
+  }
+  view.root.destroy({ children: true });
+  g.destroy();
+});
+
+test('boss telegraphs and new impact shapes draw headlessly in both effects modes', () => {
+  const g = new Graphics(), glow = new Graphics();
+  for (const kind of ['normal', 'bossWave', 'venom', 'soulOrb']) {
+    enemyOrb(g.clear(), 120, 240, 12, kind, .42);
+    assert.ok(g.width >= 24 && g.height >= 24);
+  }
+  for (const t of [-1, 0, .5, 1, 2]) {
+    bossCastBar(g.clear(), 16, 42, 180, t, false);
+    const normal = g.context.instructions.length;
+    bossCastBar(g.clear(), 16, 42, 180, t, true);
+    assert.ok(g.context.instructions.length > normal && g.width < 190);
+  }
+  for (const kind of ['qinglian', 'wanfa', 'stamp', 'venom']) for (const simple of [true, false]) {
+    const field = new ImpactField();
+    field.burst({ x: 200, y: 360 }, 85, kind, '#fff', true, simple);
+    field.draw(g.clear(), glow.clear(), .08, 120, simple);
+    assert.ok(g.width > 0 && g.height > 0);
+    assert.equal(field.activeParticles > 0, !simple);
+    const budget = new ParticleBudget();
+    budget.reset(field.activeParticles);
+    assert.equal(budget.take(300) + field.activeParticles, ParticleBudget.limit);
+  }
+  g.destroy();
+  glow.destroy();
+});
 
 test('held slot detail shows completed tier and progress within the next tier, including capacity mods', () => {
   for (const mod of [null, 'abyss', 'shallow']) {
@@ -24,7 +181,7 @@ test('held slot detail shows completed tier and progress within the next tier, i
 });
 
 test('dense casts recycle effects, settle completely and omit debris in reduced mode', () => {
-  const kinds = ['ring', 'slash', 'greatsword', 'lightning', 'bell', 'fire', 'frost'];
+  const kinds = ['ring', 'slash', 'greatsword', 'lightning', 'bell', 'fire', 'frost', 'qinglian', 'wanfa', 'stamp', 'venom'];
   for (const simple of [false, true]) {
     const field = new ImpactField();
     const ink = new Graphics(), glow = new Graphics();

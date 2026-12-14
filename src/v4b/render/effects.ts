@@ -54,7 +54,8 @@ export class ParticleBudget {
   }
 }
 
-export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost';
+export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost'
+  | 'qinglian' | 'wanfa' | 'stamp' | 'venom';
 type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
 type Material = 'spark' | 'ink' | 'shard' | 'dust' | 'ember';
 type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: Material; spin: number };
@@ -96,7 +97,8 @@ export class ImpactField {
     this.nextImpact = (this.nextImpact + 1) % this.impacts.length;
     const seed = this.sequence++ * 1.618;
     Object.assign(impact, { x: p.x, y: p.y, size, kind, color, seed, age: 0,
-      life: kind === 'greatsword' ? .36 : kind === 'lightning' ? .22 : kind === 'bell' ? .45 :
+      life: kind === 'qinglian' || kind === 'wanfa' ? .58 : kind === 'stamp' || kind === 'venom' ? .4 :
+        kind === 'greatsword' ? .36 : kind === 'lightning' ? .22 : kind === 'bell' ? .45 :
         kind === 'fire' ? .32 : kind === 'slash' ? .2 : big ? .3 : .21 });
     if (simple) return;
     if (kind === 'greatsword') {
@@ -108,6 +110,14 @@ export class ImpactField {
       this.scatter(p, 'ember', 16, '#ffab32', 220, 4);
     } else if (kind === 'lightning') {
       this.scatter(p, 'spark', 10, '#fff6b0', 300, 3);
+    } else if (kind === 'qinglian') {
+      this.scatter(p, 'spark', 12, '#75ffdb', 210, 3);
+    } else if (kind === 'wanfa') {
+      this.scatter(p, 'ember', 16, '#ffe378', 260, 4);
+    } else if (kind === 'stamp') {
+      this.scatter(p, 'spark', 8, '#ffbe39', 250, 4);
+    } else if (kind === 'venom') {
+      this.scatter(p, 'ink', 7, '#89e547', 140, 4);
     }
   }
 
@@ -205,6 +215,50 @@ export class ImpactField {
         }
         lights?.add(x, y - 12, r * 1.4, 43, '#ffb638', light * 1.6);
         flashMark(g, x, y - 5, r * .49, C.paperHi, alpha);
+      } else if (kind === 'qinglian') {
+        const r = size * (.2 + .8 * expand);
+        const petals = simple ? 5 : 9;
+        for (let i = 0; i < petals; i++) {
+          const a = Math.PI * 2 * i / petals + t * .42;
+          const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
+          g.moveTo(x, y)
+            .quadraticCurveTo(x + dx * .65 - dy * .36, y + dy * .65 + dx * .36, x + dx, y + dy)
+            .quadraticCurveTo(x + dx * .65 + dy * .36, y + dy * .65 - dx * .36, x, y)
+            .fill({ color: '#46fbc2', alpha: .44 * alpha }).stroke({ color: '#c4ffef', width: 1.8, alpha });
+        }
+        shockwave(g, x, y, r, 1, C.gold, alpha, 7);
+        if (!simple) shockwave(g, x, y, r * 1.42, .52, '#72ffda', alpha);
+      } else if (kind === 'wanfa') {
+        const r = size * (.35 + .95 * expand);
+        const height = Math.max(size * 1.6, y - horizon) * Math.min(1, t * 6);
+        const columns = simple ? 1 : 5;
+        for (let i = 0; i < columns; i++) {
+          const u = i - (columns - 1) / 2;
+          const cx = x + u * r * .42, h = height * (1 - Math.abs(u) * .21);
+          const w = size * (.05 + .1 * alpha);
+          g.poly([cx - w, y, cx - w * .5, y - h, cx + w * .5, y - h, cx + w, y], true)
+            .fill({ color: '#ffb226', alpha: .45 * alpha })
+            .moveTo(cx, y).lineTo(cx, y - h).stroke({ color: '#fff7b9', width: w * .55, alpha });
+        }
+        shockwave(g, x, y, r, .4, C.goldBtn, alpha, 9);
+        if (!simple) shockwave(g, x, y - height * .25, r * .74, .35, C.gold, alpha, 6);
+      } else if (kind === 'stamp') {
+        const r = size * (.22 + .38 * expand);
+        g.moveTo(x, y - r).lineTo(x + r * .8, y - r * .65)
+          .quadraticCurveTo(x + r * .86, y + r * .44, x, y + r)
+          .quadraticCurveTo(x - r * .86, y + r * .44, x - r * .8, y - r * .65).closePath()
+          .fill({ color: '#ff9e23', alpha: .42 * alpha }).stroke({ color: C.gold, width: 4, alpha });
+        if (!simple) flashMark(g, x, y, r * .67, '#fff6b9', alpha);
+        shockwave(g, x, y + r * .6, size * (expand + .1), .35, C.goldBtn, alpha, 8);
+      } else if (kind === 'venom') {
+        const r = size * (.25 + .68 * expand);
+        const clouds = simple ? 3 : 6;
+        for (let i = 0; i < clouds; i++) {
+          const a = i * Math.PI * 2 / clouds + seed;
+          g.circle(x + Math.cos(a) * r * .57, y + Math.sin(a) * r * .33 - r * t * .62, r * .48)
+            .fill({ color: i % 2 ? '#67d742' : '#135c44', alpha: .5 * alpha });
+        }
+        g.ellipse(x, y, r, r * .4).stroke({ color: '#b9ff42', alpha, width: 2 });
       } else if (kind === 'bell') {
         const r = size * (.37 + .37 * Math.min(1, t * 5));
         const base = y - 18 * Math.max(0, 1 - t * 6);
@@ -364,6 +418,34 @@ export function runeShield(g: Graphics, x: number, y: number, r: number, layers:
     const dx = (i - (count - 1) / 2) * Math.min(9, r * 1.6 / count);
     g.circle(x + dx, y + r, 3.6).fill({ color: '#ffdf72', alpha }).stroke({ color: '#064e61', width: 1.5, alpha });
   }
+}
+
+const ORB_COLORS = {
+  normal: ['#801653', '#fc549c', '#ffcef2'],
+  bossWave: ['#b62516', '#ff7f24', '#ffed87'],
+  venom: ['#104733', '#54bd42', '#cbff64'],
+  soulOrb: ['#260f2a', '#911130', '#ff4d56'],
+} as const;
+
+/** Compact, fixed-cost telegraphs. Shape also identifies the hazard when colours overlap. */
+export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind: keyof typeof ORB_COLORS, phase: number) {
+  const [base, core, rim] = ORB_COLORS[kind];
+  const r = radius, pulse = Math.sin(phase * 6);
+  g.circle(x, y, r * (1.48 + .1 * pulse)).fill({ color: core, alpha: .32 })
+    .circle(x, y, r).fill(base).stroke({ color: rim, width: 1.6 })
+    .circle(x, y, r * .65).fill(core);
+  if (kind === 'bossWave') {
+    g.ellipse(x, y, r * 1.55, r * .56).stroke({ color: rim, width: 2.3 })
+      .regularPoly(x, y, r * .75, 4).fill('#fff3be');
+  } else if (kind === 'venom') {
+    for (let i = 0; i < 3; i++) {
+      const a = phase * 2 + i * Math.PI * 2 / 3;
+      g.circle(x + Math.cos(a) * r * .83, y + Math.sin(a) * r * .83, r * .28).fill(rim);
+    }
+  } else if (kind === 'soulOrb') {
+    g.moveTo(x, y - r).lineTo(x - r * .34, y + r * .1).lineTo(x + r * .24, y - r * .14)
+      .lineTo(x, y + r).stroke({ color: rim, width: 2.2 });
+  } else flashMark(g, x, y, r * .84, rim);
 }
 
 export function spiritOrb(g: Graphics, x: number, y: number, radius: number, tail?: Point) {
