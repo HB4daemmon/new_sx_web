@@ -13,7 +13,7 @@
     "passivePrompts": "tools/v4b-art/passive.py",
     "passiveProcessing": "tools/v4b-art/export_passive.mjs",
     "furnace": "Blender 4.2 Cycles V2 · 12-frame sculpted clay WebP frames",
-    "boss": "Blender 4.2 Cycles V2 · 42-frame sculpted clay 山君 (16 walk, 8 idle, 12 cast, 6 phase 2) · 64 spp"
+    "boss": "Blender 4.2.9 Cycles V3 · 山君 · 42 frames (16 walk, 8 idle, 12 cast, 6 phase 2) · 395,292 fixed groom strands · Poly Haven Brown Photostudio 02 2K · AgX Medium High Contrast · 72 spp + OpenImageDenoise · WebP Q92 / alpha 100"
   },
   "assets": [
     {
@@ -84,378 +84,378 @@
       "file": "assets/v4b/clay/en-boss.webp",
       "w": 384,
       "h": 384,
-      "bytes": 32098,
+      "bytes": 42660,
       "src": "shanjun",
-      "sourceSha256": "dbcccced821f6d9b57d800ddd6ca9efc1f179c5e63babd09363e4889f404d88b"
+      "sourceSha256": "459a6fdf49f41c9af4c03c35a11b8c619296b6d8f50e6d889555674edb08135f"
     },
     {
       "id": "en-boss-c0",
       "file": "assets/v4b/clay/en-boss-c0.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31412,
+      "bytes": 42230,
       "src": "shanjun",
-      "sourceSha256": "98ffdc3d58f1d36e3e6369ec331874ace07bf82ff6cd05dda6a6c9ee132e0b38"
+      "sourceSha256": "efe29feae9607546475299db49611589965389c4cb789fe41a8989c70e8af4d2"
     },
     {
       "id": "en-boss-c1",
       "file": "assets/v4b/clay/en-boss-c1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31628,
+      "bytes": 41278,
       "src": "shanjun",
-      "sourceSha256": "52cd7e0ee566b0468ead6cff6b7b054bcb497a784b65c4dba93fcd99703aa514"
+      "sourceSha256": "650b7c098026bc90cae709b1fe97b8c01d3b58053b62686fccb97dcff5460409"
     },
     {
       "id": "en-boss-c10",
       "file": "assets/v4b/clay/en-boss-c10.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29298,
+      "bytes": 38420,
       "src": "shanjun",
-      "sourceSha256": "429638e75819fd975193188cdd534e7c4ec29b4802f7a0f5c8fcaccee326a1c5"
+      "sourceSha256": "391db0dffd085349353308d2431fbdec7bbbd1c63bb05727cceaf0dac361eed7"
     },
     {
       "id": "en-boss-c11",
       "file": "assets/v4b/clay/en-boss-c11.webp",
       "w": 384,
       "h": 384,
-      "bytes": 26094,
+      "bytes": 36982,
       "src": "shanjun",
-      "sourceSha256": "99c37e1b8d050b4221ef12bdd56875ae32513602a238e04034bc1452081939cb"
+      "sourceSha256": "4d455ea25dc50fbeb5e4edb9da535a42b160d43258ea7d89071e75e0b8eac58c"
     },
     {
       "id": "en-boss-c2",
       "file": "assets/v4b/clay/en-boss-c2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30978,
+      "bytes": 40618,
       "src": "shanjun",
-      "sourceSha256": "c02f7d5347893ef38585fdf7fd9d8c772ed5ce1bde9d1f0f611dce3b817ad6dc"
+      "sourceSha256": "aed92ef11b499ee8a62e080922534f8633c58eb3934785370c9da8141fd7979e"
     },
     {
       "id": "en-boss-c3",
       "file": "assets/v4b/clay/en-boss-c3.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30934,
+      "bytes": 39850,
       "src": "shanjun",
-      "sourceSha256": "9e817b4944cf6df97af180f4e8570c41b12156317a2658af8348c502caf7d078"
+      "sourceSha256": "57ca0b9713df1eb9ad0b2736df5b05709c3f06fd35beb810f3c750ec4e0ccffe"
     },
     {
       "id": "en-boss-c4",
       "file": "assets/v4b/clay/en-boss-c4.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31590,
+      "bytes": 40540,
       "src": "shanjun",
-      "sourceSha256": "f0bc267c604a77ab7009182260e513324d55a27644e36ce0ca1cc3a88769f5a4"
+      "sourceSha256": "86b13087838e7bf0c615196d892e7f0993e1fa60fb38a00ff70839c711f84036"
     },
     {
       "id": "en-boss-c5",
       "file": "assets/v4b/clay/en-boss-c5.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31796,
+      "bytes": 41548,
       "src": "shanjun",
-      "sourceSha256": "edf09986ef8746cd6ed14c49405929638b1b9c15eb36d7fc73fd3be9ea349065"
+      "sourceSha256": "5d770ad0382af1e07e54ef079876e5079db16805cefec0b66b73735aaa673c25"
     },
     {
       "id": "en-boss-c6",
       "file": "assets/v4b/clay/en-boss-c6.webp",
       "w": 384,
       "h": 384,
-      "bytes": 32346,
+      "bytes": 42112,
       "src": "shanjun",
-      "sourceSha256": "23574c1b35ccd2cc9164ff7951bc54b7a14a88da83fe457328466718ae1c9b26"
+      "sourceSha256": "18f29df51ce8142716cb28251dfe9143d58b6b042ffdd2e1fc931b04902ab304"
     },
     {
       "id": "en-boss-c7",
       "file": "assets/v4b/clay/en-boss-c7.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31778,
+      "bytes": 42432,
       "src": "shanjun",
-      "sourceSha256": "c6a5aca7fe7f27eddaa3af99b6c3cb9a21ff3f3c88305ca9d829cd825f051944"
+      "sourceSha256": "50e99160cfe14a13d131235c38694e2a1a66b274d0aefb1dd96a21eecb9e3377"
     },
     {
       "id": "en-boss-c8",
       "file": "assets/v4b/clay/en-boss-c8.webp",
       "w": 384,
       "h": 384,
-      "bytes": 33236,
+      "bytes": 42672,
       "src": "shanjun",
-      "sourceSha256": "9e66f9a9d3729f226b01be891f29bfdef0c4bd7dac108f77b9690402a2c607f7"
+      "sourceSha256": "a76190383a8b7878005e05c7979b432a5e4096b6a477e471793eee5224213946"
     },
     {
       "id": "en-boss-c9",
       "file": "assets/v4b/clay/en-boss-c9.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29452,
+      "bytes": 39698,
       "src": "shanjun",
-      "sourceSha256": "4bd38e5d179bebefc0a409679b579ac0b08e3b7a3240fc108d300b0d6bbc46f2"
+      "sourceSha256": "598104f3fc30d330301cd58e69313ee3681e8e5dd483ee5e5c10c0c97a8cf769"
     },
     {
       "id": "en-boss-i0",
       "file": "assets/v4b/clay/en-boss-i0.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30752,
+      "bytes": 42066,
       "src": "shanjun",
-      "sourceSha256": "96c75d7e206996d4387c7e1511a4aac0eb8e02171ed3fdfe3a73e60f3d38cb7c"
+      "sourceSha256": "4256c369d5113317b33bca540eaff8bf1f46a23adf3883bb131460fe0427482b"
     },
     {
       "id": "en-boss-i1",
       "file": "assets/v4b/clay/en-boss-i1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31346,
+      "bytes": 41774,
       "src": "shanjun",
-      "sourceSha256": "bdd2585c0a99428dd8eea83070119f40b52dfff3ad0b9e7e8c72703a1f018a59"
+      "sourceSha256": "a28374d24ae6cdad842b1a79e6fcf3f3bd9f442177669202b75feede45abdb95"
     },
     {
       "id": "en-boss-i2",
       "file": "assets/v4b/clay/en-boss-i2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31530,
+      "bytes": 41840,
       "src": "shanjun",
-      "sourceSha256": "6b7ed84f7497997dd5c34f9dbc34116dbe54630a5b880bc3dc0a38c82e736d65"
+      "sourceSha256": "3a2704950c6193bd80acff398da44f9214462b6319f1dc91a3ac37cdfc57082e"
     },
     {
       "id": "en-boss-i3",
       "file": "assets/v4b/clay/en-boss-i3.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31454,
+      "bytes": 41598,
       "src": "shanjun",
-      "sourceSha256": "1387f6d087b8489f9e1d7cf99916831ec3d910baf091ed85391f1782a8180dd9"
+      "sourceSha256": "cf6448ecda31b799bf7aa74cd8a377046ea6916870dd3856b290e96a0bf7b58a"
     },
     {
       "id": "en-boss-i4",
       "file": "assets/v4b/clay/en-boss-i4.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30988,
+      "bytes": 42076,
       "src": "shanjun",
-      "sourceSha256": "77433ea05aef9cd975b7369c2e321ac1c3be98c4fe469f9d11616a3215f3e90f"
+      "sourceSha256": "2884742512dbfef4d9a8906edd4a330c4c15c9ee465b39b90050de0649af2d54"
     },
     {
       "id": "en-boss-i5",
       "file": "assets/v4b/clay/en-boss-i5.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30950,
+      "bytes": 42408,
       "src": "shanjun",
-      "sourceSha256": "3d588b3c4ec00a03f693c79770eae956b1dcef0e0aa21ec339d3e55287df6dd9"
+      "sourceSha256": "51aab3e8d6116b658003267efae6532c27cd9bed19b6adc413690497936c7133"
     },
     {
       "id": "en-boss-i6",
       "file": "assets/v4b/clay/en-boss-i6.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31062,
+      "bytes": 42152,
       "src": "shanjun",
-      "sourceSha256": "a1ce608c49740dc1d9e077bd7daa71848951a8e214ebbe43825dd283c927c239"
+      "sourceSha256": "9550915715c178e1685618ec8acac8217422d4dac3d5fff600a9326e38125d93"
     },
     {
       "id": "en-boss-i7",
       "file": "assets/v4b/clay/en-boss-i7.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31168,
+      "bytes": 42056,
       "src": "shanjun",
-      "sourceSha256": "33369a206510ca05b252c13e88c98c24e527e09b6edda74f7f70f16dcbedd0ad"
+      "sourceSha256": "9a4a10850c550acc7da9519c4bc68df066b35009c2c0b228c79d8fe899afb053"
     },
     {
       "id": "en-boss-p2",
       "file": "assets/v4b/clay/en-boss-p2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29460,
+      "bytes": 38846,
       "src": "shanjun",
-      "sourceSha256": "27d3a0e0d8e4d93cd29a01dbe9e65fa5123177d1d64f12bbe982e3b516554855"
+      "sourceSha256": "bd5a2c4d3ace7411ed63ad2a40d8897ce320c102bb903fb95c5459911d507e03"
     },
     {
       "id": "en-boss-p2-1",
       "file": "assets/v4b/clay/en-boss-p2-1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 28784,
+      "bytes": 38252,
       "src": "shanjun",
-      "sourceSha256": "ffbb5dd9fa66dd701b1fcb23a19e8d027ee1d55092a4868aca2a3277d1fb53fa"
+      "sourceSha256": "0620a2e637cd8e38b3c4cf06dbde130ed76088b8ef1e8b0214343367c6ccf065"
     },
     {
       "id": "en-boss-p2-2",
       "file": "assets/v4b/clay/en-boss-p2-2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 28916,
+      "bytes": 37506,
       "src": "shanjun",
-      "sourceSha256": "f9dda0ee4c3478ce0a7263a8eab780f6a1321662e489ba458d0c043cc18a03b6"
+      "sourceSha256": "eb8e9999329c01cec6ff31db1fa371eb8dabf4b793849389b7addc89e8f9313e"
     },
     {
       "id": "en-boss-p2-3",
       "file": "assets/v4b/clay/en-boss-p2-3.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29680,
+      "bytes": 38346,
       "src": "shanjun",
-      "sourceSha256": "a057a18710dab82aae810c55396ea66cc03bbda3de4420fa46a80190ec4cf575"
+      "sourceSha256": "3e6ef054d9e7b141df076fc0021d37836ebc86ca8bb22ebf4dc3160e69277f16"
     },
     {
       "id": "en-boss-p2-4",
       "file": "assets/v4b/clay/en-boss-p2-4.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29402,
+      "bytes": 38442,
       "src": "shanjun",
-      "sourceSha256": "d245510f55c402280dbbe6a4244804973af89bdabc10a773f854fbc8a437b23d"
+      "sourceSha256": "2c04b15147dc2d82948a6629ec42783a66ee5eadd9078a13228b6e5f5cee196e"
     },
     {
       "id": "en-boss-p2-5",
       "file": "assets/v4b/clay/en-boss-p2-5.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29408,
+      "bytes": 38438,
       "src": "shanjun",
-      "sourceSha256": "cf1bebe6a1c3629ff18bd9c3727397184695a6744ac2b6d089a499795f653803"
+      "sourceSha256": "05222dae6c58e939db1abdbe9f75c5c1571b3b97b50e5024b64250d1189f3509"
     },
     {
       "id": "en-boss-w1",
       "file": "assets/v4b/clay/en-boss-w1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30844,
+      "bytes": 41392,
       "src": "shanjun",
-      "sourceSha256": "15f338f25ee91019541f73ee272fef6cd5073a1aa169ff0bdf228515792bf6ba"
+      "sourceSha256": "5e4fe32140f701ca6f02161c55bfb6f5cd547d681c4c083c75ea073a6f48ce75"
     },
     {
       "id": "en-boss-w10",
       "file": "assets/v4b/clay/en-boss-w10.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30972,
+      "bytes": 41100,
       "src": "shanjun",
-      "sourceSha256": "2f6013c017d1983c397f16fe48b6ff443193c21ca35404deaa06e19844322f69"
+      "sourceSha256": "aeaf83ae9e9e5d3932a59783b7bdcdbbe6a76996822bdcc3e444c864a2d8d7ae"
     },
     {
       "id": "en-boss-w11",
       "file": "assets/v4b/clay/en-boss-w11.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30680,
+      "bytes": 40762,
       "src": "shanjun",
-      "sourceSha256": "8e0817d78e182bcf4fe78c0918b709e540c787776b612a63126e248c903e837c"
+      "sourceSha256": "09e2332ead4785caa696da171a9eb8f041139fffd69e654d5f06dca853e9e402"
     },
     {
       "id": "en-boss-w12",
       "file": "assets/v4b/clay/en-boss-w12.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30424,
+      "bytes": 40628,
       "src": "shanjun",
-      "sourceSha256": "90ebc6cccd7949ac57e3829b3a3419cfb27abcfa408afbac9766f2cba9f17912"
+      "sourceSha256": "bc57e7a039a9ebb010c03e638842fbc3eafd250fbee1adf051f430a43bb8a223"
     },
     {
       "id": "en-boss-w13",
       "file": "assets/v4b/clay/en-boss-w13.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29904,
+      "bytes": 40662,
       "src": "shanjun",
-      "sourceSha256": "66103248fe2804d5824d12e370347ac9384a24ad2ebb6a38b0043d2cbeff086d"
+      "sourceSha256": "f538a49b2e662fe246dbbfd0b5747b0d54a139f5d825bd1fdf41c54035162da3"
     },
     {
       "id": "en-boss-w14",
       "file": "assets/v4b/clay/en-boss-w14.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31298,
+      "bytes": 42040,
       "src": "shanjun",
-      "sourceSha256": "39beca60f2ee82bb9065a0841fea434700bde691991f98729814e10b3cf8015f"
+      "sourceSha256": "cbe6ef511df504f59dfd5d3a127bad979deaa00fe28a9f364e533bd5f830abd0"
     },
     {
       "id": "en-boss-w15",
       "file": "assets/v4b/clay/en-boss-w15.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31814,
+      "bytes": 42840,
       "src": "shanjun",
-      "sourceSha256": "1cb3f39ae8f39f256c320c644a7e15aa2ac89008f856c88593fe780198387f24"
+      "sourceSha256": "d6df820d2322b7e31ab76dc14abc2ee8b19dc70ca412e942d92a27382b3b9243"
     },
     {
       "id": "en-boss-w2",
       "file": "assets/v4b/clay/en-boss-w2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 29800,
+      "bytes": 40740,
       "src": "shanjun",
-      "sourceSha256": "0420d17c1bfac6bd7091d3de457f9090a0cd7c790496a5a7411da01f2f0fda62"
+      "sourceSha256": "42bd4bdc01be369b76790b528cf993bc804df73fdb382f49e559a4cb2fbca74b"
     },
     {
       "id": "en-boss-w3",
       "file": "assets/v4b/clay/en-boss-w3.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30428,
+      "bytes": 40898,
       "src": "shanjun",
-      "sourceSha256": "1d39a75a3ada4637ee5be105ea707ff858ba9dc913fc919e2afd8b11f3223217"
+      "sourceSha256": "50bc2480365b94d3a3b15fd0809631580f176cd1351ca0d5c3d5436f0012c0da"
     },
     {
       "id": "en-boss-w4",
       "file": "assets/v4b/clay/en-boss-w4.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30650,
+      "bytes": 40868,
       "src": "shanjun",
-      "sourceSha256": "1e1c9a408befdeb300fdcb797ccfef679e1ba1fd920bc661506f3c16fe459623"
+      "sourceSha256": "ba1b961137e206617c739dfbad96b32ab244331662e94bbb1e00fe571ad0ba0e"
     },
     {
       "id": "en-boss-w5",
       "file": "assets/v4b/clay/en-boss-w5.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30686,
+      "bytes": 40666,
       "src": "shanjun",
-      "sourceSha256": "8c1a5fa20b931bf5143abe9972bd93efef9a305cc03452c1e7db72782ba23303"
+      "sourceSha256": "f2c669dc11ef1742782a85124be6999007435da6312f3b0626c244405de5ce9a"
     },
     {
       "id": "en-boss-w6",
       "file": "assets/v4b/clay/en-boss-w6.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31092,
+      "bytes": 41714,
       "src": "shanjun",
-      "sourceSha256": "9e98a6da33ba538a46d46f8fc8f3ccb38ca90974beb09434909f36010afe59a4"
+      "sourceSha256": "3f80fdddabc17e9b63afd35d6a8e48853fc379594bc96cb01cc835d7fc4d5247"
     },
     {
       "id": "en-boss-w7",
       "file": "assets/v4b/clay/en-boss-w7.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31658,
+      "bytes": 42712,
       "src": "shanjun",
-      "sourceSha256": "f0eca3d9fa22b3db8f35d7bc4d89a92d1b6d0054ed5dbae98384824580d2342e"
+      "sourceSha256": "a5b64a9dd1170e33fe1c5a4a08453281f9ebb726a43118813a60cbbe42b037d3"
     },
     {
       "id": "en-boss-w8",
       "file": "assets/v4b/clay/en-boss-w8.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31716,
+      "bytes": 41646,
       "src": "shanjun",
-      "sourceSha256": "86da3437a6451d97ca20d8681caadbe9b72d702bc16ada88bbf9cc9a1b3cfeec"
+      "sourceSha256": "efcde19b8fa55d3b8ca3a418613f90b317d37fadf79bc5810e37589412722da1"
     },
     {
       "id": "en-boss-w9",
       "file": "assets/v4b/clay/en-boss-w9.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31278,
+      "bytes": 41994,
       "src": "shanjun",
-      "sourceSha256": "cdcc26f121337166b0c5c1c3e2ae04e112e8db00f45e5a066a38fbae399229de"
+      "sourceSha256": "ab949b11e4fc7ee2c4c3f9a3a18a397bc0179ea774e4ac4f24cf44e0c5cbe1f2"
     },
     {
       "id": "en-caveking",
