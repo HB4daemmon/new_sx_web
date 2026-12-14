@@ -12,7 +12,7 @@ import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platfo
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
-import { BattleView } from './battle-view.js';
+import { BattleView, ENEMY_ANIMATION_FRAMES } from './battle-view.js';
 import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, type Stage } from './layout.js';
@@ -842,7 +842,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       if (visible && paused) app.render();
       let loaded: SceneAtlas;
       try {
-        loaded = await loadAtlas('atlas', wanted);
+        loaded = await loadAtlas('atlas', wanted, combatScene(next) ? ENEMY_ANIMATION_FRAMES : undefined);
       } catch (error) {
         console.error(error);
         if (version === generation) {

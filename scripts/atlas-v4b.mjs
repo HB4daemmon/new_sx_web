@@ -18,6 +18,8 @@ function offlineWidth(name) {
   if (name.startsWith('bg-')) return 372;
   if (name.startsWith('rl-')) return 96;
   if (name.startsWith('ic-')) return 192;
+  if (/^en-[a-z]+-[a-z0-9]+\./.test(name)) return 160;
+  if (name === 'en-furnace.webp') return 192;
   if (/^en-(boss|heartdemon|caveking)\./.test(name)) return 336;
   if (name.startsWith('en-')) return 224;
   return name === 'ui-clay-wheel.webp' ? 448 : 350;

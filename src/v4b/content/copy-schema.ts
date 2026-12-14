@@ -96,7 +96,8 @@ export interface Copy {
   /** In-place tutorial bubbles (no modal tutorials). */
   hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string; bagFull: string };
   /** Seal stamps shown on big moments. */
-  stamps: { clear: string; defeat: string; combo10: string; combo50: string; breakThrough: string; realmUp: string; ascend: string; broken: string };
+  stamps: { clear: string; defeat: string; combo10: string; combo50: string; breakThrough: string; realmUp: string;
+    ascend: string; broken: string; furnaceBlast: string; furnaceGate: string };
   realms: Record<RealmId, string>;
   bodies: Record<BodyId, { name: string; tagline: string; desc: string }>;
   ults: Record<UltId, NamedDesc & { verb: string; role: string }>;

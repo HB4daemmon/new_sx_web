@@ -20,7 +20,7 @@ const TURTLE_SHIELD_MAX = 2;
 const NO_FURY = { furyUntil: 0, dmgBp: 0, autoSpeedMult: 1, inflowBp: 0 };
 export { FRAME_MS } from './clock.js';
 type Cause = Pick<BusEvent, 'originCausalId' | 'chainDepth'>;
-type CombatSource = ArtId | EffectId | 'splitSword' | 'puzzleTap';
+type CombatSource = ArtId | EffectId | 'splitSword' | 'puzzleTap' | 'furnace';
 type Exit = 'won' | 'lost' | 'timeout' | 'retreat' | 'stop';
 export type Puzzle = 'treasure' | 'stone' | 'heartDemon';
 const PUZZLE_CONDITION = { treasure: 'firstLatch', stone: 'firstCrack', heartDemon: 'firstBreak' } as const;
@@ -101,6 +101,7 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
   fox: { ...BASE_ENEMIES.fox, hp: 180, speed: .14 },
   golem: { ...BASE_ENEMIES.golem, hp: 330, speed: .055 },
   banner: { ...BASE_ENEMIES.banner, hp: 270, armor: 0, hitShield: 3, speed: .08 },
+  furnace: { hp: 210, speed: .12, armor: 0, dmg: 14, stays: false },
   boss: { ...BASE_ENEMIES.boss, hp: 1700, speed: .11 },
   caveKing: { hp: 3000, speed: .10, armor: 2, dmg: 16, stays: true, elite: true },
   heartDemon: { hp: 3500, speed: .09, armor: 2, dmg: 18, stays: true, elite: true },
@@ -136,6 +137,10 @@ export interface Enemy {
   silhouetteIndex: number;
   telegraphedArt: ArtId | null;
   summons: number;
+}
+
+export function isFurnaceOverheat(enemy: Pick<Enemy, 'kind' | 'z' | 'hp' | 'maxHp'>) {
+  return enemy.kind === 'furnace' && (enemy.z >= .58 || enemy.hp <= enemy.maxHp * .55);
 }
 
 interface Attack extends Cause {
@@ -211,6 +216,7 @@ export type BattleEvent =
   | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
       shieldRemaining?: number }
   | { type: 'enemyImpact'; lane: number; z: number; blocked: boolean }
+  | { type: 'furnaceBlast'; uid: number; lane: number; z: number; friendlyFire: boolean; fizzled: boolean }
   | { type: 'fireField'; lanes: number[] }
   | { type: 'kill'; uid: number; kind: EnemyId; src: CombatSource; lane: number; z: number }
   | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
@@ -877,6 +883,13 @@ export class Battle {
           enemy.nextGateAttackMs = this.elapsedMs + 1000;
           this.damageGate(def.dmg, enemy.lane);
         }
+      } else if (enemy.kind === 'furnace') {
+        // 先移出撞门者，避免同一只爆傀被龟甲反震击杀后再炸一次。
+        this.removeEnemy(enemy);
+        if (this.elapsedMs < this.invincibleUntil) continue;
+        this.damageGate(def.dmg, enemy.lane);
+        if (this.shield > 0) this.damageGate(0, enemy.lane);
+        this.events.push({ type: 'furnaceBlast', uid: enemy.uid, lane: enemy.lane, z: 1, friendlyFire: false, fizzled: false });
       } else {
         this.damageGate(def.dmg, enemy.lane);
         this.removeEnemy(enemy);
@@ -1427,9 +1440,9 @@ export class Battle {
     if (attack.src === 'zixiao') enemy.vulnerableUntil = enemy.zixiaoUntil = this.elapsedMs + 4000;
     if (attack.src === 'heavenBolt') enemy.shockUntil = this.elapsedMs + 2000;
     if (attack.src === 'bell') enemy.weakenUntil = this.elapsedMs + 2200;
-    if (attack.src === 'fire' && !attack.burnTick) {
+    if ((attack.src === 'fire' || attack.src === 'furnace') && !attack.burnTick) {
       if (enemy.burnUntil <= this.elapsedMs) enemy.burnNextMs = this.elapsedMs + 500;
-      enemy.burnUntil = this.elapsedMs + 2500;
+      enemy.burnUntil = Math.max(enemy.burnUntil, this.elapsedMs + (attack.src === 'furnace' ? 3000 : 2500));
       enemy.burnSource = { slotIdx: attack.slotIdx, zoneBp: attack.zoneBp, statusBp: attack.statusBp };
     }
     if (attack.power <= 0) return;
@@ -1486,6 +1499,18 @@ export class Battle {
         enemy.carry.stones = 0;
       }
       this.removeEnemy(enemy);
+      if (enemy.kind === 'furnace') {
+        const { uid, lane, z } = enemy;
+        const fizzled = enemy.controlledUntil > this.elapsedMs;
+        this.events.push({ type: 'furnaceBlast', uid, lane, z, friendlyFire: !fizzled, fizzled });
+        if (!fizzled) {
+          // 只波及附近妖物。连爆会修改敌群，且不能像法宝横扫一样命中锁定的劫云。
+          const blast: Attack = { ...this.wheel.cause(), src: 'furnace', power: 140, armorBreak: 1 };
+          for (const other of [...this.enemies]) {
+            if (Math.abs(other.z - z) <= .24 && Math.abs(other.lane - lane) <= 1) this.hit(other, blast);
+          }
+        }
+      }
       if (inDomain && this.enemies.length) {
         const targets = this.targetList();
         const pursuit: Attack = { ...this.wheel.cause(), src: 'guiyuan', power: 42, armorBreak: 1 };

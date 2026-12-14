@@ -11,7 +11,8 @@
       "style-explore/01-blindbox-3d.png"
     ],
     "passivePrompts": "tools/v4b-art/passive.py",
-    "passiveProcessing": "tools/v4b-art/export_passive.mjs"
+    "passiveProcessing": "tools/v4b-art/export_passive.mjs",
+    "furnace": "Blender Cycles · imported WebP frames"
   },
   "assets": [
     {
@@ -112,6 +113,60 @@
       "bytes": 51550,
       "src": "demons",
       "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-furnace",
+      "file": "assets/v4b/clay/en-furnace.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30544,
+      "src": "en-furnace.webp",
+      "sourceSha256": "9a8206098cbcf18f27c8bcd282de026e57a575ff650f41d8b1006de9131ec562"
+    },
+    {
+      "id": "en-furnace-h0",
+      "file": "assets/v4b/clay/en-furnace-h0.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 31334,
+      "src": "en-furnace-h0.webp",
+      "sourceSha256": "f6d2420d94442ab052b95630c59aa7feea08926e1ee53ac3d42c1e305bc7ad2e"
+    },
+    {
+      "id": "en-furnace-h1",
+      "file": "assets/v4b/clay/en-furnace-h1.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32274,
+      "src": "en-furnace-h1.webp",
+      "sourceSha256": "d06cbacdc4c6f7be35d710d66ab1a429d0d15e154ef799dc6c8607a6186afd6e"
+    },
+    {
+      "id": "en-furnace-r1",
+      "file": "assets/v4b/clay/en-furnace-r1.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30018,
+      "src": "en-furnace-r1.webp",
+      "sourceSha256": "a39313f2e8a4ba6acde602774669bd103cdd595e7c42e4d65141e1112300e608"
+    },
+    {
+      "id": "en-furnace-r2",
+      "file": "assets/v4b/clay/en-furnace-r2.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30968,
+      "src": "en-furnace-r2.webp",
+      "sourceSha256": "adb30bbefcb3eef51bae941b317a8d2d9fe0d3b71c9164a49ad60692d902ce9d"
+    },
+    {
+      "id": "en-furnace-r3",
+      "file": "assets/v4b/clay/en-furnace-r3.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30892,
+      "src": "en-furnace-r3.webp",
+      "sourceSha256": "68895ab4da57d0056d07fc14703b34cac7be3c28576944227b9986bc9c28e617"
     },
     {
       "id": "en-golem",

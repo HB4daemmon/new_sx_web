@@ -86,7 +86,7 @@ export type BossSkillId = typeof BOSS_SKILL_IDS[number];
 export const LOT_IDS = ['qingshi', 'qingzhuang', 'shunfeng', 'shouzhuo', 'jianming', 'xiangchi'] as const;
 export type LotId = typeof LOT_IDS[number];
 
-export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'boss', 'caveKing', 'heartDemon'] as const;
+export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon'] as const;
 // boss = 山君 (act 1), caveKing = 古窟妖王 (act 2), heartDemon = 本我心魔 (act 3)
 export type EnemyId = typeof ENEMY_IDS[number];
 

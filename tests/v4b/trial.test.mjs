@@ -28,6 +28,14 @@ test('the WeChat entry graph excludes both the DOM drawer and the trial simulato
   }
 });
 
+test('the furnace is summonable from the far end of all three lanes without changing fight groups', () => {
+  assert.deepEqual(SPAWNS, ['crow', 'fox', 'golem', 'banner', 'furnace', 'boss']);
+  const { battle } = new TrialRun(loadout([]), 'training');
+  for (let i = 0; i < 4; i++) battle.summon('furnace');
+  assert.deepEqual(battle.enemies.map(e => [e.lane, e.z, e.hp]), [1, 2, 0, 1].map(lane => [lane, .12, 210]));
+  for (const node of FIGHTS) assert.ok(!battleSpec(node, 0).groups.some(group => group.kind === 'furnace'));
+});
+
 test('all trial presets use real map fights and leave the expedition and profile untouched', () => {
   const store = new Map();
   const normal = new Run(7, { storage: store });

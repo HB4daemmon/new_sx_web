@@ -21,7 +21,8 @@ export interface SceneAtlas {
   unload(): void;
 }
 
-export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>): Promise<SceneAtlas> {
+export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>, optional?: ReadonlySet<string>): Promise<SceneAtlas> {
+  const include = (id: string) => !wanted || wanted.has(id) || optional?.has(id);
   const { pages } = await json<{ pages: string[] }>(`${directory}/index.json`);
   const textures = new Map<string, Texture>();
   const sheets: Spritesheet[] = [];
@@ -34,7 +35,7 @@ export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>)
   try {
     const metadata = await Promise.all(pages.map(page => json<SpritesheetData>(`${directory}/${page}`)));
     for (const data of metadata) {
-      if (wanted && !Object.keys(data.frames).some(id => wanted.has(id))) continue;
+      if (wanted && !Object.keys(data.frames).some(include)) continue;
       const image = await loadPageImage(`${directory}/${data.meta.image}`);
       // An explicit ImageSource also accepts native wx.Image without DOM instanceof checks.
       const source = new ImageSource({
@@ -44,7 +45,7 @@ export async function loadAtlas(directory: string, wanted?: ReadonlySet<string>)
       const sheet = new Spritesheet({ texture: new Texture({ source }), data });
       sheets.push(sheet);
       for (const [id, texture] of Object.entries(await sheet.parse())) {
-        if (!wanted || wanted.has(id)) textures.set(id, texture);
+        if (include(id)) textures.set(id, texture);
       }
     }
     if (wanted) for (const id of wanted) {

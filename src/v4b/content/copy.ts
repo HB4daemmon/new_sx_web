@@ -148,6 +148,8 @@ export const COPY: Copy = {
     realmUp: '破境',
     ascend: '飞升',
     broken: '碎甲',
+    furnaceBlast: '炸炉反击',
+    furnaceGate: '炸炉撞门',
   },
 
   realms: {
@@ -560,6 +562,7 @@ export const COPY: Copy = {
     fox: { name: '疾风赤狐', line: '闪光疾冲，减速控制可截停' },
     golem: { name: '玄铁石傀', line: '重甲顶线，需破甲红封碎甲' },
     banner: { name: '招魂幡主', line: '后排发弹召鸦，锁头快攻拆盾' },
+    furnace: { name: '丹炉爆傀', line: '怀抱滚烫丹炉狂奔，半路击杀可引爆反炸周围妖群，冰冻则熄火哑炮' },
     boss: { name: '山君', line: '驻守中场读条轰远程妖波，抓红条打断！' },
     caveKing: { name: '古窟洞主', line: '远射蚀灵毒弹并召幡阵，护盾/打断缺一不可' },
     heartDemon: { name: '本我心魔', line: '后排蓄力碎魂封脉，破招反杀方得大道' },

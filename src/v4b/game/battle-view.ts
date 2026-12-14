@@ -1,5 +1,5 @@
 import { Container, Sprite, Text } from 'pixi.js';
-import { BOSS_KINDS, type Battle, type Enemy, type Projectile } from '../core/battle.js';
+import { BOSS_KINDS, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
 import { BANNER_CAST, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
@@ -19,11 +19,20 @@ import type { Stage } from './layout.js';
 import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
 
-const ENEMY_ART = { caveKing: 'caveking', heartDemon: 'heartdemon' };
+type AnimationLoop = { frames: string[]; fps: number };
+type EnemyAnimation = { run: AnimationLoop; hot?: AnimationLoop & { active: (enemy: Enemy) => boolean } };
+const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
+  furnace: {
+    run: { frames: ['en-furnace', 'en-furnace-r1', 'en-furnace-r2', 'en-furnace-r3'], fps: 6 },
+    hot: { frames: ['en-furnace-h0', 'en-furnace-h1'], fps: 8, active: isFurnaceOverheat },
+  },
+};
+export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, hot }) =>
+  [...run.frames.slice(1), ...(hot?.frames ?? [])]));
 const SIZE: Record<Enemy['kind'], number> = {
   crow: BASE_ENEMIES.crow.size, bat: BASE_ENEMIES.bat.size, fox: BASE_ENEMIES.fox.size,
   golem: BASE_ENEMIES.golem.size, banner: BASE_ENEMIES.banner.size, boss: BASE_ENEMIES.boss.size,
-  caveKing: 190, heartDemon: 170,
+  furnace: 96, caveKing: 190, heartDemon: 170,
 };
 const RAIN_LAND_US = 390_000;
 const RAIN_DRUM_LEFT_US = RAIN_LAND_US - 80_000;
@@ -36,6 +45,7 @@ const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string
   thunder: ['lightning', '#d2a5ff'], lightning: ['lightning', '#d2a5ff'], zixiao: ['lightning', '#d2a5ff'],
   arcRing: ['lightning', '#d2a5ff'], thunderArc: ['lightning', '#d2a5ff'], greatsword: ['greatsword', '#ffcf6a'], fire: ['fire', '#ff9c58'],
   bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], stamp: ['stamp', '#ffcf6a'],
+  furnace: ['fire', '#ff6b24'],
   guiyuan: ['ring', '#9affd6'], qinglian: ['qinglian', '#75ffdb'], wanfa: ['wanfa', '#ffe378'],
   swordGleam: ['slash', JADE], swordShard: ['slash', JADE], swordRain: ['slash', '#b8ffd9'],
   dragBolt: ['lightning', '#d2a5ff'], heavenBolt: ['lightning', '#e6c8ff'], thunderPool: ['lightning', '#d2a5ff'],
@@ -43,11 +53,11 @@ const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string
 };
 const SWORDLIKE = new Set<string>(['sword', 'splitSword', 'swordGleam', 'swordShard', 'swordRain']);
 const PASSIVE_LEVEL = ['', '', '', '三', '', '五', '', '', '八'];
-type Contact = Extract<RunEvent, { type: 'hit' | 'kill' }>;
+type Contact = Extract<RunEvent, { type: 'hit' | 'kill' | 'furnaceBlast' }>;
 type Strike = { art: 'greatsword' | 'guiyuan'; point: Point; tier: number; remaining: number; drum: boolean; contacts: Contact[] };
 const INK_TINT: Record<Enemy['kind'], string> = {
   crow: '#5a3c7a', bat: '#9a5ce0', fox: '#ff7a2a', golem: '#8a8f9e', banner: '#e8e2d6',
-  boss: '#ff9a2a', caveKing: '#ab75c7', heartDemon: '#ee6248',
+  furnace: '#ff6b24', boss: '#ff9a2a', caveKing: '#ab75c7', heartDemon: '#ee6248',
 };
 type EnemySprite = { sprite: Sprite; entrance: number; trailingHp: number; squeeze: number; force: number; flash: number; tumble: number; kick: number };
 type Orb = Point & { age: number; wave: number; color: string };
@@ -344,14 +354,26 @@ export class BattleView {
     const x = vis?.sprite.x ?? p.x;
     const y = vis ? vis.sprite.y - vis.sprite.height * .46 : p.y - 20;
     const at = { x, y };
+    if (event.type === 'furnaceBlast') {
+      if (event.fizzled) {
+        this.effects.burst(at, 42, 'ring', '#b8f4ff', false, this.simple);
+        if (!this.simple) this.effects.scatter(at, 'dust', 7, '#e4faff', 65, 5, -Math.PI / 2);
+      } else {
+        this.effects.burst(event.friendlyFire ? at : p, 115, 'fire', '#ff6b24', true, this.simple);
+        this.shake(.55, .045);
+        this.play('fire', true, 60);
+        this.stamp(event.friendlyFire ? COPY.stamps.furnaceBlast : COPY.stamps.furnaceGate, 52);
+      }
+      return;
+    }
     if (event.type === 'kill') {
       const boss = event.kind === 'boss' || event.kind === 'caveKing' || event.kind === 'heartDemon';
       const elite = boss || event.kind === 'golem' || event.kind === 'banner';
       if (vis) {
-        vis.tumble = .75;
+        vis.tumble = event.kind === 'furnace' ? 0 : .75;
         vis.kick = (event.uid % 2 ? 1 : -1) * (delayed || event.src === 'thunder' ? 1.5 : 1);
       }
-      if (!this.simple) {
+      if (!this.simple && event.kind !== 'furnace') {
         this.effects.scatter(at, 'ink', elite ? 18 : 8, INK_TINT[event.kind], elite ? 320 : 200, 4 * Math.max(.6, p.s) + 1);
         this.effects.scatter(at, 'spark', 6, C.paperHi, 320, 2.5);
         if (event.kind === 'golem') this.effects.scatter(at, 'shard', 10, '#8a8f9e', 260, 6);
@@ -361,7 +383,7 @@ export class BattleView {
         this.nextOrb = (this.nextOrb + 1) % this.orbs.length;
         Object.assign(orb, { x, y, age: 0, wave: event.uid % 2 ? 1 : -1, color: JADE });
       }
-      if (!delayed && !elite && this.run.state.frame - this.lastKillFrame > 90) this.shake(.16, .018);
+      if (!delayed && !elite && event.kind !== 'furnace' && this.run.state.frame - this.lastKillFrame > 90) this.shake(.16, .018);
       this.play('kill');
       this.combo = this.run.state.frame - this.lastKillFrame > 90 ? 1 : this.combo + 1;
       this.lastKillFrame = this.run.state.frame;
@@ -446,14 +468,23 @@ export class BattleView {
     const L = this.stage.layout;
     const beat = this.run.battle ?? this.original;
     let strike: Strike | undefined;
+    let blastStrike: Strike | undefined;
     for (const event of events) {
       switch (event.type) {
-        case 'hit': case 'kill':
-          if (strike && event.src === strike.art) {
-            strike.contacts.push(event);
+        case 'furnaceBlast':
+          // 重剑落地时才播放被它引爆的连环炸炉。
+          blastStrike = this.held.has(event.uid) ? strike : undefined;
+          if (blastStrike) blastStrike.contacts.push(event);
+          else this.contact(event);
+          break;
+        case 'hit': case 'kill': {
+          const delayed = event.src === 'furnace' ? blastStrike : event.src === strike?.art ? strike : undefined;
+          if (delayed) {
+            delayed.contacts.push(event);
             if (event.type === 'kill') this.held.add(event.uid);
           } else this.contact(event);
           break;
+        }
         case 'onNaturalPulse':
           if (event.amountMilli) this.wheel.receive(event.slotIdx, true);
           break;
@@ -899,17 +930,25 @@ export class BattleView {
       live.add(enemy.uid);
       let vis = this.foes.get(enemy.uid);
       if (!vis) {
-        const id = ENEMY_ART[enemy.kind as keyof typeof ENEMY_ART] ?? enemy.kind;
-        const sprite = image(this.mobs, this.atlas, `en-${id}`, 0, 0, 1, 1);
+        const sprite = image(this.mobs, this.atlas, `en-${enemy.kind.toLowerCase()}`, 0, 0, 1, 1);
         sprite.anchor.set(.5, 1);
         vis = { sprite, entrance: 0, trailingHp: enemy.hp / enemy.maxHp, squeeze: 0, force: 0, flash: 0, tumble: 0, kick: 1 };
         this.foes.set(enemy.uid, vis);
       }
       const { sprite } = vis;
+      const frozen = enemy.controlledUntil > now;
+      const animation = ANIMATIONS[enemy.kind];
+      const hot = !frozen && animation?.hot?.active(enemy) ? animation.hot : undefined;
+      if (animation) {
+        const { frames, fps } = hot ?? animation.run;
+        const frame = frozen ? 0 : Math.floor(this.clock * fps + enemy.uid * .37) % frames.length;
+        sprite.texture = this.atlas.get(frames[frame]) ?? this.atlas.get(animation.run.frames[0])!;
+      }
       if (this.mobs.getChildIndex(sprite) !== index) this.mobs.setChildIndex(sprite, index);
       const p = project(L, enemy.lane, enemy.z);
       const flying = enemy.kind === 'bat' || enemy.kind === 'crow';
-      const animate = Math.sin(this.clock * (flying ? 8 : 5) + enemy.uid * 1.3);
+      const frequency = flying ? 8 : hot && !this.simple ? 68 : 5;
+      const animate = frozen && animation ? 0 : Math.sin(this.clock * frequency + enemy.uid * 1.3);
       const size = SIZE[enemy.kind];
       // Only enter once. A heavy knockback can send the same enemy all the way back to z=0.
       vis.entrance = Math.min(1, Math.max(vis.entrance + dt / .45, enemy.z / .06));
@@ -932,7 +971,6 @@ export class BattleView {
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
       sprite.rotation = animate * (flying ? .13 : .04) + flight * vis.kick * .64;
-      const frozen = enemy.controlledUntil > now;
       sprite.tint = frozen ? '#9eeaff' : '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.72, vis.flash / .07));
@@ -946,6 +984,16 @@ export class BattleView {
       vis.tumble = Math.max(0, vis.tumble - dt);
       const sx = sprite.x, sy = sprite.y;
       const centerY = sy - height * .48;
+      if (hot && !this.simple) {
+        for (let i = 0; i < 5; i++) {
+          const t = (this.clock * 1.7 + i * .2 + enemy.uid * .37) % 1;
+          const x = sx + width * (.27 * Math.sin(i * 4 + enemy.uid) + .05 * Math.sin(t * 8));
+          const y = centerY - height * t * .48;
+          const alpha = Math.sin(t * Math.PI) * fade;
+          g.circle(x, y, 4 * p.s).fill({ color: '#ff6b24', alpha: alpha * .55 })
+            .circle(x, y, 2 * p.s).fill({ color: '#fff3a4', alpha });
+        }
+      }
       if (enemy.kind === 'fox') {
         const windup = 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs;
         if (windup > 0 && !frozen && enemy.slowUntil <= now) {

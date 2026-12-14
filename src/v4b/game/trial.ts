@@ -14,7 +14,7 @@ import {
 export const FIGHTS = createMap(true, createStreams(0)).filter(isFight);
 export type Scenario = NodeId | 'training' | 'dao';
 export const TRIAL_TIERS = [3, 5, 8, 10] as const;
-export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'boss'] as const;
+export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'furnace', 'boss'] as const;
 
 export function trialSlot(art: ArtId | null, mod: ModId | null = null, honed = false, maxTier: MaxTier = 3) {
   if (!art || isPassiveArt(art)) maxTier = 3;
@@ -85,6 +85,7 @@ type Injection = 'dantian' | 'seals' | typeof TRIAL_TIERS[number];
 
 export class TrialBattle extends Battle {
   gateLocked = false;
+  private furnaceLane = 1;
 
   protected override damageGate(damage: number, lane: number) {
     // Let shields break normally so 龟甲反震 remains testable with the gate locked.
@@ -136,6 +137,9 @@ export class TrialBattle extends Battle {
   summon(kind: typeof SPAWNS[number]) {
     if (kind === 'crow') {
       for (let i = 0; i < 6; i++) this.spawn(kind, i % 3, i < 3 ? .38 : .15);
+    } else if (kind === 'furnace') {
+      this.spawn(kind, this.furnaceLane, .12);
+      this.furnaceLane = (this.furnaceLane + 1) % 3;
     } else this.spawn(kind, 1, kind === 'banner' ? .2 : .35);
   }
 }

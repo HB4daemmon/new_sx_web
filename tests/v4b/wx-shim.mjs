@@ -22,6 +22,12 @@ const index = JSON.parse(await readFile(path.join(dist, 'atlas/index.json'), 'ut
 const jsonFiles = Object.fromEntries(await Promise.all(['index.json', ...index.pages].map(async file => [
   `atlas/${file}`, await readFile(path.join(dist, 'atlas', file), 'utf8'),
 ])));
+const frames = Object.assign({}, ...index.pages.map(file => JSON.parse(jsonFiles['atlas/' + file]).frames));
+for (const suffix of ['', '-r1', '-r2', '-r3', '-h0', '-h1']) {
+  const id = 'en-furnace' + suffix;
+  const size = suffix ? 160 : 192;
+  assert.deepEqual([frames[id]?.frame.w, frames[id]?.frame.h], [size, size], id);
+}
 const server = createServer(async (req, res) => {
   if (req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html' });
@@ -297,7 +303,7 @@ try {
     t.tap(r.x + r.w / 2, r.y + r.h / 2);
   }, id); };
   await wait('title');
-  const clay = index.pages.some(file => JSON.parse(jsonFiles['atlas/' + file]).frames['ui-clay-wheel']);
+  const clay = !!frames['ui-clay-wheel'];
   assert.equal(await page.evaluate(() => window.wxTest.game().theme), clay ? 'clay' : 'cartoon');
   const hasSwitch = () => page.evaluate(() => window.wxTest.game().layout.buttons.some(b => b.id === 'theme'));
   assert.equal(await hasSwitch(), false, 'single-atlas title hides theme switch');
@@ -306,6 +312,8 @@ try {
   await press('back');
   assert.equal(await page.evaluate(() => window.wxTest.game().layout.resolution), 3);
   await press('start');
+  await wait('starter');
+  await press('starter-confirm');
   await wait('map');
   assert.ok(await page.evaluate(() => window.wxTest.game().layout.safe.y >= 76 * 360 / 390));
   await page.waitForFunction(() => window.wxTest.game().layout.nodes.some(node => node.open && node.visible));
@@ -315,7 +323,6 @@ try {
     const node = t.game().layout.nodes.find(node => node.open && node.visible);
     t.tap(node.x, node.y);
   });
-  await press('enter');
   await wait('battle');
   const hidden = await page.evaluate(() => {
     const t = window.wxTest;
@@ -340,7 +347,7 @@ try {
   assert.equal(wide.width, 800);
   assert.ok(wide.safe.x > 185 && wide.safe.x + wide.safe.w < 615, 'wide wx window centers the 430 px stage');
   assert.deepEqual(errors, [], 'wx runtime emitted no page or console errors');
-  console.log('V4-B wx shim: real game title → map → battle via touches, capsule-safe HUD, synchronous storage and pause; WebGL 1 pixels, audio and atlas release verified.');
+  console.log('V4-B wx shim: title → starter → map → battle via touches, capsule-safe HUD, synchronous storage and pause, WebGL 1 pixels, audio and atlas release verified.');
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOMAdapter, Texture } from 'pixi.js';
-import { Battle } from '../../build/v4b/core/battle.js';
+import { Battle, isFurnaceOverheat } from '../../build/v4b/core/battle.js';
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { createStreams, stateHash } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
-import { BattleView } from '../../build/v4b/game/battle-view.js';
+import { BattleView, ENEMY_ANIMATION_FRAMES } from '../../build/v4b/game/battle-view.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 
 const full = art => ({ art, chargeMilli: 36_000 });
@@ -19,6 +19,115 @@ const cast = (battle, slotIdx = 0) => {
 const lock = (battle, enemy) => battle.apply({ op: 'tap_enemy', enemyUid: enemy.uid });
 const hits = (battle, src) => battle.events.filter(e => e.type === 'hit' && e.src === src);
 const auto = battle => { battle.pulse(); battle.pulse(); };
+const blasts = battle => battle.events.filter(e => e.type === 'furnaceBlast');
+
+test('furnace blast includes the depth and lane boundaries, breaks one armor and burns for six ticks', () => {
+  const battle = field([full('greatsword')]);
+  const furnace = battle.spawn('furnace', 0, .66); // 重剑击退至 .50 后引爆
+  const edge = battle.spawn('golem', 1, .74);
+  edge.armor = 1;
+  const behind = battle.spawn('fox', 0, .26);
+  const far = battle.spawn('fox', 0, .741);
+  const otherSide = battle.spawn('fox', 2, .5);
+  lock(battle, furnace);
+  cast(battle);
+  assert.deepEqual(blasts(battle), [
+    { type: 'furnaceBlast', uid: furnace.uid, lane: 0, z: .5, friendlyFire: true, fizzled: false },
+  ]);
+  assert.deepEqual(hits(battle, 'furnace').map(e => [e.uid, e.damage, e.armorBroken]),
+    [[edge.uid, 140, true], [behind.uid, 140, false]]);
+  assert.equal(edge.armor, 0);
+  assert.equal(edge.burnUntil, 3000);
+  for (const enemy of [far, otherSide]) {
+    assert.equal(enemy.hp, enemy.maxHp);
+    assert.equal(enemy.burnUntil, 0);
+  }
+  battle.step(3.5);
+  assert.equal(edge.hp, edge.maxHp - 140 - 6 * 15);
+  assert.deepEqual(battle.usedArtifacts, ['greatsword']);
+  battle.drainLedgers().forEach(assertLedger);
+});
+
+test('chained furnaces each explode once and hit live targets beyond the first blast', () => {
+  const battle = field([full('greatsword')]);
+  const first = battle.spawn('furnace', 0, .66);
+  const second = battle.spawn('furnace', 1, .5, 140);
+  const overlap = battle.spawn('fox', 1, .4, 500);
+  const last = battle.spawn('crow', 2, .5);
+  cast(battle);
+  assert.deepEqual(blasts(battle).map(e => e.uid), [first.uid, second.uid]);
+  assert.deepEqual(battle.enemies, [overlap]);
+  assert.equal(overlap.hp, 500 - 280);
+  assert.deepEqual(battle.events.filter(e => e.type === 'kill').map(e => e.uid), [first.uid, second.uid, last.uid]);
+  assert.deepEqual(battle.usedArtifacts, ['greatsword']);
+  battle.drainLedgers().forEach(assertLedger);
+});
+
+test('a flying sword detonates the furnace locally even if the player has since locked a cloud', () => {
+  const battle = new Battle({ groups: [], clouds: 1 }, { slots: [full('sword')] }, createStreams(31));
+  battle.spawn('furnace', 1, .3, 1);
+  const neighbor = battle.spawn('fox', 0, .25);
+  auto(battle);
+  battle.apply({ op: 'tap_cloud', cloud: 0 });
+  battle.step(.18);
+  assert.equal(neighbor.hp, neighbor.maxHp - 140);
+  assert.equal(battle.clouds[0].hp, 95);
+  assert.equal(battle.cloudLock, 0);
+  battle.drainLedgers().forEach(assertLedger);
+});
+
+test('pearl freezes the furnace before a lethal hit and leaves its neighbors unharmed by the dud', () => {
+  const battle = field([full('pearl'), full('greatsword')]);
+  const furnace = battle.spawn('furnace', 1, .66);
+  const neighbor = battle.spawn('fox', 1, .5);
+  cast(battle);
+  const hp = neighbor.hp;
+  assert.ok(furnace.controlledUntil > battle.elapsedMs);
+  cast(battle, 1);
+  assert.deepEqual(blasts(battle), [
+    { type: 'furnaceBlast', uid: furnace.uid, lane: 1, z: .5, friendlyFire: false, fizzled: true },
+  ]);
+  assert.equal(neighbor.hp, hp);
+  assert.equal(neighbor.burnUntil, 0);
+  assert.equal(hits(battle, 'furnace').length, 0);
+});
+
+test('furnace gate impact takes up to two shields or 14 HP, and respects Qinglian immunity', () => {
+  for (const shield of [0, 1, 2, 3]) {
+    for (const protectedGate of [false, true]) {
+      const battle = field([], { shield, ultId: 'qinglian', dantianMilli: protectedGate ? 36_000 : 0 });
+      if (protectedGate) battle.apply({ op: 'tap_dantian' });
+      const furnace = battle.spawn('furnace', 2, .999);
+      battle.advanceFrame();
+      assert.equal(battle.enemies.length, 0);
+      assert.equal(battle.shield, protectedGate ? shield : Math.max(0, shield - 2));
+      assert.equal(battle.gateHp, shield || protectedGate ? 100 : 86);
+      assert.deepEqual(blasts(battle), protectedGate ? [] : [
+        { type: 'furnaceBlast', uid: furnace.uid, lane: 2, z: 1, friendlyFire: false, fizzled: false },
+      ]);
+    }
+  }
+  const turtle = field([{ art: 'turtleShell', chargeMilli: 136_000 }], { shield: 2 });
+  turtle.spawn('furnace', 1, 1, 1);
+  turtle.spawn('fox', 1, .4);
+  turtle.advanceFrame();
+  assert.equal(hits(turtle, 'turtleRecoil').length, 2);
+  assert.deepEqual(blasts(turtle).map(e => e.friendlyFire), [false]);
+});
+
+test('overheat starts at 58% depth or 55% life without taking the automatic lock', () => {
+  const battle = field();
+  const enemy = battle.spawn('furnace', 1, .579);
+  assert.equal(isFurnaceOverheat(enemy), false);
+  assert.equal(isFurnaceOverheat({ ...enemy, z: .58 }), true);
+  assert.equal(isFurnaceOverheat({ ...enemy, kind: 'fox', z: 1 }), false);
+  enemy.hp = enemy.maxHp * .55;
+  assert.equal(isFurnaceOverheat(enemy), true);
+  battle.advanceFrame();
+  assert.equal(battle.lockId, null);
+  const boss = battle.spawn('boss', 1);
+  assert.equal(battle.lockId, boss.uid);
+});
 
 test('a lock focuses all three blades on a new caster, leaving the entire front line untouched', () => {
   const battle = field([full('sword')]);
@@ -293,8 +402,9 @@ test('frame partition and event draining do not change active dashes, shots, shi
   assert.deepEqual(simulate(true), simulate(false));
 });
 
-test('headless battle feedback draws both detail levels without changing simulation state', () => {
+function headlessStage(t) {
   const adapter = DOMAdapter.get();
+  t.after(() => DOMAdapter.set(adapter));
   class TextContext {
     measureText(value) {
       const width = value.length * 12;
@@ -303,7 +413,83 @@ test('headless battle feedback draws both detail levels without changing simulat
   }
   DOMAdapter.set({ ...adapter, getCanvasRenderingContext2D: () => TextContext,
     createCanvas: () => ({ getContext: type => type === '2d' ? new TextContext() : null }) });
-  const stage = makeStage({ width: 393, height: 790, safeArea: { left: 0, right: 393, top: 0, bottom: 790 } });
+  return makeStage({ width: 393, height: 790, safeArea: { left: 0, right: 393, top: 0, bottom: 790 } });
+}
+
+test('headless furnace cycles four running and two boiling frames, freezes and falls back to the main frame', t => {
+  const stage = headlessStage(t);
+  const run = new Run(11);
+  run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+  const battle = run.battle = field([full('greatsword')]);
+  const enemy = battle.spawn('furnace', 1, .12);
+  const frames = ['', '-r1', '-r2', '-r3', '-h0', '-h1'].map(suffix => 'en-furnace' + suffix);
+  for (const id of frames.slice(1)) assert.ok(ENEMY_ANIMATION_FRAMES.has(id));
+  const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
+  const sounds = [];
+  const view = new BattleView({ get: id => id.startsWith('en-') ? textures.get(id) : Texture.WHITE }, run, sound => sounds.push(sound));
+  t.after(() => view.destroy());
+  const draw = dt => {
+    view.draw(stage, dt, 0, null, true);
+    return view.foes.get(enemy.uid).sprite;
+  };
+  const sequence = (fps, count) => Array.from({ length: count }, () => draw(1 / fps).texture);
+  const main = textures.get(frames[0]);
+  assert.equal(draw(0).texture, main);
+  sequence(6, 4).forEach((texture, i) => assert.equal(texture, textures.get(frames[(i + 1) % 4])));
+  enemy.z = .58;
+  const boiling = new Set(sequence(8, 2));
+  for (const id of frames.slice(4)) assert.ok(boiling.has(textures.get(id)));
+  battle.hardControl(enemy, 1000);
+  const { x, y, rotation } = draw(0);
+  for (const simple of [true, false]) {
+    view.setEffects(simple);
+    const sprite = draw(.2);
+    assert.equal(sprite.texture, main);
+    assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [x, y, rotation]);
+  }
+  enemy.controlledUntil = 0;
+  textures.delete(frames[4]);
+  textures.delete(frames[5]);
+  assert.ok(sequence(8, 2).every(texture => texture === main));
+  battle.spawn('furnace', 2, .4, 130);
+  cast(battle);
+  view.events(battle.drainEvents());
+  assert.equal(view.effects.newestAge('fire'), null);
+  view.advanceFeedback(260_000);
+  assert.equal(view.effects.newestAge('fire'), 0);
+  assert.equal(view.held.size, 0);
+  assert.equal(sounds.filter(sound => sound === 'fire').length, 2);
+  assert.equal(view.diagnostics.stamp, '炸炉反击');
+  assert.ok(view.trauma > 0);
+  view.draw(stage, .016, 0, null, true);
+  assert.equal(view.foes.size, 0);
+});
+
+test('headless furnace distinguishes a quiet frozen dud from a gate blast with only white mock textures', t => {
+  const stage = headlessStage(t);
+  for (const frozen of [true, false]) {
+    const run = new Run(11);
+    run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+    const battle = run.battle = field([full('greatsword')]);
+    const enemy = battle.spawn('furnace', 1, .999);
+    const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+    t.after(() => view.destroy());
+    view.draw(stage, .016, 0, null, true);
+    if (frozen) {
+      battle.hardControl(enemy, 1000);
+      cast(battle);
+    } else battle.advanceFrame();
+    view.events(battle.drainEvents());
+    view.advanceFeedback(260_000);
+    assert.equal(view.effects.newestAge('fire'), frozen ? null : 0);
+    if (frozen) assert.equal(view.effects.newestAge('ring'), 0);
+    else assert.equal(view.diagnostics.stamp, '炸炉撞门');
+    view.draw(stage, .016, 0, null, true);
+  }
+});
+
+test('headless battle feedback draws both detail levels without changing simulation state', t => {
+  const stage = headlessStage(t);
   const run = new Run(11);
   run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
   const battle = field([full('fire'), full('pearl')]);
@@ -340,7 +526,6 @@ test('headless battle feedback draws both detail levels without changing simulat
     assert.ok(battle.enemies.every(e => e.vulnerableUntil > battle.elapsedMs));
   } finally {
     view.destroy();
-    DOMAdapter.set(adapter);
   }
 });
 
