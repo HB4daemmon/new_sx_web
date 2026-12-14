@@ -3,20 +3,19 @@ import 'pixi.js/text';
 import 'pixi.js/graphics';
 import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
-import { RUN_SAVE_KEY, Run } from '../core/run.js';
+import { BAG_ART_MAX, RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type StarterArtId } from '../core/ids.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
 import { createSlots, SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
-import { SLOT_STEP } from '../ui/layout.js';
 import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
 import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
-import { makeStage, pointOnWheel, type Stage } from './layout.js';
+import { makeStage, type Stage } from './layout.js';
 import {
   battleHud, daoBoard, daoHud, daoReport, DAO_TEXT, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop,
   settlementScreen, starterScreen, titleScene, type Stats,
@@ -25,7 +24,7 @@ import { DaoRun } from '../core/dao-run.js';
 import type { DaoEntry } from '../core/dao.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
-import { artBook, artEntry, offerEntry, showDetail, tuneRows, type Entry } from './loadout.js';
+import { artBook, artEntry, bagEntry, bagTray, offerEntry, showDetail, tuneLayout, tuneRows, type Entry } from './loadout.js';
 import type { mountWorkbench } from './workbench.js';
 
 extensions.add(TickerPlugin);
@@ -79,7 +78,7 @@ const CLAY_WHEEL = ['ui-clay-wheel', 'ui-socket', 'ui-active', 'ui-center', 'ui-
 function sceneArt(scene: Exclude<Scene, 'loading'>) {
   const ids = new Set(artFor[scene]);
   for (const material of MATERIALS) ids.add('mat-' + material);
-  if (combatScene(scene) || scene === 'tune' || scene === 'event' || scene === 'map') {
+  if (combatScene(scene) || scene === 'event' || scene === 'map') {
     for (const id of CLAY_WHEEL) ids.add(id);
   }
   if (combatScene(scene)) ids.add('fx-sword');
@@ -169,7 +168,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let detailOffset = 0;
   let tune: TuneDraft | undefined;
   let rows: ReturnType<typeof tuneRows> = [];
-  let bagPage: number | null = null;
+  let bagPage = 0;
   let tuneMotion: { left: SlotIndex; right: SlotIndex; start: number } | undefined;
   let lastDantian = -Infinity; // performance.now() of the last accepted dantian tap
   let confirmStart = false;
@@ -660,47 +659,62 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       return;
     }
     if (scene === 'tune' && tune) {
-      screenBackdrop(content, art, stage, 'bg-map', .46);
-      label(content, '调阵易位', cx, y - 3, { size: 27, kai: true, color: C.gold, outline: true });
-      label(content, tune.selectedBag ? COPY.ui.bagHint : COPY.ui.tuneHint, cx, y + 29, { size: 13, outline: 3 });
-      rows = tuneRows(content, art, stage, tune.slots, run.state.activeSlotIndex, tune.selected);
-      if (notice) bubble(content, { x: x + 9, y: stage.bottom - 104, w: w - 18, h: 50 }, notice);
-      wheelView = new WheelView(art);
-      content.addChild(wheelView.root);
-      const bagItems = tune.bag;
+      screenBackdrop(content, art, stage, 'bg-map', .55);
+      const draft = tune;
+      const { actions, slotButtons, bagButtons, footerButtons } = tuneLayout(stage);
       extraPause();
-      if (bagItems.length) add('bag', COPY.ui.bag, { x: x + w - 64, y, w: 64, h: M.btnH },
-        () => { bagPage = 0; refresh(); }, false);
-      const width = (w - 12) / 2, by = stage.bottom - 44;
-      add('restore', COPY.ui.restore, { x, y: by, w: width, h: M.btnH }, () => {
+      label(content, COPY.ui.equipTitle, cx, y - 4, { size: 26, kai: true, color: C.gold, outline: true });
+      const hint = label(content, notice || COPY.ui.tuneHint, cx + 32, y + 33,
+        { size: 13, outline: 3, color: notice ? C.warn : C.paperHi });
+      if (hint.width > w - 72) hint.scale.set((w - 72) / hint.width);
+      rows = tuneRows(content, art, stage, draft.slots, run.state.activeSlotIndex, draft.selected);
+      const sel = draft.selected, item = draft.selectedBag;
+      if (sel !== null) {
+        const slot = draft.slots[sel];
+        const targets = slotButtons(slot);
+        add('slot-detail', '查看详情', targets[0], () => openDetail(artEntry(slot, run!)), false);
+        if (slot.art) add('unequip-art', COPY.ui.unequipArt, targets[1], () => unequip('art', sel));
+        if (slot.mod) add('unequip-mod', COPY.ui.unequipMod, targets[targets.length - 1], () => unequip('mod', sel));
+      } else if (item) {
+        const entry = bagEntry(item, run);
+        const message = label(content, '已选【' + entry.name + '】\n请点上方任意槽位装入', x, actions.y + 20,
+          { size: 13, kai: true, align: 'left', color: C.gold, outline: 3 });
+        message.anchor.y = .5;
+        add('bag-detail', '查看详情', bagButtons[0], () => openDetail(entry), false);
+        add('bag-cancel', '取消', bagButtons[1], () => {
+          draft.selectedBag = null;
+          notice = null;
+          refresh();
+        }, false);
+      } else {
+        label(content, '点槽位调整顺序，或从行囊选取装备', cx, actions.y + 20,
+          { size: 15, kai: true, color: C.gold, outline: 3 }).anchor.y = .5;
+      }
+      const tray = bagTray(content, art, stage, draft.bag, item, bagPage);
+      bagPage = tray.page;
+      if (bagPage > 0) add('bag-prev', '‹', tray.prev, () => { bagPage--; refresh(); }, false);
+      if (bagPage + 1 < tray.pages) add('bag-next', '›', tray.next, () => { bagPage++; refresh(); }, false);
+      for (const card of tray.cards) {
+        const id = 'bag-' + card.item.kind + '-' + card.item.index;
+        add(id + '-detail', '', card.detailRect, () => openDetail(bagEntry(card.item, run!)), false);
+        buttons.push({ id, ...card.rect, face: card.face, action: () => {
+          draft.selectedBag = card.item;
+          draft.selected = null;
+          notice = null;
+          refresh();
+        } });
+      }
+      add('restore', COPY.ui.restore, footerButtons[0], () => {
         tune = new TuneDraft(run!);
+        notice = null;
+        bagPage = 0;
         tuneMotion = undefined;
         refresh();
       }, false);
-      add('confirm', COPY.ui.confirm, { x: x + width + 12, y: by, w: width, h: M.btnH }, () => {
-        for (const edit of tune!.edits) safeApply(edit);
+      add('confirm', COPY.ui.confirm, footerButtons[1], () => {
+        for (const edit of draft.edits) safeApply(edit);
         void show('map');
       });
-      if (bagPage !== null) {
-        buttons = [];
-        content.addChild(ink().rect(0, 0, stage.width, stage.height).fill({ color: C.ink, alpha: .69 }));
-        const pageSize = 5;
-        const pages = Math.ceil(bagItems.length / pageSize);
-        panel(content, { x, y: y + 70, w, h: 353 });
-        label(content, COPY.ui.bag, cx, y + 81, { size: 26, kai: true, color: C.gold });
-        bagItems.slice(bagPage * pageSize, (bagPage + 1) * pageSize).forEach((item, i) => {
-          add(`bag-${item.kind}-${item.index}`, item.kind === 'art' ? COPY.arts[item.id].name : COPY.mods[item.id].name,
-            { x: x + 18, y: y + 119 + i * 48, w: w - 36, h: M.btnH },
-            () => { tune!.selectedBag = item; tune!.selected = null; bagPage = null; refresh(); }, false);
-        });
-        if (bagPage > 0) add('bag-prev', COPY.ui.previous, { x: x + 12, y: y + 369, w: 80, h: M.btnH },
-          () => { bagPage!--; refresh(); }, false);
-        if (bagPage + 1 < pages) add('bag-next', COPY.ui.next, { x: x + w - 92, y: y + 369, w: 80, h: M.btnH },
-          () => { bagPage!++; refresh(); }, false);
-        add('bag-back', COPY.ui.back, { x: cx - 64, y: y + 369, w: 128, h: M.btnH },
-          () => { bagPage = null; refresh(); });
-        extraPause();
-      }
       return;
     }
     if (scene === 'event') {
@@ -794,7 +808,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     closeDetail();
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;
-    bagPage = null;
+    bagPage = 0;
     if (next === 'event' && run) {
       const kind = run.currentNode?.kind;
       eventSlot = (kind === 'market' ?
@@ -980,35 +994,15 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         slot.y = center + (slot.y - center) * scale;
         slot.radius *= scale;
       }
-    } else if (scene === 'tune' && tune) {
-      const moving = new Map<SlotIndex, Point>();
-      const lastRow = rows[rows.length - 1];
-      const wheelTop = lastRow.y + lastRow.h + 10;
-      const wheelBottom = stage.bottom - 48;
-      const center = (wheelTop + wheelBottom + 24) / 2;
-      const tuneLift = stage.layout.wheelY - center;
-      if (tuneMotion) {
-        const t = clamp((age - tuneMotion.start) / .2, 0, 1);
-        const slide = (1 - t) ** 2;
-        const a = rows.find(row => row.index === tuneMotion!.left)!;
-        const b = rows.find(row => row.index === tuneMotion!.right)!;
-        const rotation = -run.state.activeSlotIndex * SLOT_STEP;
-        const p = pointOnWheel(stage, rotation, a.index, tuneLift);
-        const q = pointOnWheel(stage, rotation, b.index, tuneLift);
-        const arc = Math.sin(t * Math.PI) * 24;
-        const dx = q.x - p.x, dy = q.y - p.y;
-        const len = Math.hypot(dx, dy);
-        moving.set(a.index, { x: p.x + dx * slide - arc * dy / len, y: p.y + dy * slide + arc * dx / len });
-        moving.set(b.index, { x: q.x - dx * slide + arc * dy / len, y: q.y - dy * slide - arc * dx / len });
-        a.row.y = a.y + (b.y - a.y) * slide;
-        b.row.y = b.y + (a.y - b.y) * slide;
-        a.row.x = arc;
-        b.row.x = -arc;
-        if (t === 1) tuneMotion = undefined;
+    } else if (scene === 'tune' && tuneMotion) {
+      // Keep the targets stationary during a swap, even when a player taps three rows rapidly.
+      const t = clamp((age - tuneMotion.start) / .2, 0, 1);
+      for (const { index, row } of rows) {
+        if (index === tuneMotion.left || index === tuneMotion.right) {
+          row.x = (index === tuneMotion.left ? 1 : -1) * Math.sin(t * Math.PI) * 5;
+        }
       }
-      wheel = wheelView?.draw(stage, run, age, dt, tuneLift, null, {
-        preview: tune.slots, selected: tune.selected, moving,
-      });
+      if (t === 1) tuneMotion = undefined;
     }
     if (notice && age >= noticeUntil) { notice = null; refresh(); }
     hudUpdate?.(dt);
@@ -1056,7 +1050,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const started = performance.now();
       let face = overButton?.face;
       if (paused && !overButton && book && contains(book.area, p)) drag = { kind: 'book', offset: bookOffset };
-      if (!paused && !overButton && bagPage === null) {
+      if (!paused && !overButton) {
         const index = cards.findIndex(r => contains(r, p));
         const overCardDetail = index >= 0 && contains(cardDetailRect(cards[index]), p);
         const overRowDetail = scene === 'tune' && rows.some(row => contains(row.detailRect, p));
@@ -1078,7 +1072,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         if (paused) { app.start(); app.render(); }
       }
       pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation,
-        inspect: paused || overButton || bagPage !== null || !['battle', 'tune', 'offer', 'event', 'map'].includes(scene) ? undefined : slot };
+        inspect: paused || overButton || !['battle', 'tune', 'offer', 'event', 'map'].includes(scene) ? undefined : slot };
       return;
     }
     if (!pointer || p.id !== pointer.id) return;
@@ -1135,11 +1129,31 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   }
 
   function tuneSlotAt(p: Point) {
-    return rows.find(row => contains(row, p))?.index ?? slotAt(p)?.index;
+    return rows.find(row => contains(row, p))?.index;
+  }
+
+  function unequip(kind: 'art' | 'mod', index: SlotIndex) {
+    if (!tune) return;
+    const draft = tune as TuneDraft & { unequip?: (kind: 'art' | 'mod', index: SlotIndex) => boolean | string | void };
+    const result = draft.unequip?.(kind, index);
+    if (!draft.unequip || result === false || typeof result === 'string') {
+      const full = draft.bag.filter(item => item.kind === 'art').length >= BAG_ART_MAX;
+      notice = !draft.unequip ? '当前版本暂不支持卸下' : typeof result === 'string' ? result :
+        kind === 'mod' ? '该灵纹无法卸下' : full ? COPY.hints.bagFull : '须保留至少一件攻击法宝';
+      noticeUntil = age + 1.8;
+      play('clank');
+    } else {
+      notice = null;
+      const last = draft.bag.map(item => item.kind).lastIndexOf(kind);
+      bagPage = Math.max(0, Math.floor(last / tuneLayout(stage).pageSize));
+      play('tooth');
+    }
+    refresh();
   }
 
   function tuneItem(index: SlotIndex) {
-    if (!tune || bagPage !== null) return;
+    if (!tune) return;
+    notice = null;
     if (tune.selectedBag) {
       const refused = tune.equip(index);
       if (refused) {
@@ -1154,7 +1168,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   }
 
   function swapTune(left: SlotIndex, right: SlotIndex) {
-    if (!tune || left === right) return;
+    if (!tune || tune.selectedBag || left === right) return;
+    notice = null;
     tune.swap(left, right);
     tuneMotion = { left, right, start: age };
     play('tooth');

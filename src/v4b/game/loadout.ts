@@ -4,15 +4,16 @@ import { RELIC_IDS, type UltId } from '../core/ids.js';
 import { relicOffer } from '../core/offers.js';
 import type { Run } from '../core/run.js';
 import {
-  createSlots, isPassiveSlot, passiveColorTier, passiveTierOf, PASSIVE_PHYSICS, tierOf, wrapSlot, type SlotIndex, type WheelSlot,
+  createSlots, isPassiveSlot, passiveColorTier, passiveTierOf, PASSIVE_PHYSICS, SLOT_INDICES, wrapSlot, type SlotIndex, type WheelSlot,
 } from '../core/slots.js';
-import { C, PASSIVE_TONE, TIER } from '../ui/theme.js';
-import { ceramic, detailButton, image, ink, label, panel, PressFace, starShape, type Art, type Box } from './components/index.js';
-import { COPY, currentTier, format, honeEffect, offerFace, passiveShare, passiveValue, resonance, slotEffect, type DisplayOffer } from './copy.js';
+import { C, M, TIER, TIER_DARK } from '../ui/theme.js';
+import { cardDetailRect, ceramic, detailButton, image, ink, keyword, label, panel, PressFace, runeIcon, type Art, type Box, type Keyword } from './components/index.js';
+import { COPY, currentTier, format, honeEffect, offerFace, passiveShare, passiveValue, resonance, runeBadge, slotEffect, type DisplayOffer } from './copy.js';
+import type { BagItem } from './tune.js';
 import type { Stage } from './layout.js';
 
 type Section = { title: string; entries: Entry[] };
-export type Entry = { name: string; subtitle?: string; flavor?: string; icon?: string; lines: { text: string; tier?: number; current?: boolean }[] };
+export type Entry = { name: string; badge?: Keyword; subtitle?: string; flavor?: string; icon?: string; lines: { text: string; tier?: number; current?: boolean }[] };
 const words = COPY.ui;
 
 export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {
@@ -55,7 +56,7 @@ export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {
   } else lines.push({ text: `${words.resonanceTitle} · ${words.none}` });
   const cap = art.passive ? words.passiveRow : format(words.maxTierLabel, { max: maxTier });
   if (position === undefined) lines.unshift({ text: slotEffect(slot) });
-  return { name: prefix + art.name, subtitle: `${art.role} · ${cap}`, flavor: art.detail, icon: `ic-${artId}`, lines };
+  return { name: prefix + art.name, badge: art, subtitle: `${art.role} · ${cap}`, flavor: art.detail, icon: `ic-${artId}`, lines };
 }
 
 export function ultEntry(ultId: UltId): Entry {
@@ -73,7 +74,7 @@ export function offerEntry(offer: DisplayOffer, run: Run): Entry {
   const item = offer.kind === 'relic' ? COPY.relics[offer.id] : COPY.mods[offer.id];
   const lines = offer.resonance.map(tag => ({ text: resonance(tag) }));
   if (offer.kind === 'relic') lines.unshift({ text: COPY.relics[offer.id].stack });
-  return { name: copy.name, flavor: item.detail ?? item.desc, icon, lines };
+  return { name: copy.name, badge: offer.kind === 'mod' ? runeBadge : undefined, flavor: item.detail ?? item.desc, icon, lines };
 }
 
 /** Paper card whose height follows the complete, wrapped copy. */
@@ -81,10 +82,16 @@ function entryCard(layer: Container, art: Art, box: Omit<Box, 'h'>, entry: Entry
   const { x, y, w } = box;
   const face = new Container();
   const left = x + 16;
-  const titleX = entry.icon ? left + 52 : left;
+  const rune = entry.badge?.tag === words.runeLabel;
+  const titleX = entry.icon || rune ? left + 52 : left;
   ceramic(face, { x: x + 2, y: y + 2, w: w - 4, h: 41 }, 'jade');
   if (entry.icon) image(face, art, entry.icon, left + 20, y + 31, 46, 46);
-  label(face, entry.name, titleX, y + 8, { size: 20, kai: true, color: C.ink, align: 'left' });
+  if (rune) runeIcon(face, left + 20, y + 27, 40, entry.name);
+  const title = label(face, entry.name, titleX, y + 23, { size: 20, kai: true, color: C.ink, align: 'left' });
+  title.anchor.y = .5;
+  const titleRoom = x + w - titleX - 13 - (entry.badge ? 41 : 0);
+  if (title.width > titleRoom) title.scale.set(titleRoom / title.width);
+  if (entry.badge) keyword(face, titleX + title.width + 23, y + 23, entry.badge);
   let cursor = y + 48;
   if (entry.subtitle) {
     const subtitle = label(face, entry.subtitle, titleX, cursor, { size: 14, kai: true, color: C.cinnabarDeep, align: 'left' });
@@ -177,49 +184,124 @@ export function artBook(layer: Container, art: Art, stage: Stage, run: Run) {
   return { area, scroll, offsets, limit: Math.max(0, y - area.y - area.h) };
 }
 
-export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readonly WheelSlot[], top: SlotIndex, selected: SlotIndex | null,
-  equipTarget?: string) {
-  const { x, y, w } = stage.safe;
-  const height = Math.min(62, Math.max(44, 44 + (stage.safe.h - 600) * .087));
-  return slots.map((_, i) => {
-    const index = wrapSlot(top + i);
-    const slot = slots[index];
-    const row = new Container();
-    layer.addChild(row);
-    const r = { x, y: y + 49 + i * (height + 5), w, h: height };
-    row.y = r.y;
-    const pad = (height - 44) / 2;
-    const face = new PressFace(row, { ...r, y: 0 });
-    panel(face, { ...r, y: 0 }, C.paper);
-    if (index === selected) face.addChild(ink().roundRect(x + 1.5, 1.5, w - 3, r.h - 3, 10)
-      .stroke({ color: C.goldBtn, width: 3 }));
-    ceramic(face, { x: x + 6, y: 6 + pad, w: 65, h: 32 }, i === 0 ? 'red' : 'jade');
-    label(face, format(words.slotNumber, { n: i + 1 }), x + 38, pad + (i === 0 ? 6 : 13),
-      { kai: true, size: i === 0 ? 10 : 14, color: i === 0 ? C.paperHi : C.ink });
-    if (i === 0) label(face, words.openingSlot, x + 38, 19 + pad, { size: 12, kai: true });
-    if (slot.art) image(face, art, `ic-${slot.art}`, x + 94, 22 + pad, 41, 41);
-    else label(face, '＋', x + 94, 13 + pad, { size: 14, kai: true, color: '#695b4e' });
-    const name = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : words.emptySlot;
-    const nameLabel = label(face, name, x + 119, 4 + pad, { size: 15, kai: true, color: C.ink, align: 'left' });
-    const passive = isPassiveSlot(slot);
-    // 调阵页：被动那一行色点换成星形。
-    if (slot.art && passive) face.addChild(starShape(ink(), x + 128 + nameLabel.width, 13 + pad, 5.5)
-      .fill(PASSIVE_TONE.star).stroke({ color: '#8a5a1c', width: 1 }));
-    else if (slot.art) face.addChild(ink().circle(x + 127 + nameLabel.width, 13 + pad, 3.5).fill(TIER[tierOf(slot)]));
-    const modName = slot.mod ? COPY.mods[slot.mod].name : slot.art ? equipTarget ?? words.noMod : '';
-    const mod = label(face, modName, 0, 6 + pad,
-      { size: 12, color: C.night });
-    mod.anchor.x = 1;
-    const detailRect = { x: x + w - 39, y: r.y + height / 2 - 16, w: 32, h: 32 };
-    detailButton(face, { ...detailRect, y: height / 2 - 16 });
-    mod.x = detailRect.x - 4;
-    const modRoom = Math.max(1, mod.x - nameLabel.x - nameLabel.width - 19);
-    if (mod.width > modRoom) mod.scale.set(modRoom / mod.width);
+/** Reserve the tray and footer first. A second row of cards only appears when it fits in full. */
+export function tuneLayout(stage: Stage) {
+  const { x, y, w, h } = stage.safe;
+  const header = { x, y, w, h: 60 };
+  const footer = { x, y: stage.bottom - M.btnH, w, h: M.btnH };
+  const gap = 6, barHeight = 40, trayMin = 150;
+  const fixed = header.h + footer.h + barHeight + trayMin + 3 * 10 + 4 * gap;
+  const rowH = Math.min(76, Math.max(40, Math.floor((h - fixed) / 5)));
+  const rows = SLOT_INDICES.map(i => ({ x, y: y + header.h + (rowH + 6) * i, w, h: rowH }));
+  const last = rows[rows.length - 1];
+  const actions = { x, y: last.y + last.h + 10, w, h: barHeight };
+  const trayY = actions.y + actions.h + 10;
+  const tray = { x, y: trayY, w, h: footer.y - trayY - 10 };
+  const lines = tray.h >= 240 ? 2 : 1;
+  const buttons = (area: Box, count: number, spacing: number) => {
+    const step = (area.w + spacing) / count;
+    return Array.from({ length: count }, (_, i) => {
+      const left = Math.round(i * step);
+      const right = i === count - 1 ? area.w : Math.round((i + 1) * step) - spacing;
+      return { ...area, x: area.x + left, w: right - left };
+    });
+  };
+  const slotButtons = (slot: WheelSlot) => buttons(actions, 1 + Number(!!slot.art) + Number(!!slot.mod), 8);
+  const bagButtons = [{ ...actions, x: x + w - 154, w: 88 }, { ...actions, x: x + w - 60, w: 60 }];
+  return { header, rows, actions, tray, footer, pageSize: lines * 4,
+    slotButtons, bagButtons, footerButtons: buttons(footer, 2, 12) };
+}
+
+function selection(face: Container, r: Box) {
+  face.addChild(ink().roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 13)
+    .fill({ color: '#ffd144', alpha: .17 }).stroke({ color: '#a76413', width: 4 })
+    .roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 13).stroke({ color: '#ffed4f', width: 2.5 }));
+}
+
+export function tuneRows(layer: Container, art: Art, stage: Stage, slots: readonly WheelSlot[], top: SlotIndex,
+  selected: SlotIndex | null) {
+  const { rows } = tuneLayout(stage);
+  return rows.map((r, i) => {
+    const { x, y, w, h } = r;
+    const index = wrapSlot(top + i), slot = slots[index];
+    const row = layer.addChild(new Container());
+    row.y = y;
+    const local = { ...r, y: 0 };
+    const face = new PressFace(row, local);
+    panel(face, local, C.paper);
+    if (index === selected) selection(face, local);
+    const cy = h / 2;
+    const detailRect = { x: x + w - 40, y: y + cy - 16, w: 32, h: 32 };
+    detailButton(face, { ...detailRect, y: cy - 16 });
+    ceramic(face, { x: x + 7, y: cy - 16, w: 49, h: 32 }, i === 0 ? 'red' : 'jade');
+    label(face, format(words.slotNumber, { n: i + 1 }), x + 31, cy - (i ? 0 : 7),
+      { kai: true, size: i ? 14 : 10, color: i ? C.ink : C.paperHi }).anchor.y = .5;
+    if (!i) label(face, words.openingSlot, x + 31, cy + 6, { size: 11, kai: true }).anchor.y = .5;
+    const size = Math.min(46, h - 6);
+    if (slot.art) image(face, art, 'ic-' + slot.art, x + 83, cy, size, size);
+    else label(face, '＋', x + 83, cy, { size: 20, kai: true, color: C.ink }).anchor.y = .5;
     const copy = slot.art && COPY.arts[slot.art];
-    const effect = !copy ? words.emptySlotDesc : passive ? copy.flavor : copy.tiers[currentTier(slot)] || copy.tiers[0];
-    const text = label(face, effect, x + 119, 21 + pad, { size: 12, color: C.ink, align: 'left' });
-    const room = detailRect.x - text.x - 4;
-    if (text.width > room) text.scale.set(room / text.width);
+    const name = label(face, copy ? copy.name : words.emptySlot, x + 111, cy,
+      { size: 16, kai: true, color: C.ink, align: 'left' });
+    name.anchor.y = .5;
+    const right = detailRect.x - 10;
+    const room = right - name.x - 105;
+    if (name.width > room) name.scale.set(room / name.width);
+    if (copy) {
+      keyword(face, name.x + name.width + 22, cy, copy);
+      const passive = isPassiveSlot(slot);
+      const tier = (passive ? '蓄势' : slot.maxTier + '阶') + (slot.honed ? '·锋' : '');
+      const rank = label(face, tier, right - 24, cy - 9,
+        { size: 13, kai: true, color: passive ? C.night : TIER_DARK[slot.maxTier] });
+      rank.anchor.y = .5;
+    }
+    const mod = label(face, slot.mod ? COPY.mods[slot.mod].name : words.noMod, right - 24, cy + (copy ? 9 : 0),
+      { size: 13, color: slot.mod ? '#69439e' : '#695b4e' });
+    mod.anchor.y = .5;
+    if (mod.width > 56) mod.scale.set(56 / mod.width);
     return { ...r, row, face, index, art: slot.art, detailRect };
   });
+}
+
+export function bagEntry(item: BagItem, run: Run): Entry {
+  if (item.kind === 'mod') return offerEntry({ ...item, resonance: [] }, run);
+  const maxTier = run.state.artTiers[item.id] ?? 1;
+  const honed = run.state.honedBag.includes(item.id) || run.state.slots.some(s => s.art === item.id && s.honed);
+  return artEntry(createSlots([{ art: item.id, maxTier, honed }])[0], run);
+}
+
+export function bagTray(layer: Container, art: Art, stage: Stage, bag: BagItem[], selected: BagItem | null, requestedPage: number) {
+  const { tray, pageSize } = tuneLayout(stage);
+  const { x, y, w, h } = tray;
+  const pages = Math.max(1, Math.ceil(bag.length / pageSize));
+  const page = Math.max(0, Math.min(pages - 1, requestedPage));
+  panel(layer, tray);
+  label(layer, words.bag + ' · ' + bag.length, x + 15, y + 22,
+    { size: 17, kai: true, color: C.gold, align: 'left' }).anchor.y = .5;
+  if (pages > 1) label(layer, (page + 1) + ' / ' + pages, x + w - 87, y + 22, { size: 14 }).anchor.y = .5;
+  const prev = { x: x + w - 155, y, w: 44, h: 44 };
+  const next = { x: x + w - 63, y, w: 44, h: 44 };
+  const width = (w - 16 - 3 * 6) / 4;
+  const height = Math.min(128, (h - 46) / (pageSize / 4) - 6);
+  if (!bag.length) label(layer, words.bagEmpty, x + w / 2, y + h / 2 + 9,
+    { color: C.mistText, size: 15 }).anchor.y = .5;
+  const cards = bag.slice(page * pageSize, (page + 1) * pageSize).map((item, i) => {
+    const rect = { x: x + 8 + i % 4 * (width + 6), y: y + 46 + Math.floor(i / 4) * (height + 6), w: width, h: height };
+    const face = new PressFace(layer, rect);
+    panel(face, rect, C.paper);
+    if (item.kind === selected?.kind && item.index === selected.index) selection(face, rect);
+    const detailRect = cardDetailRect(rect);
+    detailButton(face, detailRect);
+    const cx = rect.x + width / 2, bottom = rect.y + height;
+    const iconY = rect.y + (height - 39) / 2, size = Math.min(39, height - 46);
+    const name = item.kind === 'art' ? COPY.arts[item.id].name : COPY.mods[item.id].name;
+    if (item.kind === 'art') image(face, art, 'ic-' + item.id, rect.x + 24, iconY, size, size);
+    else runeIcon(face, rect.x + 24, iconY, size, name);
+    const title = label(face, name, cx, bottom - 31, { size: 14, kai: true, color: C.ink });
+    title.anchor.y = .5;
+    if (title.width > width - 10) title.scale.set((width - 10) / title.width);
+    keyword(face, cx, bottom - 13, item.kind === 'art' ? COPY.arts[item.id] : runeBadge);
+    return { item, rect, detailRect, face };
+  });
+  return { cards, page, pages, prev, next };
 }

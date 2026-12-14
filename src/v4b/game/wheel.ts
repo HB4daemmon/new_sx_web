@@ -6,13 +6,13 @@ import {
   isPassiveSlot, passiveCum, passiveMaxTier, passiveTierOf, PASSIVE_PHYSICS, SLOT_INDICES, tierOf, tierStep, WHEEL_PHYSICS,
   type SlotIndex, type WheelSlot,
 } from '../core/slots.js';
-import { flashMark, ParticleBudget } from '../render/effects.js';
+import { chargeRay, flashMark, ParticleBudget, remainingMs } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { SLOT_STEP } from '../ui/layout.js';
 import { C, PASSIVE_TONE, TIER, TIER_APEX } from '../ui/theme.js';
 import { COPY, manualArt } from './copy.js';
 import {
-  ceramic, contact, ink, image, label, milestoneStars, passiveBand, passiveRing, passiveTrack, PressFace, sealStamp,
+  ceramic, contact, ink, image, keyword, label, milestoneStars, passiveBand, passiveRing, passiveTrack, PressFace, sealStamp,
   tierRing, tierTrack, type Art, type Point,
 } from './components/index.js';
 import { pointOnWheel, type Stage } from './layout.js';
@@ -45,6 +45,8 @@ export function passiveProgress(slot: Pick<WheelSlot, 'mod'>, chargeMilli: numbe
 export class WheelView {
   readonly root = new Container();
   private readonly stream = ink();
+  private readonly flames = ink();
+  private readonly omni = ink();
   private readonly frame = ink();
   private readonly lights: Lights;
   private readonly shine = ink();
@@ -71,7 +73,7 @@ export class WheelView {
 
   constructor(private readonly atlas: Art, private readonly budget = new ParticleBudget()) {
     this.lights = new Lights(atlas, 14);
-    this.root.addChild(this.stream, this.lights.root, this.frame, this.shine);
+    this.root.addChild(this.stream, this.lights.root, this.frame, this.shine, this.flames);
     this.root.addChildAt(this.shadow, 0);
     this.base = image(this.root, atlas, 'ui-clay-wheel', 0, 0, 224, 224);
     this.root.setChildIndex(this.base, 1);
@@ -87,33 +89,35 @@ export class WheelView {
       const fire = root.addChild(ink().circle(0, 0, 41).stroke({ color: C.cinnabar, width: 3 }));
       const icon = root.addChild(new Sprite(Texture.EMPTY));
       icon.anchor.set(.5);
-      icon.y = -6;
-      const badge = image(root, atlas, 'ui-tier', 30, -26, 26, 28);
+      const badge = image(root, atlas, 'ui-tier', 31, -18, 26, 28);
       const enamel = root.addChild(ink());
+      enamel.position.copyFrom(badge.position);
       const caption = ceramic(root, { x: -20, y: 11, w: 40, h: 19 }, 'teal');
       const name = label(root, '', 0, 12, { size: 13, kai: true });
+      // Keep the keyword inside the focus ring, between the fixed tier and seal stamps.
       const sparks = root.addChild(ink());
-      const level = label(root, '', 30, -26, { size: 16, kai: true, outline: 2 });
+      const tag = keyword(root, 0, -27.5);
+      const level = label(root, '', badge.x, badge.y, { size: 16, kai: true, outline: 2 });
       level.anchor.y = .5;
       const seal = root.addChild(sealStamp(COPY.ui.seal, 22));
-      seal.rotation = -.29;
-      seal.position.set(-31, -27);
+      seal.rotation = -.16;
+      seal.position.set(-34, -17);
       // 翡翠色黏土小方印「势」：同尺寸 22px，转正不斜放。
       const shi = root.addChild(sealStamp(COPY.ui.passiveTag, 22, 'jade'));
-      shi.position.set(-31, -27);
+      shi.position.set(-32, -17);
       const stars = root.addChild(ink());
       const alert = root.addChild(new Container());
       alert.addChild(ink().circle(0, 0, 9).fill(PASSIVE_TONE.warn).stroke({ color: C.paperHi, width: 1.6 })
         .poly([-3, 6, 3, 6, 0, 11], true).fill(PASSIVE_TONE.warn));
       label(alert, '!', 0, 0, { size: 13, kai: true }).anchor.y = .5;
       root.addChild(level);
-      return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, level, sparks, seal, shi, stars, alert,
+      return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, tag, level, sparks, seal, shi, stars, alert,
         starPop: [1, 1, 1], starBreak: [1, 1, 1], rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0,
         elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
     this.root.addChild(this.sweepFx);
     this.hub = image(this.root, atlas, 'ui-center', 0, 0, 66, 66);
-    this.root.addChild(this.charge);
+    this.root.addChild(this.charge, this.omni);
     this.dantian = image(this.root, atlas, 'ic-dantian', 0, 0, 44, 44);
     this.invoke = label(this.root, '', 0, 0, { size: 17, kai: true, outline: 3 });
   }
@@ -197,12 +201,16 @@ export class WheelView {
     if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple,
       (wheel.passiveOf('riverVase')?.tier ?? 0) >= 5);
 
+    this.flames.clear();
+    this.omni.clear();
+    const chargingAll = options.flow !== false && remainingMs(run.battle, 'omniChargeUntil') > 0;
     const geometry = slots.map(slot => {
       const item = this.items[slot.index];
       const p = options.moving?.get(slot.index) ?? pointOnWheel(stage, angle, slot.index, lift);
       const atTop = Math.max(0, 1 - Math.hypot(p.x - frame.x, p.y - frame.y) / 40);
       const magnify = 1 + (TOP_SCALE - 1) * atTop;
       const r = L.slotR;
+      if (chargingAll) chargeRay(this.flames, this.omni, L.cx, y, p, (r + 5) * magnify, seconds, !!options.simple);
       const ready = wheel?.canRelease(slot.index) ?? false;
       const passive = isPassiveSlot(slot);
       const sealed = !passive && (wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art) || slot.mod === 'lock');
@@ -226,27 +234,16 @@ export class WheelView {
         item.shown = item.from = item.to = slot.chargeMilli;
         if (slot.art) {
           item.icon.texture = this.atlas.get(`ic-${slot.art}`)!;
-          item.iconScale = 42 / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
+          item.iconScale = 34 / Math.max(item.icon.texture.orig.width, item.icon.texture.orig.height);
         }
+        item.tag.set(slot.art ? COPY.arts[slot.art] : undefined);
         item.name.text = slot.art ? COPY.arts[slot.art].short : COPY.ui.emptySlot;
         item.name.style.fill = slot.art ? C.paperHi : C.mistText;
         item.name.y = slot.art ? 11 : -9;
       }
-      {
-        item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
-        item.caption.visible = item.badge.visible = !!slot.art;
-        // The two inward-facing badges would otherwise run underneath
-        // the larger top socket or the lotus. Slide them along the rim.
-        const left = Math.max(0, (L.cx - p.x - 45) / 30);
-        const right = Math.max(0, (p.x - L.cx - 45) / 30);
-        const bottom = Math.max(0, Math.min(1, (p.y - y - 30) / 34));
-        item.badge.position.set(30 - 18 * left + 5 * bottom, -26 - 10 * left + 11 * bottom);
-        item.level.position.copyFrom(item.badge.position);
-        item.seal.position.set(-30 + 18 * right - 5 * bottom, -26 - 10 * right + 11 * bottom);
-        item.shi.position.copyFrom(item.seal.position);
-        item.enamel.visible = !!slot.art && (full || slot.honed);
-        item.enamel.position.copyFrom(item.badge.position);
-      }
+      item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
+      item.caption.visible = item.badge.visible = !!slot.art;
+      item.enamel.visible = !!slot.art && (full || slot.honed);
       const selected = options.selected === slot.index;
       const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${maxTier}:${slot.honed}:${selected}`;
       if (item.plateKey !== plateKey) {
@@ -327,7 +324,7 @@ export class WheelView {
         }
       }
       item.icon.scale.set(item.iconScale * (1 + pop + (full ? .025 * breathe : 0)));
-      item.icon.y = -6 + (full ? breathe * 1.3 : 0);
+      item.icon.y = -3 + (full ? breathe * 1.3 : 0);
       if (slot.art && !options.simple && (full || item.rise < .33 || ptier >= 5)) {
         this.lights.add(p.x, p.y, 82, 82, passive ? passiveBand(ptier) : TIER[tier],
           item.rise < .33 ? 1 : passive ? .35 + .12 * breathe + (ptier >= 8 ? .2 : 0) : .6 + .18 * breathe);
@@ -367,7 +364,7 @@ export class WheelView {
       item.shi.visible = passive;
       item.stars.visible = passive;
       if (!passive) item.alert.visible = false;
-      item.seal.scale.set(ready ? 1.24 + Math.sin(seconds * 13) * .13 : Math.min(1, item.broken * 3));
+      item.seal.scale.set(ready ? 1.05 + Math.sin(seconds * 13) * .05 : Math.min(1, item.broken * 3));
       return { ...p, index: slot.index, radius: r * magnify, art: slot.art, charge: slot.chargeMilli, ready };
     });
 
@@ -415,7 +412,7 @@ export class WheelView {
       contact(g, 0, 7, 19, 10, .7);
       if (isPassiveSlot(slot)) passiveTrack(g, r - 1);
       else tierTrack(g, r - 1, slot.maxTier ?? 3);
-      if (slot.mod) g.circle(-18, -17, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
+      if (slot.mod) g.circle(-17, 4, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
     }
     if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
   }

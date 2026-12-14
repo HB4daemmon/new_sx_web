@@ -8,7 +8,7 @@ import type { SlotIndex } from '../core/slots.js';
 import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
 import {
-  bambooCup, bambooSlip, card, cardDetailRect, ceramic, detailButton, pop, image, label, PressFace, panel, rule,
+  bambooCup, bambooSlip, card, cardDetailRect, ceramic, detailButton, keyword, runeIcon, pop, image, label, PressFace, panel, rule,
   sealStamp, type Art, type Box, ink,
 } from './components/index.js';
 import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect, starterFace } from './copy.js';
@@ -243,7 +243,7 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
   });
   fit(label(root, hint, cx, area.y + height + 6,
     { size: 15, kai: true, outline: 4, color: run.saveDetached ? C.warn : C.paperHi }), w - 10);
-  add('tune', '调阵易位', { x: cx - 91, y: s.bottom - M.btnH, w: 182, h: M.btnH }, onTune, false);
+  add('tune', COPY.ui.equipTitle, { x: cx - 91, y: s.bottom - M.btnH, w: 182, h: M.btnH }, onTune, false);
   return { nodes, area };
 }
 
@@ -280,12 +280,14 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
     const top = body + i * step + Math.max(0, (space - reserved - count * step) / 2);
     const height = step - gap, center = top + height / 2;
     ceramic(root, { x, y: top, w, h: height }, 'ivory');
-    image(root, atlas, icon, x + 28, center, 39, Math.min(47, height - 4));
+    const badge = detailEntry?.badge ?? (id === 'hone' && slot.art ? COPY.arts[slot.art] : undefined);
+    if (badge?.tag === COPY.ui.runeLabel) runeIcon(root, x + 28, center, Math.min(39, height - 4), title);
+    else image(root, atlas, icon, x + 28, center, 39, Math.min(47, height - 4));
     const hasDetail = !!detailEntry && !!onDetail;
     const width = w - (hasDetail ? 216 : 182);
     const small = height < 54;
     const heading = fit(label(root, title, x + 52, center,
-      { size: small ? 14 : 16, kai: true, color: C.ink, align: 'left' }), width);
+      { size: small ? 14 : 16, kai: true, color: C.ink, align: 'left' }), width - (badge ? 39 : 0));
     const detail = label(root, sub, x + 52, center,
       { size: small ? 11 : 12, color: C.night, align: 'left', wrap: width });
     detail.style.lineHeight = small ? 12 : 14;
@@ -293,6 +295,7 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
     if (detail.height > available) detail.scale.set(available / detail.height);
     heading.y = center - (heading.height + detail.height) / 2;
     detail.y = heading.y + heading.height;
+    if (badge) keyword(root, heading.x + heading.width + 21, heading.y + heading.height / 2, badge);
     if (hasDetail) {
       const hit = { x: x + w - 156, y: center - 16, w: 32, h: 32 };
       detailButton(root, hit);

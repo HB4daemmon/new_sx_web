@@ -63,9 +63,11 @@ export function passiveCaption(slot: WheelSlot, warning = false) {
 export type DisplayOffer = Offer | { kind: 'ult'; id: UltId; resonance?: Resonance[] }
   | { kind: 'art'; id: ArtId; upgrade?: boolean | MaxTier; nextTier?: 2 | 3; resonance?: Resonance[] };
 
+export const runeBadge = { tag: COPY.ui.runeLabel, tagTone: 'buff' } as const;
+
 function artFace(id: ArtId, tag?: string) {
   const { name, flavor: desc, role } = COPY.arts[id];
-  return { copy: { name, desc, role, tag }, form: 'plain' as const, icon: `ic-${id}` };
+  return { copy: { name, desc, role, tag, badge: COPY.arts[id] }, form: 'plain' as const, icon: `ic-${id}` };
 }
 
 export function starterFace(id: StarterArtId) {
@@ -91,7 +93,7 @@ export function offerFace(offer: DisplayOffer) {
   const item = offer.kind === 'mod' ? COPY.mods[offer.id] : COPY.relics[offer.id];
   const form: Form = offer.kind === 'relic' ? 'octagon' : 'engraved';
   const icon = offer.kind === 'relic' ? `rl-${offer.id}` : undefined;
-  return { copy: { name: item.name, desc: item.desc, role: undefined, tag }, form, icon };
+  return { copy: { name: item.name, desc: item.desc, role: undefined, tag, badge: offer.kind === 'mod' ? runeBadge : undefined }, form, icon };
 }
 
 export const manualArt = (art: keyof typeof ART | null) => art && ART[art].kind === 'manual';

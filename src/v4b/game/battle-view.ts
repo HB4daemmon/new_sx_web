@@ -8,7 +8,7 @@ import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import {
   blade, fireLane, flashMark, greatsword, ImpactField, ParticleBudget, lightning, runeShield, shockwave, spiritOrb,
-  spriteEffect, type ImpactKind,
+  enemyOrb, lotusGuard, reflectedOrb, remainingMs, spriteEffect, timeCompass, type ImpactKind,
 } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
@@ -18,7 +18,6 @@ import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
 import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
-import { enemyOrb } from '../render/effects.js';
 
 const ENEMY_ART = { caveKing: 'caveking', heartDemon: 'heartdemon' };
 const SIZE: Record<Enemy['kind'], number> = {
@@ -73,6 +72,7 @@ export class BattleView {
   private readonly lights: Lights;
   private readonly rainLights: Lights;
   private readonly shade = batch();
+  private readonly domains = batch();
   private readonly budget = new ParticleBudget();
   private readonly cinematicLayer = new Container();
   private readonly bars = batch();
@@ -149,7 +149,7 @@ export class BattleView {
     this.lights = new Lights(atlas, 24);
     this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shades, this.shade, this.lights.root, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shades, this.shade, this.domains, this.lights.root, this.glow, this.magic);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 25, kai: true, color: C.gold, outline: 5 });
       text.anchor.y = .5;
@@ -750,6 +750,25 @@ export class BattleView {
     while (this.bladeCount) this.swords[--this.bladeCount].visible = false;
     const glow = this.glow.clear();
     const fx = this.magic.clear();
+    const domains = this.domains.clear();
+    const invincible = remainingMs(beat, 'invincibleUntil');
+    const timeStop = remainingMs(beat, 'timeStopUntil');
+    const omniCharge = remainingMs(beat, 'omniChargeUntil');
+    const swordDomain = remainingMs(beat, 'swordDomainUntil');
+    if (timeStop) timeCompass(domains, L, this.clock, this.simple);
+    if (invincible) lotusGuard(domains, L, this.clock, this.simple);
+    if (swordDomain) {
+      const cy = (L.horizonY + L.lineY) / 2;
+      const ry = Math.min(98, (L.lineY - L.horizonY) * .34);
+      domains.ellipse(L.cx, cy, 124, ry).stroke({ color: JADE, width: 2, alpha: .55 });
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3 + this.clock * 1.8;
+        const x = L.cx + 124 * Math.cos(a), y = cy + ry * Math.sin(a);
+        const direction = Math.atan2(ry * Math.cos(a), -124 * Math.sin(a));
+        this.sword(this.world, x, y, direction, 46, JADE);
+        if (!this.simple) blade(domains, glow, x, y, direction, 30, 4, JADE, .74, true);
+      }
+    }
     for (const strike of this.pending) {
       if (strike.art !== 'greatsword') continue;
       const windup = strike.remaining / SWORD_LAND_US;
@@ -1135,11 +1154,26 @@ export class BattleView {
         }
       }
     }
-    this.statusPill.visible = active && pills.length > 0 && !this.cut.visible;
+    const timers: string[] = [];
+    const timer = (ms: number, title: string, color: string) => {
+      if (!ms) return;
+      timers.push(title + ' ' + (Math.ceil(ms / 100) / 10).toFixed(1) + 's');
+      pillColor = color;
+    };
+    timer(invincible, COPY.statuses.invincible, '#96ffdf');
+    timer(timeStop, COPY.statuses.timeStop, '#c6baff');
+    timer(omniCharge, COPY.statuses.omniCharge, '#ffe16a');
+    timer(swordDomain, COPY.statuses.swordDomain, JADE);
+    this.statusPill.visible = active && (pills.length > 0 || timers.length > 0) && !this.cut.visible;
     if (this.statusPill.visible) {
-      this.statusPill.text = pills.join('  ·  ');
+      const text: string[] = [];
+      for (let i = 0; i < timers.length; i += 2) text.push(timers.slice(i, i + 2).join('  ·  '));
+      if (pills.length) text.push(pills.join('  ·  '));
+      // The stage intro normally occupies the same strip as the timer on short screens.
+      this.intro.visible = this.subtitle.visible = false;
+      this.statusPill.text = text.join('\n');
       this.statusPill.style.fill = pillColor;
-      this.statusPill.position.set(L.cx, L.lineY - 46);
+      this.statusPill.position.set(L.cx, L.lineY - 46 - (text.length - 1) * 10);
     }
     return geometry;
   }
@@ -1168,7 +1202,7 @@ export class BattleView {
   }
 
   /** Recycle the translucent swords, placing their tips on the simulated projectile. */
-  private sword(layer: Container, x: number, y: number, angle: number, length: number) {
+  private sword(layer: Container, x: number, y: number, angle: number, length: number, tint = '#ffffff') {
     const slot = this.bladeCount++;
     let sprite = this.swords[slot];
     if (!sprite) {
@@ -1177,6 +1211,7 @@ export class BattleView {
     }
     if (sprite.parent !== layer) layer.addChild(sprite);
     sprite.visible = true;
+    sprite.tint = tint;
     sprite.position.set(x, y);
     sprite.rotation = angle + .86;
     sprite.scale.set(length / Math.hypot(sprite.texture.width, sprite.texture.height));
@@ -1244,6 +1279,10 @@ export class BattleView {
   private projectile(g: ReturnType<typeof batch>, glow: ReturnType<typeof batch>, stage: Stage, shot: Projectile, time: number, showTrail: boolean) {
     const p = project(stage.layout, shot.lane, shot.z);
     const t = Math.min(1, Math.max(0, (time - shot.bornMs) / Math.max(1, shot.arriveMs - shot.bornMs)));
+    if (shot.src === 'qinglian') {
+      reflectedOrb(g, p, project(stage.layout, shot.fromLane, shot.fromZ), this.simple);
+      return;
+    }
     if (shot.thunder) {
       lightning(g, glow, p.x - 30, stage.layout.horizonY - 52, p.x, p.y, shot.uid, 2.8, .8, this.simple);
       return;

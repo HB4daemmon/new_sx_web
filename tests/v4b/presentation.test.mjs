@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Container, DOMAdapter, Graphics, Texture } from 'pixi.js';
+import { ART_IDS, MOD_IDS } from '../../build/v4b/core/ids.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
 import { bossCastBar, card, cardDetailRect, tierRing, tierTrack } from '../../build/v4b/game/components/index.js';
-import { artBook, artEntry, offerEntry, tuneRows, ultEntry } from '../../build/v4b/game/loadout.js';
+import { artBook, artEntry, bagEntry, bagTray, offerEntry, tuneLayout, tuneRows, ultEntry } from '../../build/v4b/game/loadout.js';
 import { WheelView } from '../../build/v4b/game/wheel.js';
 import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
@@ -16,7 +17,7 @@ import { enemyOrb, ImpactField, ParticleBudget } from '../../build/v4b/render/ef
 const portrait = makeStage({ width: 393, height: 659, capsule: null,
   safeArea: { left: 0, top: 0, right: 393, bottom: 659 } });
 
-test('393px portrait cards and tune rows reserve a 32px detail target clear of the title', () => {
+function mockTextMetrics() {
   const adapter = DOMAdapter.get();
   const context = { measureText(text) {
     const size = parseFloat(this.font.match(/[\d.]+px/)[0]);
@@ -25,6 +26,11 @@ test('393px portrait cards and tune rows reserve a 32px detail target clear of t
       actualBoundingBoxAscent: size * .8, actualBoundingBoxDescent: size * .2 };
   } };
   DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => context }), getCanvasRenderingContext2D: () => Object });
+  return adapter;
+}
+
+test('393px portrait cards and tune rows reserve a 32px detail target clear of the title', () => {
+  const adapter = mockTextMetrics();
   const root = new Container(), atlas = { get: () => Texture.WHITE };
   const check = (box, hit, face, offsetY = 0) => {
     assert.equal(hit.w, 32);
@@ -55,7 +61,7 @@ test('393px portrait cards and tune rows reserve a 32px detail target clear of t
       const plain = card(root, atlas, r, { ...copy, showDetailBtn: false }, form, icon);
       assert.ok(!plain.children.some(child => child.text === COPY.ui.detailBtn));
     });
-    const slots = createSlots([{ art: 'swordStele', honed: true, mod: 'backflow' }, { art: 'pearl' }]);
+    const slots = createSlots([{ art: 'swordStele', honed: true, mod: MOD_IDS[0] }, { art: 'pearl' }]);
     for (const row of tuneRows(root, atlas, portrait, slots, 1, null)) {
       check(row, row.detailRect, row.face, row.y);
       for (const text of row.face.children.filter(item => item.text && item.text !== COPY.ui.detailBtn)) {
@@ -99,7 +105,7 @@ test('short offer faces keep the mechanics, milestones, stacks and resonance in 
     assert.equal(entry.flavor, ult.detail);
   }
   const tag = { id: 'withArt', art: 'sword' };
-  for (const [kind, id, item] of [['relic', 'splitSword', COPY.relics.splitSword], ['mod', 'shallow', COPY.mods.shallow]]) {
+  for (const [kind, id, item] of [['relic', 'splitSword', COPY.relics.splitSword], ['mod', MOD_IDS[0], COPY.mods[MOD_IDS[0]]]]) {
     const entry = offerEntry({ kind, id, resonance: [tag] }, run);
     assert.equal(entry.flavor, item.detail ?? item.desc);
     assert.ok(entry.lines.some(line => line.text === resonance(tag)));
@@ -168,7 +174,7 @@ test('boss telegraphs and new impact shapes draw headlessly in both effects mode
 });
 
 test('held slot detail shows completed tier and progress within the next tier, including capacity mods', () => {
-  for (const mod of [null, 'abyss', 'shallow']) {
+  for (const mod of [null, ...MOD_IDS]) {
     const [slot] = createSlots([{ art: 'sword', mod }]);
     const step = tierStep(slot);
     for (const [charge, expected] of [[step - 1, /蓄灵 · 进阶99%/], [step, /青瓷 · 进阶0%/],
@@ -411,4 +417,142 @@ test('clay interpolates live charge and entrance without changing combat or repl
   } finally {
     DOMAdapter.set(adapter);
   }
+});
+
+test('all 15 wheel keywords match the artifact and clear adjacent sockets, tier and seal stamps', () => {
+  const adapter = mockTextMetrics();
+  const view = new WheelView({ get: () => Texture.WHITE });
+  const run = new Run(4);
+  const colors = { dmg: '#fff5d6', ctrl: '#dffbff', guard: '#e3ffef', buff: '#f5e6ff' };
+  try {
+    assert.equal(ART_IDS.length, 15);
+    for (let i = 0; i < ART_IDS.length; i += 5) {
+      const slots = createSlots(ART_IDS.slice(i, i + 5).map(art => ({ art })));
+      const { slots: points } = view.draw(portrait, run, 1, .016, 0, null, { preview: slots });
+      for (const { art, index } of slots) {
+        const { tag, name, badge, seal, shi, stars, mount } = view.items[index];
+        const copy = COPY.arts[art];
+        assert.equal(name.text, copy.short);
+        assert.ok(tag.root.visible);
+        assert.equal(tag.text.text, copy.tag);
+        assert.equal(tag.text.text.length, 2);
+        assert.equal(tag.text.style.fill, colors[copy.tagTone]);
+        assert.equal(offerFace({ kind: 'art', id: art }).copy.badge.tag, copy.tag);
+        const box = tag.root.getBounds();
+        for (const element of [badge, seal, shi, stars, name].filter(node => node.visible)) {
+          const b = element.getBounds();
+          assert.ok(box.maxX <= b.minX || b.maxX <= box.minX || box.maxY <= b.minY || b.maxY <= box.minY, art);
+        }
+        if (index === 0) assert.ok(-tag.root.y * mount.scale.y + box.height / 2 < 43);
+        for (const p of points.filter(p => p.index !== index)) {
+          const dx = Math.max(0, box.minX - p.x, p.x - box.maxX);
+          const dy = Math.max(0, box.minY - p.y, p.y - box.maxY);
+          assert.ok(Math.hypot(dx, dy) > p.radius, art);
+        }
+      }
+    }
+    view.draw(portrait, run, 2, .016, 0, null, { preview: createSlots() });
+    assert.ok(view.items.every(item => !item.tag.root.visible));
+  } finally {
+    view.root.destroy({ children: true });
+    DOMAdapter.set(adapter);
+  }
+});
+
+test('equipment rows, action bar, permanent paged tray and footer fit short and tall portrait safe areas', () => {
+  const adapter = mockTextMetrics();
+  const root = new Container(), atlas = { get: () => Texture.WHITE };
+  const run = new Run(7);
+  const bag = [...ART_IDS.slice(0, 6).map((id, index) => ({ kind: 'art', id, index })),
+    ...MOD_IDS.map((id, index) => ({ kind: 'mod', id, index }))];
+  const slots = createSlots(ART_IDS.slice(-5).map(art => ({ art, mod: MOD_IDS[0] })));
+  const inside = (box, outer) => assert.ok(box.x >= outer.x && box.y >= outer.y &&
+    box.x + box.w <= outer.x + outer.w && box.y + box.h <= outer.y + outer.h);
+  try {
+    for (const stage of [portrait, makeStage({ width: 393, height: 852, capsule: null,
+      safeArea: { left: 0, top: 0, right: 393, bottom: 852 } })]) {
+      const { header, actions, tray, footer, pageSize, slotButtons, bagButtons, footerButtons } = tuneLayout(stage);
+      const rows = tuneRows(root, atlas, stage, slots, 3, 3);
+      assert.deepEqual(rows.map(row => row.index), [3, 4, 0, 1, 2]);
+      assert.equal(actions.h, 40);
+      let bottom = stage.safe.y;
+      for (const box of [header, ...rows, actions, tray, footer]) {
+        inside(box, stage.safe);
+        assert.ok(box.y >= bottom);
+        bottom = box.y + box.h;
+      }
+      for (const row of rows) inside(row.detailRect, row);
+      for (const group of [slotButtons(slots[0]), slotButtons({ mod: MOD_IDS[0] }), slotButtons({}), bagButtons, footerButtons]) {
+        let right = stage.safe.x;
+        for (const box of group) {
+          inside(box, group === footerButtons ? footer : actions);
+          assert.ok(box.x >= right);
+          right = box.x + box.w;
+        }
+      }
+      assert.equal(pageSize, stage === portrait ? 4 : 8);
+      const shown = [];
+      for (let page = 0; page < Math.ceil(bag.length / pageSize); page++) {
+        const { prev, next, cards } = bagTray(root, atlas, stage, bag, bag[0], page);
+        inside(prev, tray);
+        inside(next, tray);
+        for (const { rect, item, detailRect } of cards) {
+          inside(rect, tray);
+          inside(detailRect, rect);
+          assert.ok(rect.y >= prev.y + prev.h);
+          assert.equal(bagEntry(item, run).badge.tag, item.kind === 'mod' ? COPY.ui.runeLabel : COPY.arts[item.id].tag);
+          shown.push(item);
+        }
+      }
+      assert.deepEqual(shown, bag);
+      assert.equal(bagTray(root, atlas, stage, [], null, 3).page, 0);
+      assert.ok(root.children.some(child => child.text === COPY.ui.bagEmpty));
+    }
+  } finally {
+    root.destroy({ children: true });
+    DOMAdapter.set(adapter);
+  }
+});
+
+test('dantian fields and reflected orbs render and expire without advancing combat in either effects mode', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const simple of [false, true]) {
+      const run = new Run(5);
+      run.apply({ op: 'choose_starter', art: 'sword' });
+      run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+      run.step(.25);
+      const beat = run.battle;
+      const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+      view.setEffects(simple);
+      const draw = () => view.draw(portrait, .016, 0, null, true);
+      for (const key of ['invincible', 'timeStop', 'omniCharge', 'swordDomain']) {
+        const field = key + 'Until';
+        beat[field] = beat.elapsedMs + 2300;
+        const hash = run.hash(), before = beat.elapsedMs;
+        draw();
+        assert.ok(view.statusPill.visible);
+        assert.equal(view.statusPill.text, COPY.statuses[key] + ' 2.3s');
+        if (key === 'omniCharge') assert.ok(view.wheel.omni.context.instructions.length >= 15);
+        else assert.ok(view.domains.context.instructions.length);
+        if (key === 'swordDomain') assert.equal(view.swords.filter(s => s.visible).length, 6);
+        assert.equal(run.hash(), hash);
+        assert.equal(beat.elapsedMs, before);
+        assert.equal(beat[field], before + 2300);
+        beat[field] = before;
+        draw();
+        assert.equal(view.statusPill.visible, false);
+        assert.equal(view.domains.context.instructions.length, 0);
+        assert.equal(view.wheel.omni.context.instructions.length, 0);
+        assert.ok(view.swords.every(s => !s.visible));
+      }
+      const shot = Object.freeze({ src: 'qinglian', lane: 1, z: .4, fromLane: 0, fromZ: 1, bornMs: 0, arriveMs: 350 });
+      const g = new Graphics();
+      view.projectile(g, view.glow, portrait, shot, 200, true);
+      assert.ok(g.width > 16 && g.height > 16);
+      assert.equal(view.bladeCount, 0);
+      g.destroy();
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
 });

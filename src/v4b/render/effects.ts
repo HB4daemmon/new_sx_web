@@ -477,3 +477,90 @@ export function lightning(g: Graphics, glow: Graphics, fromX: number, fromY: num
   draw(g, '#fff9ec', width, alpha);
   flashMark(g, x, y, width * 3, C.paperHi, alpha);
 }
+
+type DomainTimer = 'invincibleUntil' | 'timeStopUntil' | 'omniChargeUntil' | 'swordDomainUntil';
+
+/** The simulation owns expiration. Only the ornament motion uses the presentation clock. */
+export function remainingMs(beat: { elapsedMs: number } | null | undefined, key: DomainTimer) {
+  if (!beat) return 0;
+  const until = (beat as Partial<Record<DomainTimer, number>>)[key] ?? 0;
+  return Math.max(0, until - beat.elapsedMs);
+}
+
+export function lotusGuard(g: Graphics, L: Layout, time: number, simple: boolean) {
+  const x = L.cx, y = L.lineY, r = L.laneGap + 57;
+  const crest = 58 + 3 * Math.sin(time * 3);
+  const jade = '#74ffdb';
+  g.moveTo(x - r, y).quadraticCurveTo(x, y - 2 * crest, x + r, y)
+    .fill({ color: '#13ddbc', alpha: .17 }).stroke({ color: jade, width: simple ? 3 : 6, alpha: .55 })
+    .moveTo(x - r, y).quadraticCurveTo(x, y - 2 * crest, x + r, y)
+    .stroke({ color: C.gold, width: 2 });
+  for (let i = -4; i <= 4; i++) {
+    const u = i / 4.6, px = x + r * u;
+    const py = y - crest * (1 - u * u);
+    const pulse = .5 + .5 * Math.cos(time * 4 - i * .93);
+    const base = x + r * .78 * u;
+    g.moveTo(base, y).quadraticCurveTo(px - 28, py + 13, px, py)
+      .quadraticCurveTo(px + 28, py + 13, base, y)
+      .fill({ color: jade, alpha: .11 + pulse * .22 }).stroke({ color: C.gold, width: 1.4, alpha: .5 + pulse * .5 });
+    if (!simple) flashMark(g, px, py, 3 + pulse * 6, '#fffad8', .5 + pulse * .5);
+  }
+}
+
+export function timeCompass(g: Graphics, L: Layout, time: number, simple: boolean) {
+  const x = L.cx, y = (L.horizonY + L.lineY) / 2;
+  g.rect(-15, -15, L.bg.w + 30, L.lineY + 15).fill({ color: '#191448', alpha: .43 });
+  for (let i = 0; i < 12; i++) {
+    g.rect(-15, L.lineY + 5 * i, L.bg.w + 30, 5).fill({ color: '#191448', alpha: .43 * (1 - i / 12) });
+  }
+  const radius = Math.min(136, (L.lineY - L.horizonY) * .46);
+  for (let i = 0; i < (simple ? 1 : 3); i++) {
+    const t = (time * .34 + i / 3) % 1;
+    g.circle(x, y, radius * (.34 + t)).stroke({ color: C.gold, width: 2, alpha: .75 * (1 - t) });
+  }
+  g.circle(x, y, radius).stroke({ color: '#aeabff', width: 2, alpha: .7 });
+  const count = simple ? 12 : 48;
+  for (let i = 0; i < count; i++) {
+    const a = i * Math.PI * 2 / count - time * .16;
+    const dx = Math.cos(a), dy = Math.sin(a);
+    const len = i % (count / 12) ? 4 : 12;
+    g.moveTo(x + radius * dx, y + radius * dy).lineTo(x + (radius - len) * dx, y + (radius - len) * dy);
+  }
+  g.stroke({ color: C.gold, width: 1.6, alpha: .88 });
+}
+
+export function reflectedOrb(g: Graphics, head: Point, from: Point, simple: boolean) {
+  const x = head.x, y = head.y - 16;
+  const dx = from.x - x, dy = from.y - head.y;
+  const k = Math.min(1, 52 / Math.max(1, Math.hypot(dx, dy)));
+  const tx = x + dx * k, ty = y + dy * k;
+  if (!simple) g.circle(x, y, 17).fill({ color: '#49ffba', alpha: .3 });
+  g.moveTo(tx, ty).lineTo(x, y).stroke({ color: '#58ffc9', width: 8, alpha: .66 })
+    .moveTo(tx, ty).lineTo(x, y).stroke({ color: C.gold, width: 2 })
+    .circle(x, y, 8).fill('#20d39a').stroke({ color: C.gold, width: 2 })
+    .circle(x, y, 5).fill('#fffad8');
+  flashMark(g, x, y, 12, '#fffadd');
+}
+
+export function chargeRay(g: Graphics, rays: Graphics, x: number, y: number, p: Point, radius: number,
+  time: number, simple: boolean) {
+  const dx = p.x - x, dy = p.y - y;
+  const phase = (time * 2.3) % 1;
+  const t = .27 + .25 * phase;
+  const color = '#ffbd38';
+  // Draw the rays over the hub only up to the socket edge. Flames stay beneath all five labels.
+  const endX = x + dx * .54, endY = y + dy * .54;
+  if (!simple) rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 13, alpha: .55 });
+  rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 6 })
+    .moveTo(x, y).lineTo(endX, endY).stroke({ color: '#fffac4', width: 2 });
+  flashMark(rays, x + dx * t, y + dy * t, 6, '#fffdea');
+  g.circle(p.x, p.y, radius).stroke({ color, width: 4, alpha: .88 });
+  if (simple) return;
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + time * 1.7;
+    const u = Math.cos(a), v = Math.sin(a);
+    const px = p.x + radius * u, py = p.y + radius * v;
+    g.moveTo(px - v * 4, py + u * 4).quadraticCurveTo(px + 8 * u, py + 8 * v,
+      px + 7 * u + 9 * v, py + 7 * v - 9 * u).lineTo(px + v * 4, py - u * 4).fill('#ffe785');
+  }
+}

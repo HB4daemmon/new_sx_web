@@ -1,6 +1,7 @@
 import 'pixi.js/sprite-nine-slice';
 import { Container, Graphics, NineSliceSprite, Sprite, Text, Texture } from 'pixi.js';
 import { COPY } from '../../content/copy.js';
+import type { ArtCopy, TagTone } from '../../content/copy-schema.js';
 import { C, FONT_KAI, FONT_SANS, M, PASSIVE_TONE, TIER, TIER_APEX, type Form } from '../../ui/theme.js';
 
 /**
@@ -68,6 +69,42 @@ export function label(parent: Container, value: string, x: number, y: number, {
   text.position.set(x, y);
   parent.addChild(text);
   return text;
+}
+
+export type Keyword = Pick<ArtCopy, 'tag' | 'tagTone'>;
+const tones: Record<TagTone, [string, string]> = {
+  dmg: ['#b82d25', '#fff5d6'], ctrl: ['#1c6b8c', '#dffbff'],
+  guard: ['#1c7a52', '#e3ffef'], buff: ['#69439e', '#f5e6ff'],
+};
+
+/** Fixed size so changing equipment never shifts the wheel or its touch targets. */
+export function keyword(parent: Container, x: number, y: number, initial?: Keyword) {
+  const root = parent.addChild(new Container());
+  root.position.set(x, y);
+  const plate = root.addChild(ink());
+  const text = label(root, '', 0, 0, { size: 12 });
+  text.style.lineHeight = 15;
+  text.style.fontWeight = 'bold';
+  text.anchor.y = .5;
+  function set(value?: Keyword) {
+    root.visible = !!value;
+    if (!value) return;
+    const [fill, color] = tones[value.tagTone];
+    plate.clear().roundRect(-16.5, -7, 33, 14, 7).fill(fill).stroke({ color, width: 1, alpha: .88 });
+    text.style.fill = color;
+    text.text = value.tag;
+  }
+  set(initial);
+  return { root, text, set };
+}
+
+export function runeIcon(parent: Container, x: number, y: number, size: number, name: string) {
+  const crest = parent.addChild(new Container());
+  crest.position.set(x, y);
+  crest.scale.set(size / 40);
+  crest.addChild(ink().regularPoly(0, 0, 19, 6).fill('#69439e').stroke({ color: C.goldBtn, width: 2 })
+    .regularPoly(0, 0, 14, 6).stroke({ color: '#d4b6ff', width: 1 }));
+  label(crest, name[0], 0, 0, { size: 17, kai: true, color: C.gold }).anchor.y = .5;
 }
 
 export function image(parent: Container, atlas: Art, id: string, x: number, y: number, w: number, h: number, cover = false) {
@@ -345,7 +382,7 @@ export function detailButton(parent: Container, hit: Box) {
 }
 
 export function card(parent: Container, atlas: Art, r: Box,
-  copy: { name: string; desc: string; tag?: string; role?: string; showDetailBtn?: boolean },
+  copy: { name: string; desc: string; tag?: string; role?: string; badge?: Keyword; showDetailBtn?: boolean },
   shape: Form, icon?: string, selected = false) {
   const face = new PressFace(parent, r);
   const { x, y, w, h } = r;
@@ -366,14 +403,18 @@ export function card(parent: Container, atlas: Art, r: Box,
   if (hit) detailButton(face, hit);
   const compact = h < 180;
   let top = y + header + (compact ? 4 : 7);
+  if (copy.badge) keyword(face, copy.role ? x + 23 : cx, top + 10, copy.badge);
   if (copy.role) {
-    const role = label(face, copy.role, cx, top + 10, { size: 12, color: C.ink });
+    const offset = copy.badge ? 19 : 0;
+    const role = label(face, copy.role, cx + offset, top + 10, { size: 12, color: C.ink });
     role.anchor.y = .5;
-    if (role.width > w - 24) role.scale.set((w - 24) / role.width);
-    g.roundRect(cx - role.width / 2 - 6, top, role.width + 12, 20, 10)
+    const room = w - (copy.badge ? 16 : 24) - 2 * offset;
+    if (role.width > room) role.scale.set(room / role.width);
+    const pad = copy.badge ? 3 : 6;
+    g.roundRect(role.x - role.width / 2 - pad, top, role.width + 2 * pad, 20, 10)
       .fill('#d3efdf').stroke({ color: '#78b69c', width: 1 });
-    top += compact ? 20 : 24;
   }
+  if (copy.role || copy.badge) top += compact ? 20 : 24;
   const tagHeight = compact ? 20 : 24;
   const tagY = y + h - tagHeight - (compact ? 6 : 10);
   const room = Math.max(1, (copy.tag ? tagY - (compact ? 2 : 5) : y + h - 11) - top);
@@ -390,6 +431,7 @@ export function card(parent: Container, atlas: Art, r: Box,
     const cy = top + diameter / 2 + gap;
     contact(g, cx, cy + diameter * .41, diameter * .46, diameter * .106, .6);
     if (icon) image(face, atlas, icon, cx, cy, diameter, diameter);
+    else if (shape === 'engraved') runeIcon(face, cx, cy, diameter, copy.name);
     else label(face, copy.name[0], cx, cy, { size: diameter * .49, kai: true, color: accent }).anchor.y = .5;
     body.y = cy + diameter / 2 + 6 + gap;
   } else body.y += (room - body.height) / 2;
