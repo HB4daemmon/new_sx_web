@@ -416,13 +416,58 @@ function headlessStage(t) {
   return makeStage({ width: 393, height: 790, safeArea: { left: 0, right: 393, top: 0, bottom: 790 } });
 }
 
-test('headless furnace cycles four running and two boiling frames, freezes and falls back to the main frame', t => {
+test('mountain lord plants its feet at the stop line and casts over both idle loops without simulation writes', t => {
+  const stage = headlessStage(t);
+  const run = new Run(11);
+  const battle = run.battle = field();
+  const boss = battle.spawn('boss', 1, .424);
+  const frames = [...ENEMY_ANIMATION_FRAMES].filter(id => id.startsWith('en-boss'));
+  assert.equal(frames.length, 42);
+  const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
+  const view = new BattleView({ get: id => textures.get(id) ?? Texture.WHITE }, run, () => {});
+  t.after(() => view.destroy());
+  const current = (dt = 0) => {
+    const hash = run.hash();
+    view.draw(stage, dt, 0, null, true);
+    assert.equal(run.hash(), hash);
+    const sprite = view.foes.get(boss.uid).sprite;
+    assert.equal(sprite.rotation, 0);
+    return frames.find(id => textures.get(id) === sprite.texture);
+  };
+  const cycle = (count, fps, name) => {
+    const ids = Array.from({ length: count }, (_, i) => name(i));
+    const start = ids.indexOf(current());
+    assert.ok(start >= 0);
+    for (let i = 1; i <= count; i++) assert.equal(current(1 / fps), ids[(start + i) % count]);
+  };
+  cycle(16, 8.5, i => i ? `en-boss-w${i}` : 'en-boss');
+  boss.z = .425;
+  cycle(8, 6, i => `en-boss-i${i}`);
+  boss.hp = boss.maxHp * .5;
+  boss.z = .379;
+  assert.match(current(), /^en-boss(-w\d+)?$/);
+  boss.z = .38;
+  cycle(6, 7, i => i ? `en-boss-p2-${i}` : 'en-boss-p2');
+  boss.z = .43;
+  for (const hp of [boss.maxHp, boss.maxHp * .5]) {
+    Object.assign(boss, { hp, castSkill: 'mountainWave', castStartMs: 100, breakUntil: 2300 });
+    for (let i = 0; i < 12; i++) {
+      battle.elapsedMs = 100 + Math.round((i + .5) * 2200 / 12);
+      assert.equal(current(), `en-boss-c${i}`);
+    }
+    battle.elapsedMs = boss.breakUntil;
+    assert.match(current(), hp === boss.maxHp ? /^en-boss-i/ : /^en-boss-p2/);
+  }
+});
+
+test('headless furnace cycles eight running and four boiling frames, freezes and falls back to the main frame', t => {
   const stage = headlessStage(t);
   const run = new Run(11);
   run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
   const battle = run.battle = field([full('greatsword')]);
   const enemy = battle.spawn('furnace', 1, .12);
-  const frames = ['', '-r1', '-r2', '-r3', '-h0', '-h1'].map(suffix => 'en-furnace' + suffix);
+  const frames = ['', '-r1', '-r2', '-r3', '-r4', '-r5', '-r6', '-r7', '-h0', '-h1', '-h2', '-h3']
+    .map(suffix => 'en-furnace' + suffix);
   for (const id of frames.slice(1)) assert.ok(ENEMY_ANIMATION_FRAMES.has(id));
   const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
   const sounds = [];
@@ -435,10 +480,10 @@ test('headless furnace cycles four running and two boiling frames, freezes and f
   const sequence = (fps, count) => Array.from({ length: count }, () => draw(1 / fps).texture);
   const main = textures.get(frames[0]);
   assert.equal(draw(0).texture, main);
-  sequence(6, 4).forEach((texture, i) => assert.equal(texture, textures.get(frames[(i + 1) % 4])));
+  sequence(10, 8).forEach((texture, i) => assert.equal(texture, textures.get(frames[(i + 1) % 8])));
   enemy.z = .58;
-  const boiling = new Set(sequence(8, 2));
-  for (const id of frames.slice(4)) assert.ok(boiling.has(textures.get(id)));
+  const boiling = new Set(sequence(10, 4));
+  for (const id of frames.slice(8)) assert.ok(boiling.has(textures.get(id)));
   battle.hardControl(enemy, 1000);
   const { x, y, rotation } = draw(0);
   for (const simple of [true, false]) {
@@ -448,9 +493,8 @@ test('headless furnace cycles four running and two boiling frames, freezes and f
     assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [x, y, rotation]);
   }
   enemy.controlledUntil = 0;
-  textures.delete(frames[4]);
-  textures.delete(frames[5]);
-  assert.ok(sequence(8, 2).every(texture => texture === main));
+  for (const id of frames.slice(8)) textures.delete(id);
+  assert.ok(sequence(10, 4).every(texture => texture === main));
   battle.spawn('furnace', 2, .4, 130);
   cast(battle);
   view.events(battle.drainEvents());

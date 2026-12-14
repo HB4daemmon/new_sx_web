@@ -1,6 +1,6 @@
 import { Container, Sprite, Text } from 'pixi.js';
 import { BOSS_KINDS, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
-import { BANNER_CAST, FOX_DASH } from '../core/content.js';
+import { BANNER_CAST, BOSS_CAST, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
 import type { ArtId } from '../core/ids.js';
@@ -22,9 +22,10 @@ import { bossCastBar } from './components/index.js';
 type AnimationLoop = { frames: string[]; fps: number };
 type EnemyAnimation = {
   run: AnimationLoop;
+  idle?: AnimationLoop;
   hot?: AnimationLoop & { active: (enemy: Enemy) => boolean };
   cast?: readonly string[];
-  phase2?: string;
+  phase2?: string | AnimationLoop;
 };
 const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
   furnace: {
@@ -41,15 +42,20 @@ const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
   },
   boss: {
     run: {
-      frames: ['en-boss', 'en-boss-w1', 'en-boss-w2', 'en-boss-w3', 'en-boss-w4', 'en-boss-w5'],
-      fps: 9,
+      frames: Array.from({ length: 16 }, (_, i) => i ? `en-boss-w${i}` : 'en-boss'),
+      fps: 8.5,
     },
-    cast: ['en-boss-c0', 'en-boss-c1', 'en-boss-c2'],
-    phase2: 'en-boss-p2',
+    idle: { frames: Array.from({ length: 8 }, (_, i) => `en-boss-i${i}`), fps: 6 },
+    cast: Array.from({ length: 12 }, (_, i) => `en-boss-c${i}`),
+    phase2: {
+      frames: Array.from({ length: 6 }, (_, i) => i ? `en-boss-p2-${i}` : 'en-boss-p2'),
+      fps: 7,
+    },
   },
 };
-export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, hot, cast, phase2 }) =>
-  [...run.frames.slice(1), ...(hot?.frames ?? []), ...(cast ?? []), ...(phase2 ? [phase2] : [])]));
+export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, idle, hot, cast, phase2 }) =>
+  [...run.frames, ...(idle?.frames ?? []), ...(hot?.frames ?? []), ...(cast ?? []),
+    ...(typeof phase2 === 'string' ? [phase2] : phase2?.frames ?? [])]));
 const SIZE: Record<Enemy['kind'], number> = {
   crow: BASE_ENEMIES.crow.size, bat: BASE_ENEMIES.bat.size, fox: BASE_ENEMIES.fox.size,
   golem: BASE_ENEMIES.golem.size, banner: BASE_ENEMIES.banner.size, boss: BASE_ENEMIES.boss.size,
@@ -944,12 +950,15 @@ export class BattleView {
         if (!frozen && animation.cast && enemy.breakUntil > now && enemy.castSkill) {
           const progress = Math.max(0, Math.min(.999, (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs)));
           key = animation.cast[Math.floor(progress * animation.cast.length)];
-        } else if (!frozen && animation.phase2 && enemy.hp <= enemy.maxHp * .5 && enemy.z >= .38) {
-          key = animation.phase2;
         } else {
-          const { frames, fps } = hot ?? animation.run;
-          const frame = frozen ? 0 : Math.floor(this.clock * fps + enemy.uid * .37) % frames.length;
-          key = frames[frame];
+          const phase2 = !frozen && enemy.hp <= enemy.maxHp * .5 && enemy.z >= .38 ? animation.phase2 : undefined;
+          const idle = enemy.kind === 'boss' && enemy.z >= BOSS_CAST.boss.stopZ - .005 ? animation.idle : undefined;
+          const loop = phase2 ?? hot ?? idle ?? animation.run;
+          if (typeof loop === 'string') key = loop;
+          else {
+            const frame = frozen ? 0 : Math.floor(this.clock * loop.fps + enemy.uid * .37) % loop.frames.length;
+            key = loop.frames[frame];
+          }
         }
         sprite.texture = this.atlas.get(key) ?? this.atlas.get(animation.run.frames[0])!;
       }
