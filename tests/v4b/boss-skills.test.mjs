@@ -26,9 +26,9 @@ function audit(b) {
 }
 
 for (const [kind, stop, first, windup, projectile, count, damage, next, windup2, summons] of [
-  ['boss', .42, 'mountainWave', 2200, 'bossWave', 3, 9, 'rockFortify', 2000, ['fox', 'crow', 'crow', 'crow', 'crow']],
-  ['caveKing', .36, 'venomVolley', 2100, 'venom', 3, 13, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
-  ['heartDemon', .32, 'soulRend', 2000, 'soulOrb', 2, 16, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
+  ['boss', .43, 'mountainWave', 2200, 'bossWave', 3, 8, 'rockFortify', 2000, ['fox', 'crow', 'crow', 'crow', 'crow']],
+  ['caveKing', .40, 'venomVolley', 2100, 'venom', 3, 13, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
+  ['heartDemon', .36, 'soulRend', 2000, 'soulOrb', 2, 16, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
 ]) {
   test(kind + ' stops, fires after the windup, returns after knockback and alternates skills', () => {
     const b = field([{}, full('greatsword')], { gateHp: 500, gateMaxHp: 500 });
@@ -244,7 +244,7 @@ test('fire spreads by tier and ticks five times without taking additional runes'
     b.step(3);
     assert.equal(hits(b, 'fire').length, n * 6);
     assert.equal(foes[0].hitShield, 2);
-    if (n > 1) assert.equal(foes[1].hp, 5000 - 22 - 5 * 12);
+    if (n > 1) assert.equal(foes[1].hp, 5000 - 22 - 5 * 15);
     audit(b);
   }
 });

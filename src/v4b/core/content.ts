@@ -2,15 +2,15 @@ import type { ArtId, BodyId, BossSkillId, LotId, ModId, PassiveProcId, RelicId, 
 
 export type ArtKind = 'auto' | 'manual' | 'passive';
 /** z 从远端 0 到阵门 1。战斗判定与地面特效共用边界。 */
-export const FIRE_MIN_Z = .34;
+export const FIRE_MIN_Z = .28;
 export const BELL_MIN_Z = { normal: .42, full: .25 };
 export const FOX_DASH = { intervalMs: 2400, windupMs: 480, durationMs: 200, distance: .16 };
 export const BANNER_CAST = { stopZ: .2, intervalMs: 4900, windupMs: 1250, flightMs: 1100 };
 
 export const BOSS_CAST = {
-  boss: { stopZ: .42, skills: ['mountainWave', 'rockFortify'] },
-  caveKing: { stopZ: .36, skills: ['venomVolley', 'demonBanner'] },
-  heartDemon: { stopZ: .32, skills: ['soulRend', 'tribulationOrb'] },
+  boss: { stopZ: .43, skills: ['mountainWave', 'rockFortify'] },
+  caveKing: { stopZ: .40, skills: ['venomVolley', 'demonBanner'] },
+  heartDemon: { stopZ: .36, skills: ['soulRend', 'tribulationOrb'] },
 } as const;
 export const BOSS_WINDUP_MS: Record<BossSkillId, number> = {
   mountainWave: 2200, rockFortify: 2000, venomVolley: 2100, demonBanner: 2200, soulRend: 2000, tribulationOrb: 2200,
@@ -40,7 +40,7 @@ export interface ArtDef {
 export const ART: Record<ArtId, ArtDef> = {
   sword: { kind: 'auto', engine: 'sword', power: 21 },
   fire: { kind: 'auto', engine: 'overflow', power: 22 },
-  bell: { kind: 'auto', engine: 'blood', power: 21 },
+  bell: { kind: 'auto', engine: 'blood', power: 24 },
   greatsword: { kind: 'manual', engine: 'seal', power: 145 },
   thunder: { kind: 'manual', engine: 'thunder', power: 76 },
   pearl: { kind: 'manual', engine: 'seal', power: 45 },

@@ -790,7 +790,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const version = ++generation;
     pointer = undefined;
     selectedCard = null;
-    selectedStarter = null;
+    selectedStarter = next === 'starter' ? 'sword' : null;
     closeDetail();
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;

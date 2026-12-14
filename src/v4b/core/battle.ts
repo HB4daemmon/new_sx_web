@@ -680,7 +680,7 @@ export class Battle {
     });
     switch (skill) {
       case 'mountainWave':
-        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, 9);
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, 8);
         break;
       case 'rockFortify':
         enemy.armor = Math.max(enemy.armor, 2);
@@ -777,7 +777,7 @@ export class Battle {
       if (enemy.hp <= 0) continue; // Earlier gate recoil can clear this lane mid-frame.
       if (enemy.burnNextMs && enemy.burnNextMs <= this.elapsedMs && this.elapsedMs <= enemy.burnUntil) {
         enemy.burnNextMs += 500;
-        this.hit(enemy, { ...this.wheel.cause(), src: 'fire', power: 12, burnTick: true });
+        this.hit(enemy, { ...this.wheel.cause(), src: 'fire', power: 15, burnTick: true });
         if (enemy.hp <= 0) continue;
       }
       const def = ENEMIES[enemy.kind];
@@ -975,7 +975,7 @@ export class Battle {
       }
       case 'stamp':
         this.sweep({ ...attack, knock: .14, minZ: .4 });
-        if (castKind === 'player_manual') {
+        if (castKind !== 'projection') {
           this.addShield(tier === 1 ? 1 : 2);
           this.restoreGateHp([5, 8, 12][tierPower - 1]);
           this.fury(2000 + tierPower * 1000, [2000, 2800, 3500][tierPower - 1], 2000);

@@ -54,7 +54,11 @@ export const FIRST_UNLOCKS = {
 export function createProfile(): ProfileState {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION, totalRuns: 0, clearedAct3Count: 0, bestEndlessFloor: 0,
-    unlockedBodies: ['sanxiu'], unlockedArtifacts: ['sword', 'fire', 'greatsword', 'bell', ...PASSIVE_STARTERS],
+    unlockedBodies: ['sanxiu'],
+    unlockedArtifacts: [
+      'sword', 'fire', 'bell', 'greatsword', 'thunder', 'pearl', 'stamp', 'pipe', 'ladle', 'censer',
+      ...PASSIVE_STARTERS,
+    ],
     unlockedMods: [], unlockedRelics: [], unlockedDantians: [...EXPEDITION_ULTS], unlockedOmens: [],
     unlockedActs: [1, 2, 3], shortShareUnlocked: false, enlightenments: [],
     veinContract: { mode: 'none', bannedEngine: null, preferredEngine: null },

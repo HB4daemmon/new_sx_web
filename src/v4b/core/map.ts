@@ -72,7 +72,7 @@ const BATTLES = {
     wave(3, 17, 'golem', 1, 0, { lane: 2, hp: 460, shield: 3 }), wave(3, 17.3, 'bat', 7, .25), wave(3, 18, 'fox', 2, .4),
   ] },
   n4_mountainLord: { boss: 'boss', bossCall: ['crow', 'crow'], bossCallMs: 9_000, groups: [
-    wave(1, .1, 'crow', 6, .25), wave(1, 1.2, 'boss', 1, 0, { lane: 1, hp: 1_700 }),
+    wave(1, .1, 'crow', 6, .25), wave(1, 1.2, 'boss', 1, 0, { lane: 1, hp: 1_520 }),
     wave(2, 11, 'golem', 1, 0, { lane: 0 }), wave(2, 11.3, 'fox', 3, .3),
     wave(3, 22, 'bat', 8, .2), wave(3, 22.5, 'fox', 2, .3),
   ] },

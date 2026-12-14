@@ -69,8 +69,8 @@ test('automatic swords reach the back line immediately, fire opens at z = .34 ev
   assert.equal(battle.outcome, 'won');
 
   const fire = new Battle({ groups: [] }, { slots: [{ art: 'fire', chargeMilli: 36_000 }] }, createStreams(3));
-  const far = fire.spawn('crow', 1, .339);
-  const near = fire.spawn('crow', 1, .34);
+  const far = fire.spawn('crow', 1, .279);
+  const near = fire.spawn('crow', 1, .28);
   fire.apply({ op: 'tap_enemy', enemyUid: far.uid });
   fire.pulse();
   fire.pulse();

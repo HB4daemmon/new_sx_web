@@ -847,7 +847,7 @@ export class BattleView {
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
       const rise = flying ? (22 + animate * 6) * p.s : animate * 2;
-      const headroom = this.shades.children.length || clouds.length ? 151 : 96;
+      const headroom = this.shades.children.length ? 172 : clouds.length ? 151 : 96;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
@@ -921,7 +921,8 @@ export class BattleView {
         const span = Math.max(1, enemy.breakUntil - enemy.castStartMs);
         const progress = Math.max(0, Math.min(1, (now - enemy.castStartMs) / span));
         const barW = Math.max(bar + 20, 96);
-        const bx = sx - barW / 2, by = Math.max(stage.safe.y + 70, top - 18);
+        const minBarY = stage.safe.y + (this.shades.children.length ? 148 : 88);
+        const bx = sx - barW / 2, by = Math.max(minBarY, top - 18);
         bossCastBar(g, bx, by, barW, progress, progress > .72);
         this.castTag.visible = true;
         this.castTag.text = COPY.bossSkills[enemy.castSkill].name;
@@ -1139,7 +1140,7 @@ export class BattleView {
     if (this.statusPill.visible) {
       this.statusPill.text = pills.join('  ·  ');
       this.statusPill.style.fill = pillColor;
-      this.statusPill.position.set(L.cx, stage.safe.y + 84);
+      this.statusPill.position.set(L.cx, L.lineY - 54);
     }
     return geometry;
   }

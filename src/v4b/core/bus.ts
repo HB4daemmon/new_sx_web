@@ -525,7 +525,7 @@ export class Wheel {
 
   grantInterruptReward(duringCast: boolean) {
     if (!duringCast) this.ledger = this.newLedger();
-    if (this.bodyId === 'leigu') {
+    if (this.usesMomentum) {
       this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 3);
       this.lastLeiguPulse = this.tick;
       return 0;
@@ -737,7 +737,7 @@ export class Wheel {
   }
 
   private milestoneBead(bit: number) {
-    if (this.bodyId === 'leigu') {
+    if (this.usesMomentum) {
       // 雷骨道体不用丹田灵量：溅珠改为雷势。
       this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + PP.LEIGU_BEAD_MOMENTUM[bit]);
       return;
@@ -771,7 +771,7 @@ export class Wheel {
           if (tier < 8) { slot.passiveTimer = 0; break; }
           slot.passiveTimer++;
           if (slot.passiveTimer % 32 === 0) this.effect('vaseReturn', index, 2, derived);
-          if (this.bodyId === 'leigu') {
+          if (this.usesMomentum) {
             if (slot.passiveTimer % 8 === 0) this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
             break;
           }
