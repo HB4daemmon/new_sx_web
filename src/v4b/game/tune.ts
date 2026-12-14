@@ -1,17 +1,15 @@
 import type { ArtId, ModId } from '../core/ids.js';
-import type { Run, RunCommand } from '../core/run.js';
-import { isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_MAX_EQUIPPED } from '../core/content.js';
-import { slotCap, type SlotIndex } from '../core/slots.js';
+import { canUnequipSlot, equipSlot, unequipSlot, type Run, type RunCommand } from '../core/run.js';
+import { isPassiveArt, PASSIVE_MAX_EQUIPPED } from '../core/content.js';
+import type { SlotIndex } from '../core/slots.js';
 
-type Edit = Extract<RunCommand, { op: 'swap_slots' | 'equip' }>;
+type Edit = Extract<RunCommand, { op: 'swap_slots' | 'equip' | 'unequip' }>;
 export type BagItem = { kind: 'art'; id: ArtId; index: number } | { kind: 'mod'; id: ModId; index: number };
 
 /** A draft of the tune screen. Its commands reach the normal Run entry point only on confirmation. */
 export class TuneDraft {
   readonly slots;
-  private readonly arts;
-  private readonly mods;
-  private readonly honed;
+  private readonly equipment;
   readonly edits: Edit[] = [];
   selected: SlotIndex | null = null;
   selectedBag: BagItem | null = null;
@@ -19,15 +17,16 @@ export class TuneDraft {
   constructor(run: Run) {
     const state = run.state;
     this.slots = state.slots.map(slot => ({ ...slot }));
-    this.arts = [...state.bagArtifacts];
-    this.honed = new Set(state.honedBag);
-    this.mods = [...state.bagMods];
+    this.equipment = {
+      slots: this.slots, bagArtifacts: [...state.bagArtifacts], honedBag: [...state.honedBag],
+      bagMods: [...state.bagMods], artTiers: { ...state.artTiers },
+    };
   }
 
   get bag(): BagItem[] {
     return [
-      ...this.arts.map((id, index) => ({ kind: 'art' as const, id, index })),
-      ...this.mods.map((id, index) => ({ kind: 'mod' as const, id, index })),
+      ...this.equipment.bagArtifacts.map((id, index) => ({ kind: 'art' as const, id, index })),
+      ...this.equipment.bagMods.map((id, index) => ({ kind: 'mod' as const, id, index })),
     ];
   }
 
@@ -39,16 +38,23 @@ export class TuneDraft {
     this.selected = null;
   }
 
-  /** Mirrors Run.canEquipArt / canEquipMod on the draft, so a confirmed draft never diverges from the run. */
-  refusal(slotIdx: SlotIndex): 'passiveModForbidden' | 'passiveLimit' | null {
+  refusal(slotIdx: SlotIndex): 'passiveLimit' | null {
     const item = this.selectedBag;
-    const slot = this.slots[slotIdx];
-    if (!item) return null;
-    if (item.kind === 'mod') return isPassiveArt(slot.art) && PASSIVE_FORBIDDEN_MODS.includes(item.id) ? 'passiveModForbidden' : null;
-    if (!isPassiveArt(item.id)) return null;
-    if (slot.mod && PASSIVE_FORBIDDEN_MODS.includes(slot.mod)) return 'passiveModForbidden';
+    if (!item || item.kind === 'mod' || !isPassiveArt(item.id)) return null;
     const others = this.slots.filter(other => other.index !== slotIdx && isPassiveArt(other.art));
     return others.length >= PASSIVE_MAX_EQUIPPED || others.some(other => other.art === item.id) ? 'passiveLimit' : null;
+  }
+
+  canUnequip(kind: 'art' | 'mod', slotIdx: SlotIndex) {
+    return canUnequipSlot(this.equipment, kind, slotIdx);
+  }
+
+  unequip(kind: 'art' | 'mod', slotIdx: SlotIndex) {
+    if (!unequipSlot(this.equipment, kind, slotIdx)) return false;
+    this.edits.push({ op: 'unequip', kind, slotIdx });
+    this.selectedBag = null;
+    this.selected = null;
+    return true;
   }
 
   equip(slotIdx: SlotIndex) {
@@ -56,20 +62,7 @@ export class TuneDraft {
     if (!item) return;
     const refused = this.refusal(slotIdx);
     if (refused) return refused;
-    const slot = this.slots[slotIdx];
-    if (item.kind === 'art') {
-      this.arts.splice(item.index, 1);
-      if (slot.art) this.arts.push(slot.art);
-      if (slot.art && slot.honed) this.honed.add(slot.art);
-      slot.honed = this.honed.delete(item.id);
-      slot.art = item.id;
-      slot.chargeMilli = 0;
-    } else {
-      this.mods.splice(item.index, 1);
-      if (slot.mod) this.mods.push(slot.mod);
-      slot.mod = item.id;
-      slot.chargeMilli = isPassiveArt(slot.art) ? 0 : Math.min(slot.chargeMilli, slotCap(slot));
-    }
+    if (!equipSlot(this.equipment, item.kind, item.index, slotIdx)) return;
     this.edits.push({ op: 'equip', kind: item.kind, index: item.index, slotIdx });
     this.selectedBag = null;
     this.selected = null;

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { Run, RUN_SAVE_KEY, RUINS_STONES, SALVAGE_STONES } from '../../build/v4b/core/run.js';
 import { battleSpec, createMap, isFight } from '../../build/v4b/core/map.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
-import { NODE_IDS, ART_IDS } from '../../build/v4b/core/ids.js';
-import { isPassiveArt, PASSIVE_FORBIDDEN_MODS } from '../../build/v4b/core/content.js';
+import { NODE_IDS, ART_IDS, MOD_IDS } from '../../build/v4b/core/ids.js';
+import { isPassiveArt } from '../../build/v4b/core/content.js';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { Wheel } from '../../build/v4b/core/bus.js';
 import { HIGH_RELICS, PRICES, marketShelf } from '../../build/v4b/core/offers.js';
@@ -84,14 +84,14 @@ test('both opening fights draft a starter upgrade, a new auto artifact and a rou
   }
 });
 
-test('elite pays its bounty and offers high relics, rare mods, upgrades or an ultimate', () => {
+test('elite pays its bounty and offers high relics, universal runes, upgrades or an ultimate', () => {
   const run = venue('elite');
   const before = run.state.spiritStones;
   win(run);
   assert.ok(run.state.spiritStones >= before + 80);
   // 前两步的精英战利品另给一件法宝（被动优先），让五槽尽早填满。
   const early = run.currentNode.step <= 2;
-  assert.ok(run.state.offers.every((o, i) => o.kind === 'mod' ? ['abyss', 'gourd', 'hover'].includes(o.id) :
+  assert.ok(run.state.offers.every((o, i) => o.kind === 'mod' ? MOD_IDS.includes(o.id) :
     o.kind === 'art' ? o.upgrade || (early && i === 2) :
     o.kind === 'ult' ? o.id !== run.state.ultId : o.kind === 'relic' && HIGH_RELICS.includes(o.id)));
   snapshot(run);
@@ -150,7 +150,7 @@ test('forge operations use the selected slot, preserve displaced mods and preser
   assert.equal(hone.state.slots[2].maxTier, 2);
   const reforge = venue('forge');
   const next = reforge.state.offers[0].id;
-  const old = next === 'abyss' ? 'shallow' : 'abyss';
+  const old = next === 'breaker' ? 'swift' : 'breaker';
   reforge.state.slots[2].mod = old;
   choose(reforge, 'reforge', 2);
   assert.equal(reforge.state.slots[2].mod, next);
@@ -207,17 +207,15 @@ test('passives are offered after unlock and count toward the limit both equipped
   assert.deepEqual([...seen].filter(isPassiveArt), ['swordStele']);
 });
 
-test('forbidden socket mods never leak into the bag and spring filling never seals a passive', () => {
-  const forge = venue('forge');
-  const market = venue('market');
-  for (const id of PASSIVE_FORBIDDEN_MODS) {
-    for (const run of [forge, market]) {
+test('forge and market accept all five passive runes, springs charge the opener when there is no seal', () => {
+  for (const id of MOD_IDS) {
+    for (const kind of ['forge', 'market']) {
+      const run = venue(kind);
       run.state.slots[3].art = 'swordStele';
       run.state.offers[0] = { kind: 'mod', id, resonance: [] };
-      const before = run.hash();
-      const command = run === forge ? { op: 'choose_event', optionId: 'reforge' } : { op: 'buy', index: 0 };
-      for (let i = 0; i < 2; i++) assert.equal(run.apply({ ...command, slotIdx: 3 }), false);
-      assert.equal(run.hash(), before);
+      const command = kind === 'forge' ? { op: 'choose_event', optionId: 'reforge' } : { op: 'buy', index: 0 };
+      assert.ok(run.apply({ ...command, slotIdx: 3 }));
+      assert.equal(run.state.slots[3].mod, id);
     }
   }
   const spring = venue('spring');
@@ -226,7 +224,9 @@ test('forbidden socket mods never leak into the bag and spring filling never sea
   choose(spring, 'restFill', 1);
   assert.equal(spring.state.slots[1].mod, null);
   assert.equal(spring.state.slots[1].chargeMilli, 0);
-  assert.ok(spring.state.slots.some(slot => slot.mod === 'lock' && slot.chargeMilli === 12_000));
+  const opener = spring.state.slots[spring.state.activeSlotIndex];
+  assert.equal(opener.chargeMilli, 12_000);
+  assert.equal(opener.mod, null);
   assert.equal(spring.state.carryOver.dantianChargeMilli, 36_000);
 });
 
@@ -295,11 +295,11 @@ test('spring choices are exclusive and either restore 35%, precharge a real seal
   assert.equal(heal.state.gateHp, 77);
   assert.equal(heal.apply({ op: 'choose_event', optionId: 'restFill' }), false);
   const fill = venue('spring');
-  fill.state.slots[1].mod = 'abyss';
+  fill.state.slots[1].mod = 'breaker';
   choose(fill, 'restFill', 1);
   enter(fill, fill.availableNodes[0]);
   assert.equal(fill.battle.wheel.dantianTotalMilli, 36_000);
-  assert.equal(fill.battle.wheel.slots[1].chargeMilli, 18_000);
+  assert.equal(fill.battle.wheel.slots[1].chargeMilli, 12_000);
   const clear = venue('spring');
   assert.ok(clear.apply({ op: 'swap_slots', left: 0, right: 1 }));
   choose(clear, 'restTune');
@@ -323,13 +323,13 @@ test('the last gate schedules exactly the displayed number of strikes', () => {
   }
 });
 
-test('expedition 2 checkpoints expire without losing permanent unlocks or settings', () => {
+test('expedition 5 checkpoints expire without losing permanent unlocks or settings', () => {
   const storage = new Map();
   const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
   const run = new Run(27, { storage, profile });
-  assert.equal(run.state.contentVersion, 'v4b-expedition-5');
+  assert.equal(run.state.contentVersion, 'v4b-expedition-6');
   const old = JSON.parse(storage.get(RUN_SAVE_KEY));
-  old.run.contentVersion = 'v4b-expedition-2';
+  old.run.contentVersion = 'v4b-expedition-5';
   storage.set(RUN_SAVE_KEY, JSON.stringify(old));
   assert.equal(Run.resume(storage), null);
   assert.equal('run' in JSON.parse(storage.get(RUN_SAVE_KEY)), false);

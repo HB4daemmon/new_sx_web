@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
+import { MOD_IDS } from '../../build/v4b/core/ids.js';
 import { battleSpec, createMap } from '../../build/v4b/core/map.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
 import { passiveCum, redLine, slotCap, tierOf, tierStep } from '../../build/v4b/core/slots.js';
@@ -111,7 +112,7 @@ test('blocked orbs inflict no debuff, sealed slots refuse overflow until the exa
     assert.equal(b.gateHp, 100);
     assert.deepEqual(b.debuffs, { erodeUntil: 0, sealedUntil: 0, sealedSlot: null });
   }
-  const b = field([{ art: 'greatsword', mod: 'abyss' }, { art: 'stamp' }]);
+  const b = field([{ art: 'greatsword', mod: 'breaker' }, { art: 'stamp' }]);
   b.spawn('heartDemon', 0);
   b.step(7.1);
   assert.equal(b.debuffs.sealedSlot, 1);
@@ -126,23 +127,23 @@ test('blocked orbs inflict no debuff, sealed slots refuse overflow until the exa
   audit(b);
 });
 
-test('each unlocked tier caps charge, pays in full and respects burst and hover', () => {
-  for (const n of [1, 2, 3]) for (const mod of [null, 'shallow', 'abyss', 'backflow', 'burst', 'hover']) {
+test('every rune respects the unlocked cap, only retain keeps a tier after a manual cast', () => {
+  for (const n of [1, 2, 3]) for (const mod of [null, ...MOD_IDS]) {
     const slot = full('greatsword', n, mod);
     const w = new Wheel({ slots: [{ ...slot, chargeMilli: slot.chargeMilli - 1 }] });
     w.breakWindow = true;
     assert.equal(slotCap(slot), slot.chargeMilli);
-    assert.equal(w.canRelease(0), mod === 'hover' && n > 1);
+    assert.equal(w.canRelease(0), false);
     assertLedger(w.pulse());
     assert.equal(w.slots[0].chargeMilli, slot.chargeMilli);
     assert.equal(tierOf(w.slots[0]), n);
     assert.ok(w.canRelease(0));
     w.breakWindow = false;
-    const ledger = mod === 'burst' ? w.resolveExpiredBursts() : w.apply({ op: 'tap_slot', slotIdx: 0 });
+    const ledger = w.apply({ op: 'tap_slot', slotIdx: 0 });
     assertLedger(ledger);
     assert.equal(w.events.find(e => e.type === 'onCast').tier, n);
-    assert.equal(ledger.spent, slot.chargeMilli - (mod === 'backflow' && n > 1 ? tierStep(slot) : 0));
-    assert.equal(w.canRelease(0), false);
+    assert.equal(ledger.spent, slot.chargeMilli - (mod === 'retain' ? tierStep(slot) : 0));
+    assert.equal(w.canRelease(0), mod === 'retain' && n === 1);
   }
   assert.equal(slotCap({ mod: null }), 36_000);
   assert.equal(slotCap({ ...passive('riverVase', 8), maxTier: 1 }), passiveCum(5, null));
@@ -166,7 +167,7 @@ function broken(b, boss, amount = 10_000) {
   audit(b);
 }
 
-test('manual breaks at each cap, hover at two, reward caps at room and leigu receives momentum', () => {
+test('manual breaks at each cap, retain at three, reward caps at room and leigu receives momentum', () => {
   for (const art of ['greatsword', 'thunder', 'pearl', 'stamp']) for (const tier of [1, 2, 3]) {
     const b = field([full(art, tier)]);
     const boss = casting(b);
@@ -178,7 +179,7 @@ test('manual breaks at each cap, hover at two, reward caps at room and leigu rec
     assert.equal(b.enemyProjectiles.length, 0);
   }
   for (const art of ['greatsword', 'pearl']) {
-    const b = field([{ ...full(art, 3, 'hover'), chargeMilli: 24_000 }]);
+    const b = field([full(art, 3, 'retain')]);
     const boss = casting(b);
     tap(b);
     broken(b, boss);
@@ -235,9 +236,13 @@ test('top sword volleys every 250 ms after startup, scaling projectile count by 
 
 test('fire spreads by tier and ticks five times without taking additional runes', () => {
   for (const n of [1, 2, 3]) {
-    const b = field([full('fire', n, 'lock')]);
+    const b = field([full('fire', n)]);
     const foes = [0, 1, 2].map(lane => b.spawn('crow', lane, .4, 5000, undefined, lane === 0 ? 3 : 0));
-    tap(b);
+    b.pulse();
+    b.pulse();
+    b.wheel.rotateSystem(1);
+    b.wheel.sealedSlot = b.debuffs.sealedSlot = 0;
+    b.debuffs.sealedUntil = 4000;
     assert.equal(hits(b, 'fire').length, n);
     assert.equal(foes[0].slowUntil, 900);
     assert.equal(foes[0].burnUntil, 2500);
@@ -333,7 +338,7 @@ test('guiyuan breaks all casters, zixiao focuses seven times or spends leigu mom
       assert.equal(hits(b, ultId).length, 7);
       assert.ok(hits(b, ultId).every(e => e.uid === boss.uid));
       assert.equal(boss.armor, 0);
-      near(boss.maxHp - boss.hp, 95 * (1 + 6 * 1.35));
+      near(boss.maxHp - boss.hp, 95 * (1 + 6 * 1.4));
     }
   }
   const b = field([], { bodyId: 'leigu' });
@@ -342,6 +347,7 @@ test('guiyuan breaks all casters, zixiao focuses seven times or spends leigu mom
   ult(b);
   broken(b, boss, 0);
   assert.equal(hits(b, 'zixiao').length, 4);
+  assert.equal(b.timeStopUntil, b.elapsedMs + 1500);
   assert.equal(b.wheel.leiguMomentum, 3);
   assert.equal(b.lastLedger.spent, 0);
 });
@@ -353,31 +359,44 @@ test('qinglian protects manually and automatically against an incoming shot', ()
     b.enemyProjectiles.push(shot('bossWave', 0, .3), shot('venom', 1, .9, 10));
     if (manual) ult(b);
     else b.advanceFrame();
-    assert.equal(b.shield, 5);
-    assert.equal(b.gateHp, 84);
+    assert.equal(b.shield, 3);
+    assert.equal(b.gateHp, 82);
+    assert.equal(b.invincibleUntil, b.elapsedMs + 4000);
+    assert.equal(b.projectiles.length, 2);
+    assert.ok(b.projectiles.every(p => p.src === 'qinglian' && p.power === 95 && p.armorBreak === 2 && p.targetUid === foe.uid));
     assert.equal(b.enemyProjectiles.length, 0);
-    near(foe.z, .36 + (manual ? 0 : .0011));
+    near(foe.z, .35 + (manual ? 0 : .0011));
     assert.equal(b.lastLedger.spent, 36_000);
     audit(b);
   }
 });
 
-test('wanfa issues exactly a step per equipped slot, voids excess and preserves natural red line', () => {
-  const b = field([{ art: 'fire' }, { art: 'thunder', mod: 'abyss' }, full('stamp', 1, 'shallow'),
-    passive('riverVase', 6), {}], { ultId: 'wanfa', dantianMilli: 36_000 });
+test('wanfa charges all five slots for five seconds, doubles auto cadence and audits natural and bonus income separately', () => {
+  const b = field([{ art: 'fire' }, { art: 'thunder' }, { art: 'stamp' }, { art: 'swordStele' }, { art: 'bell' }],
+    { ultId: 'wanfa', dantianMilli: 36_000 });
   ult(b);
-  assert.deepEqual(b.wheel.slots.map(s => s.chargeMilli), [12_000, 18_000, 6000, passiveCum(6, null) + 8000, 0]);
-  assert.deepEqual(b.buffs, { furyUntil: 6000, dmgBp: 4000, inflowBp: 3500, autoSpeedMult: 2 });
+  assert.equal(b.omniChargeUntil, 5000);
+  assert.deepEqual(b.wheel.slots.map(s => s.chargeMilli), [0, 0, 0, 0, 0]);
+  assert.deepEqual(b.buffs, { furyUntil: 5000, dmgBp: 4000, inflowBp: 0, autoSpeedMult: 2 });
   const [ledger] = audit(b);
-  assert.deepEqual([ledger.spent, ledger.issued, ledger.received, ledger.voided], [36_000, 44_000, 38_000, 6000]);
+  assert.deepEqual([ledger.spent, ledger.issued], [36_000, 0]);
   b.step(1);
+  assert.deepEqual(b.wheel.slots.map(s => s.chargeMilli), Array(5).fill(12_000));
   const pulses = audit(b);
-  assert.equal(pulses.reduce((n, l) => n + l.issued, 0), redLine('lianqi'));
-  assert.ok(pulses.some(l => l.redLineTruncated > 0));
-  assert.equal(b.events.filter(e => e.type === 'onCast' && e.art === 'fire').length, 4);
-  b.step(5);
+  let natural = 0;
+  for (const pulse of pulses) {
+    const extra = pulse.transfers.filter(t => t.source === 'wanfa');
+    assert.equal(extra.length, 4);
+    assert.ok(extra.every(t => t.received === 3000));
+    natural += pulse.issued - 12_000;
+  }
+  assert.ok(natural <= redLine('lianqi'));
+  for (const art of ['fire', 'bell']) assert.equal(b.events.filter(e => e.type === 'onCast' && e.art === art).length, 4);
+  b.step(4);
+  assert.equal(b.wheel.omniChargeActive, false);
   assert.equal(b.wheel.autoSpeedMult, 1);
   assert.equal(b.wheel.inflowBp, 0);
+  assert.ok(!b.lastLedger.transfers.some(t => t.source === 'wanfa'));
   audit(b);
 });
 
@@ -387,10 +406,11 @@ test('jiuzhuan distributes even with pipe funds and keeps the yaotong pill effec
       { bodyId, ultId: 'jiuzhuan', dantianMilli: 10_000, pipeMilli: 26_000 });
     b.spawn('fox', 0, .8, 5000);
     ult(b);
-    assert.equal(b.wheel.dantianTotalMilli, 0);
-    assert.equal(b.wheel.dantianMilli, 0);
+    assert.equal(b.wheel.dantianTotalMilli, bodyId === 'yaotong' ? 0 : 500);
+    assert.equal(b.wheel.pipeMilli, 0);
     assert.deepEqual(b.wheel.slots.slice(3).map(s => s.chargeMilli), [18_000, 18_000]);
-    assert.equal(hits(b, 'jiuzhuan').length, bodyId === 'yaotong' ? 0 : 1);
+    assert.equal(hits(b, 'jiuzhuan').length, 1);
+    assert.equal(b.shield, 1);
     assert.equal(hits(b, 'wenPill').length, 1);
     audit(b);
   }
@@ -402,7 +422,7 @@ test('passives add shock, eight-second healing, and lane or field-wide shield re
   tap(b);
   assert.equal(foe.shockUntil, 2000);
   tap(b, 2);
-  near(hits(b, 'greatsword')[1].damage, 145 * 1.45 * 1.2);
+  near(hits(b, 'greatsword')[1].damage, 145 * 1.45 * 1.2 * 1.4);
   audit(b);
   const vase = field([passive('riverVase', 8)], { gateHp: 80 });
   vase.step(7.99);
@@ -452,4 +472,121 @@ test('heart demon puzzle tap prevents the first volley, which otherwise lands at
     assert.equal(b.gateHp, tapped ? 100 : 68);
     audit(b);
   }
+});
+
+test('qinglian returns each projectile to its caster or a boss and blocks gate damage, shield loss and both debuffs for 4s', () => {
+  for (const shield of [0, 2]) {
+    const b = field([{ art: 'stamp' }, { art: 'pearl' }], { ultId: 'qinglian', gateHp: 60, shield, dantianMilli: 36_000 }, { clouds: 1 });
+    const boss = b.spawn('boss', 0, .3, 10_000);
+    const caster = b.spawn('banner', 1, .2, 10_000, undefined, 0);
+    b.apply({ op: 'tap_cloud', cloud: 0 });
+    b.enemyProjectiles.push({ ...shot('venom', 2, .8), casterUid: caster.uid }, shot('soulOrb', 0, .7));
+    ult(b);
+    assert.deepEqual(b.events.find(e => e.type === 'dantianDomain'), { type: 'dantianDomain', ult: 'qinglian', untilMs: 4000 });
+    assert.deepEqual(b.projectiles.map(p => [p.targetUid, p.fromLane, p.fromZ]), [[caster.uid, 2, .8], [boss.uid, 0, .7]]);
+    b.clouds[0].strikeMs = 100;
+    b.spawn('crow', 2, .999);
+    b.enemyProjectiles.push({ ...shot('venom', 0, .6, 200), debuff: 'erode' },
+      { ...shot('soulOrb', 1, .6, 3990), debuff: 'sealPulse' });
+    b.step(3.99);
+    assert.deepEqual(hits(b, 'qinglian').map(e => e.damage), [95, 95]);
+    assert.deepEqual(b.debuffs, { erodeUntil: 0, sealedSlot: null, sealedUntil: 0 });
+    assert.equal(b.gateHp, 72);
+    assert.equal(b.shield, shield);
+    b.enemyProjectiles.push({ ...shot('venom', 0, .99, 4000), debuff: 'erode' });
+    b.advanceFrame();
+    assert.equal(b.shield, Math.max(0, shield - 1));
+    assert.equal(b.gateHp, shield ? 72 : 64);
+    assert.equal(b.debuffs.erodeUntil, shield ? 0 : 8000);
+    audit(b);
+  }
+});
+
+test('zixiao freezes movement, cast progress, shots, clouds and boss summons, while burn and player pulses continue', () => {
+  const b = field([{ art: 'stamp' }], { ultId: 'zixiao', dantianMilli: 36_000 },
+    { boss: 'boss', bossCall: ['bat'], bossCallMs: 500, clouds: 1 });
+  const boss = b.spawn('boss', 0, .3, 20_000);
+  const banner = b.spawn('banner', 1, .2, 2000);
+  Object.assign(banner, { breakUntil: 800, nextActionMs: 1200 });
+  const crow = b.spawn('crow', 2, .4, 1000);
+  Object.assign(crow, { burnUntil: 2500, burnNextMs: 500 });
+  b.enemyProjectiles.push(shot('normal', 2, .6, 600));
+  b.clouds[0].strikeMs = 700;
+  ult(b);
+  assert.deepEqual(b.events.find(e => e.type === 'dantianDomain'), { type: 'dantianDomain', ult: 'zixiao', untilMs: 2500 });
+  assert.equal(boss.vulnerableUntil, 4000);
+  b.step(2.5);
+  assert.equal(b.wheel.tick, 10);
+  assert.equal(b.enemies.length, 3);
+  assert.equal(crow.z, .4);
+  assert.equal(crow.hp, 925);
+  assert.equal(banner.breakUntil, 3300);
+  assert.equal(banner.castStartMs, 2500);
+  assert.equal(banner.nextActionMs, 3700);
+  assert.equal(b.enemyProjectiles[0].z, .6);
+  assert.equal(b.enemyProjectiles[0].arriveMs, 3100);
+  assert.equal(b.clouds[0].strikeMs, 3200);
+  b.step(.5);
+  assert.ok(crow.z > .4 && b.enemyProjectiles[0].z > .6);
+  assert.equal(b.enemies.filter(e => e.kind === 'bat').length, 1);
+  b.step(.3);
+  assert.equal(b.gateHp, 81);
+  assert.equal(banner.breakUntil, 0);
+  assert.equal(b.clouds[0].status, 'struck');
+  audit(b);
+});
+
+test('ward triggers independently on full auto, passive milestones and manual taps, then waits 16 pulses per slot', () => {
+  const b = field([{ art: 'fire', mod: 'ward', chargeMilli: 33_000 }, full('greatsword', 3, 'ward'),
+    { art: 'swordStele', mod: 'ward', chargeMilli: 35_000 }]);
+  const far = b.spawn('crow', 0, .44, 10_000);
+  const nearGate = b.spawn('golem', 1, .9, 10_000);
+  b.pulse();
+  near(nearGate.z, .76);
+  near(far.z, .44);
+  tap(b, 1);
+  assert.equal(b.shield, 2);
+  b.wheel.rotateSystem(2);
+  b.pulse();
+  assert.equal(b.shield, 3);
+  b.wheel.rotateSystem(1);
+  for (let i = 0; i < 12; i++) b.pulse();
+  assert.ok(b.wheel.canRelease(1));
+  assert.equal(b.shield, 3);
+  for (let i = 0; i < 3; i++) b.pulse();
+  tap(b, 1);
+  assert.equal(b.shield, 4);
+  while (b.wheel.tick < 40) b.pulse();
+  assert.equal(b.shield, 5);
+  assert.equal(b.events.filter(e => e.effect === 'ward').length, 5);
+  audit(b);
+});
+
+test('a full wheel still pays for jiuzhuan once, even with no empty tier to receive spirit', () => {
+  for (const bodyId of ['yaotong', 'sanxiu']) {
+    const b = field(['fire', 'bell', 'pearl', 'stamp', 'sword'].map(art => full(art)),
+      { bodyId, ultId: 'jiuzhuan', dantianMilli: 36_000 });
+    for (let i = 0; i < 6; i++) b.spawn('crow', i % 3);
+    ult(b);
+    assert.equal(b.enemies.length, 3);
+    assert.equal(b.lastLedger.spent, 36_000);
+    assert.equal(b.wheel.canUseUltimate, false);
+    ult(b);
+    assert.equal(b.enemies.length, 3);
+    audit(b);
+  }
+});
+
+test('wanfa skips empty sockets and tracks overflow when extra charges reach a socket cap', () => {
+  const b = field([{ art: 'fire' }, full('stamp', 1, 'swift'), {}, { art: 'bell' }],
+    { ultId: 'wanfa', dantianMilli: 36_000 });
+  ult(b);
+  assert.deepEqual(b.events.find(e => e.type === 'dantianDomain'), { type: 'dantianDomain', ult: 'wanfa', untilMs: 5000 });
+  b.pulse(15_000);
+  const extra = b.lastLedger.transfers.filter(t => t.source === 'wanfa');
+  assert.deepEqual(extra.map(t => [t.sourceDecrease, t.received, t.voided]), [[3000, 0, 3000], [3000, 3000, 0]]);
+  assert.equal(b.lastLedger.issued, redLine('lianqi') + 6000);
+  assert.equal(b.wheel.slots[2].chargeMilli, 0);
+  assert.equal(b.wheel.slots[4].chargeMilli, 0);
+  audit(b);
 });

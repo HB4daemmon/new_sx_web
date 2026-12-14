@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { assertLedger, resolveWheelGesture, Wheel } from '../../build/v4b/core/bus.js';
 import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS } from '../../build/v4b/core/ids.js';
-import { RELIC } from '../../build/v4b/core/content.js';
+import { ART, RELIC } from '../../build/v4b/core/content.js';
 import { diagnose } from '../../build/v4b/core/diagnostics.js';
 import { battleSpec, createMap } from '../../build/v4b/core/map.js';
 import { drawLot, relicOffers } from '../../build/v4b/core/offers.js';
@@ -55,53 +55,56 @@ for (const [realm, cap, base] of [['lianqi', 18_000, 3000], ['zhuji', 21_000, 35
 test('five-slot arithmetic · ratios, lower-index remainder, relay, and real rises', () => {
   const setup = {
     bodyId: 'yaotong', top: 0, relics: { bridge: 1, chainClasp: 1 },
-    slots: [{ chargeMilli: 36_000 }, { chargeMilli: 36_000 }, { chargeMilli: 5999, mod: 'shallow' }, {}, {}],
+    slots: [{ chargeMilli: 36_000 }, { chargeMilli: 36_000 }, { chargeMilli: 7999, mod: 'swift' }, {}, {}],
   };
   const wheel = new Wheel({ ...setup, realm: 'zhuji', bridgeTarget: 3 });
   const ledger = wheel.pulse(1);
-  assert.deepEqual(charges(wheel), [36_000, 36_000, 7225, 1050, 1225]);
+  assert.deepEqual(charges(wheel), [36_000, 36_000, 9225, 1050, 1225]);
   assert.equal(wheel.events.filter(e => e.type === 'onOverflowPulse').length, 1);
   assert.deepEqual(wheel.events.filter(e => e.type === 'onTierUp').map(e => [e.slotIdx, e.tier]), [[2, 1]]);
   assert.equal(ledger.voided, 0);
 
   const locked = new Wheel({ ...setup, realm: 'lianqi', bridgeTarget: 3 });
   const early = locked.pulse(501);
-  assert.deepEqual(charges(locked), [36_000, 36_000, 5999, 1050, 1225]);
+  assert.deepEqual(charges(locked), [36_000, 36_000, 7999, 1050, 1225]);
   assert.equal(early.voided, 1226);
 
-  const ladle = new Wheel({ top: 0, slots: [{}, {}, { art: 'ladle', mod: 'abyss', chargeMilli: 54_000 }] });
-  assert.equal(ladle.apply({ op: 'tap_slot', slotIdx: 2 }).sourceDecrease, 54_000);
-  assert.deepEqual(charges(ladle), [0, 27_000, 0, 27_000, 0]);
+  const ladle = new Wheel({ top: 0, slots: [{}, {}, { art: 'ladle', mod: 'breaker', chargeMilli: 36_000 }] });
+  assert.equal(ladle.apply({ op: 'tap_slot', slotIdx: 2 }).sourceDecrease, 36_000);
+  assert.deepEqual(charges(ladle), [0, 18_000, 0, 18_000, 0]);
 });
 
 test('siphon is a red-line debit with a separate pump meter and early close-off at target cap', () => {
   const wheel = new Wheel({
-    realm: 'zhuji', slots: [{ art: 'pipe', honed: true, boundTargetSlotIdx: 3 }, {}, {}, { mod: 'shallow' }, {}],
+    realm: 'zhuji', slots: [{ art: 'pipe', honed: true, boundTargetSlotIdx: 3 }, {}, {}, { mod: 'swift' }, {}],
   });
   const first = wheel.pulse(1);
   assert.deepEqual(charges(wheel), [0, 526, 0, 2450, 525]);
   assert.equal(first.received, 3501 + 700);
   assert.equal(wheel.slots[0].siphonPulseCount, 1);
-  for (let i = 0; i < 8; i++) assertLedger(wheel.pulse());
-  assert.equal(wheel.slots[3].chargeMilli, 18_000);
+  for (let i = 0; i < 10; i++) assertLedger(wheel.pulse());
+  assert.equal(wheel.slots[3].chargeMilli, 24_000);
   assert.equal(wheel.slots[0].chargeMilli, 0);
-  assert.equal(wheel.slots[0].siphonPulseCount, 8);
+  assert.equal(wheel.slots[0].siphonPulseCount, 10);
   assert.equal(wheel.events.some(event => event.type === 'onTierUp' && event.slotIdx === 0), false);
 });
 
-test('burst waits through a break window, then resolves by slot and never spends a replica', () => {
+test('full seals wait across break windows, a manual volley never spends a replica', () => {
   const wheel = new Wheel({ slots: [
-    { art: 'sword', mod: 'lock', chargeMilli: 36_000 },
-    { art: 'thunder', mod: 'burst', chargeMilli: 36_000 },
-    { art: 'greatsword', mod: 'backflow', chargeMilli: 36_000 },
-    { art: 'pearl', mod: 'burst', chargeMilli: 36_000 }, {},
+    { art: 'stamp', mod: 'ward', chargeMilli: 36_000 },
+    { art: 'thunder', mod: 'ward', chargeMilli: 36_000 },
+    { art: 'greatsword', mod: 'retain', chargeMilli: 36_000 },
+    { art: 'pearl', mod: 'ward', chargeMilli: 36_000 }, {},
   ], relics: { volley: 1 }, emberPoolMilli: 9000 });
   wheel.breakWindow = true;
   assert.deepEqual(wheel.pulse().casts, []);
   wheel.breakWindow = false;
-  assert.deepEqual(wheel.pulse().casts.map(c => [c.slotIdx, c.castKind]), [[1, 'free_cast'], [3, 'free_cast']]);
+  assert.deepEqual(wheel.pulse().casts, []);
   assert.equal(wheel.emberPoolMilli, 9000);
-  assert.equal(wheel.apply({ op: 'tap_slot', slotIdx: 0 }).casts[1].spentMilli, 36_000);
+  const volley = wheel.apply({ op: 'tap_slot', slotIdx: 0 });
+  assertLedger(volley);
+  assert.deepEqual(volley.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]),
+    [[0, 'player_manual', 36_000], [1, 'free_cast', 36_000], [2, 'free_cast', 36_000], [3, 'free_cast', 36_000]]);
   assert.equal(wheel.slots[2].chargeMilli, 0);
   assert.equal(wheel.emberPoolMilli, 0);
   wheel.scheduleReplica({ slotIdx: 0, art: 'sword', tier: 3 });
@@ -177,10 +180,7 @@ test('conservation fuzz · 12,000 pulses plus randomized wheel commands across a
       ][bounded(3)];
       for (const action of [() => wheel.apply(command), () => wheel.pulse(bounded(14_000))]) {
         assertLedger(action());
-        if (!wheel.breakWindow) {
-          assert.ok(wheel.slots.every(slot => slot.mod !== 'burst' || wheel.kindOf(slot.index) !== 'manual' ||
-            slot.chargeMilli < slotCap(slot)));
-        }
+        assert.ok(wheel.slots.every(slot => !slot.art || wheel.kindOf(slot.index) === ART[slot.art].kind));
       }
       for (const slot of wheel.slots) {
         assert.ok(Number.isSafeInteger(slot.chargeMilli) && slot.chargeMilli >= 0 && slot.chargeMilli <= chargeCap(slot));
@@ -309,8 +309,8 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
     assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
     assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.tribulationClouds, 3);
-    // 无罚站、动态清波：八场战斗合计约三分半钟。
-    assert.ok(run.state.frame * 10 >= 170_000 && run.state.frame * 10 <= 330_000);
+    // 无罚站、动态清波：剑域续雨后八场战斗合计约两分半钟。
+    assert.ok(run.state.frame * 10 >= 125_000 && run.state.frame * 10 <= 210_000);
     assert.equal(run.profile.clearedAct3Count, 1);
   }
   const run = new Run(3, { profile: createProfile() });
@@ -502,7 +502,7 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
   run.state.slots[1].maxTier = 3;
   run.state.slots[1].chargeMilli = 36_000;
   run.state.slots[3].art = 'stamp';
-  run.state.slots[3].mod = 'hover';
+  run.state.slots[3].mod = 'ward';
   run.state.slots[3].chargeMilli = 24_000;
   run.state.slots[4].art = 'thunder';
   run.state.slots[4].chargeMilli = 36_000;
@@ -717,20 +717,20 @@ test('a full artifact bag never drops an artifact: occupied-slot and bank offers
     start(run);
     run.state.phase = 'offer';
     run.state.offers = [{ kind: 'art', id: 'pearl' }];
-    run.state.bagArtifacts = ['thunder', 'stamp', 'pipe'];
+    run.state.bagArtifacts = ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer'];
     return run;
   };
   const occupied = fresh();
   const taken = occupied.state.slots.findIndex(slot => slot.art);
   assert.equal(occupied.apply({ op: 'choose_offer', index: 0, slotIdx: taken }), false);
   assert.equal(occupied.apply({ op: 'choose_offer', index: 0 }), false);
-  assert.deepEqual(occupied.state.bagArtifacts, ['thunder', 'stamp', 'pipe']);
+  assert.deepEqual(occupied.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);
   const open = fresh();
   const empty = open.state.slots.findIndex(slot => !slot.art);
   assert.ok(empty >= 0);
   assert.equal(open.apply({ op: 'choose_offer', index: 0, slotIdx: empty }), true);
   assert.equal(open.state.slots[empty].art, 'pearl');
-  assert.deepEqual(open.state.bagArtifacts, ['thunder', 'stamp', 'pipe']);
+  assert.deepEqual(open.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);
   const before = [...open.state.slots.map(slot => slot.art), ...open.state.bagArtifacts].filter(Boolean).sort();
   open.state.phase = 'map';
   assert.equal(open.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: taken }), true);
@@ -828,7 +828,7 @@ test('battle and run clocks keep reviewer edge deltas and random partitions in s
 
 test('slowRed counts carried seals and diagnoses omit values that round to zero', () => {
   const battle = new Battle({ groups: [], minMs: 60_000 }, {
-    slots: [{ art: 'greatsword', chargeMilli: 36_000 }, { art: 'fire', mod: 'lock' }],
+    slots: [{ art: 'greatsword', chargeMilli: 36_000 }, { art: 'stamp', mod: 'ward' }],
   }, createStreams(900));
   for (let i = 0; i < 5; i++) {
     battle.apply({ op: 'tap_slot', slotIdx: 0 });
@@ -836,10 +836,10 @@ test('slowRed counts carried seals and diagnoses omit values that round to zero'
   }
   assert.equal(battle.stats.redCount, 5);
   const report = { ...battle.stats, node: 'n1_firstFight', elapsedMs: battle.elapsedMs, clouds: 0 };
-  assert.deepEqual(diagnose([report], ['greatsword', 'fire'], []), [{ id: 'slowRed', params: { count: 2, avgSec: 3 } }]);
+  assert.deepEqual(diagnose([report], ['greatsword', 'stamp'], []), [{ id: 'slowRed', params: { count: 2, avgSec: 3 } }]);
   const tiny = { ...report, wallLost: 0.04, redCount: 1, redTotalMs: 10,
     voidedMilli: 1, timeFullDantianMs: 20, missedLockMs: 10 };
-  assert.deepEqual(diagnose([tiny], ['greatsword', 'fire'], []), []);
+  assert.deepEqual(diagnose([tiny], ['greatsword', 'stamp'], []), []);
 });
 
 test('the opening checkpoint tolerates a failing storage write and retries it later', () => {

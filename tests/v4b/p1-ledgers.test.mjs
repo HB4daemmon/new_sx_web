@@ -16,7 +16,7 @@ const close = (ledger, expected) => {
 test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retaining the other pill', () => {
   const wheel = new Wheel({
     realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: 1,
-    slots: [slot('sword', 36_000, 'twin'), slot('greatsword', 24_000), {}, {}, slot('ladle', 24_000)],
+    slots: [slot('sword', 36_000, 'wellspring'), slot('greatsword', 24_000), {}, {}, slot('ladle', 24_000)],
     relics: { volley: 1, quakeDrum: 1 },
   });
   const opening = charges(wheel).reduce((a, b) => a + b);
@@ -50,23 +50,24 @@ test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retainin
   assert.equal(opening + 8 * 3500, ledger.closing + voided + ledger.voided + ledger.spent);
 });
 
-test('07 ledger 2 · long arc, thunder kills, burst, then manual ember detonation', () => {
+test('07 ledger 2 · long arc, thunder kills, replica, then manual ember detonation', () => {
   const battle = new Battle({ groups: [], minMs: 999_000 }, {
     bodyId: 'leigu', realm: 'zhuji', top: 0,
-    slots: [slot('fire', 14_500, 'shallow'), slot('thunder', 34_000, 'burst'), slot('greatsword', 36_000), {}, {}],
+    slots: [slot('fire', 20_500, 'swift'), slot('thunder', 34_000, 'ward'), slot('greatsword', 36_000), {}, {}],
     relics: { thunderBell: 1, thunderCore: 1, arcRing: 1, chimeJade: 1 },
   }, createStreams(101));
   const wheel = battle.wheel;
+  wheel.scheduleReplica({ slotIdx: 1, art: 'thunder', tier: 3 });
   // Prime the beat allowance before installing the printed starting top.
   close(battle.pulse(), [3500, 3500, 0, 0, 0]);
   wheel.rotateSystem(2);
-  assert.deepEqual(charges(wheel), [18_000, 34_000, 36_000, 0, 0]);
+  assert.deepEqual(charges(wheel), [24_000, 34_000, 36_000, 0, 0]);
   assert.equal(wheel.emberPoolMilli, 0);
   for (const lane of [0, 1, 2, 0]) battle.spawn('crow', lane, 0.7, 10);
   battle.drainEvents();
   battle.apply({ op: 'drag', dir: 1, teethPassed: 3, targetSlotIdx: 0 });
   close(battle.lastLedger, [0, 0, 0, 0, 0]);
-  assert.deepEqual(charges(wheel), [18_000, 34_000, 36_000, 0, 0]);
+  assert.deepEqual(charges(wheel), [24_000, 34_000, 36_000, 0, 0]);
   assert.equal(wheel.top, 0);
   assert.equal(wheel.leiguMomentum, 0);
   const lightning = events(wheel, 'onProjectileFire').filter(event => event.effect === 'lightning');
@@ -80,8 +81,8 @@ test('07 ledger 2 · long arc, thunder kills, burst, then manual ember detonatio
 
   for (const lane of [0, 1, 2]) battle.spawn('crow', lane, 0.5, 75);
   const ledger = battle.pulse();
-  close(ledger, [5250, 4625, 625, 36_000, 0]);
-  assert.deepEqual(charges(wheel), [18_000, 0, 36_000, 0, 2625]);
+  close(ledger, [5250, 4625, 625, 0, 0]);
+  assert.deepEqual(charges(wheel), [24_000, 36_000, 36_000, 0, 2625]);
   assert.equal(ledger.transfers[0].receipts.find(receipt => receipt.slotIdx === 1).amountMilli, 2000);
   assert.deepEqual(events(wheel, 'onCast').map(e => [e.slotIdx, e.castKind]), [[1, 'free_cast']]);
   assert.equal(battle.drainEvents().filter(event => event.type === 'kill').length, 3);
@@ -93,18 +94,18 @@ test('07 ledger 2 · long arc, thunder kills, burst, then manual ember detonatio
   boss.breakUntil = 1200;
   battle.apply({ op: 'tap_slot', slotIdx: 2 });
   close(battle.lastLedger, [0, 0, 0, 36_000, 0]);
-  assert.deepEqual(charges(wheel), [18_000, 0, 0, 0, 2625]);
+  assert.deepEqual(charges(wheel), [24_000, 36_000, 0, 0, 2625]);
   assert.equal(wheel.emberPoolMilli, 0);
   assert.deepEqual(battle.lastLedger.embers.lines.map(({ kind, spentMilli }) => [kind, spentMilli]), [['detonation', 28_000]]);
   assert.equal(events(wheel, 'onProjectileFire').find(event => event.effect === 'arcRing').amountMilli, 28_000);
   assert.equal(battle.drainEvents().find(event => event.type === 'break').uid, boss.uid);
-  assert.equal(18_000 + 34_000 + 36_000 + 5250, 18_000 + 2625 + 625 + 72_000);
+  assert.equal(24_000 + 34_000 + 36_000 + 5250, 24_000 + 36_000 + 2625 + 625 + 36_000);
 });
 
 test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile count', () => {
   const battle = new Battle({ groups: [], minMs: 60_000 }, {
     realm: 'zhuji', mainProjectiles: 22, relics: { splitSword: 1, prism: 1, whirlTassel: 1, swordManual: 1 },
-    slots: [slot('censer', 36_000, null, { incense: 3 }), slot('sword', 24_000, 'gourd')],
+    slots: [slot('censer', 36_000, null, { incense: 3 }), slot('sword', 24_000, 'retain')],
   }, createStreams(503));
   const wheel = battle.wheel;
   battle.spawn('fox', 1, 0.4, 200_000);
@@ -135,14 +136,14 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
   assert.equal(decks, 1);
   assert.equal(wheel.ledger.closing, 60_000 + 6 * 4200 - 6 * 1200);
   close(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 3 }), [0, 0, 0, 0, 0]);
-  close(wheel.pulse(), [4200, 4200, 0, 0, 1700]);
-  assert.deepEqual(charges(wheel), [20_100, 35_500, 10_500, 3500, 0]);
+  close(wheel.pulse(), [4200, 4200, 0, 0, 1800]);
+  assert.deepEqual(charges(wheel), [20_100, 35_400, 10_500, 3500, 0]);
 });
 
-test('07 ledger 4 · funded abacus, two tri-color rising edges and hover payment', () => {
+test('07 ledger 4 · funded abacus, two tri-color rising edges and retain payment', () => {
   const wheel = new Wheel({
     realm: 'zhuji', abacusMilli: 12_000, relics: { abacus: 1, triBell: 1 },
-    slots: [slot('greatsword', 36_000), slot('stamp', 24_000, 'hover'), {}, {}, slot('sword', 0)],
+    slots: [slot('greatsword', 36_000), slot('stamp', 24_000, 'retain', { maxTier: 2 }), {}, {}, slot('sword', 0)],
   });
   const tri = () => events(wheel, 'onProjectileFire').some(event => event.effect === 'triBell');
   close(wheel.apply({ op: 'drag', dir: -1, teethPassed: 1, targetSlotIdx: 4 }), [12_000, 12_000, 0, 0, 0]);
@@ -161,9 +162,9 @@ test('07 ledger 4 · funded abacus, two tri-color rising edges and hover payment
 });
 
 for (const [mod, initial, final, paid] of [
-  ['shallow', 18_000, 0, 18_000],
-  ['backflow', 36_000, 12_000, 24_000],
-  ['hover', 24_000, 12_000, 12_000],
+  ['swift', 24_000, 0, 24_000],
+  ['retain', 36_000, 12_000, 24_000],
+  ['ward', 36_000, 0, 36_000],
 ]) {
   test(`07 ladle example · ${mod} uses actual debit and geometric neighbors`, () => {
     const wheel = new Wheel({ top: 0, slots: [{}, {}, slot('ladle', initial, mod)] });
@@ -176,7 +177,7 @@ for (const [mod, initial, final, paid] of [
 test('07 ledger 3 field effects · one extra split sword per Auto cast, plus rebounds and return flights', () => {
   const battle = new Battle({ groups: [], minMs: 60_000 }, {
     realm: 'zhuji', top: 1, mainProjectiles: 22, relics: { splitSword: 1, prism: 1, whirlTassel: 1, swordManual: 1 },
-    slots: [{}, slot('sword', 36_000, 'gourd', { bonusEchoQueue: ['incense', 'sword_echo', 'incense'] })],
+    slots: [{}, slot('sword', 36_000, 'retain', { bonusEchoQueue: ['incense', 'sword_echo', 'incense'] })],
   }, createStreams(501));
   battle.spawn('fox', 0, 0.7, 200_000);
   const target = battle.spawn('fox', 2, 0.4, 200_000);
@@ -223,14 +224,14 @@ test('bridge direct shares settle before clockwise relay, with zero-receipt path
   assert.deepEqual(events(wheel, 'onOverflowHop').map(fields), paths);
 });
 
-test('burst pipe handoff auto-fires without player-manual detonation', () => {
-  const setup = { slots: [slot('greatsword', 35_000, 'burst')], pipeMilli: 1000, emberPoolMilli: 4000 };
+test('ward pipe handoff protects immediately and waits for a player-manual detonation', () => {
+  const setup = { slots: [slot('greatsword', 35_000, 'ward')], pipeMilli: 1000, emberPoolMilli: 4000 };
   const wheel = new Wheel(setup);
   const tap = { op: 'tap_slot', slotIdx: 0 };
   const pour = wheel.apply(tap);
-  assert.deepEqual(pour.casts.map(({ castKind, spentMilli }) => [castKind, spentMilli]), [['free_cast', 36_000]]);
-  assert.equal(wheel.slots[0].chargeMilli, 0);
-  assert.deepEqual(wheel.apply(tap).casts, []);
+  assert.deepEqual(pour.casts, []);
+  assert.equal(wheel.slots[0].chargeMilli, 36_000);
+  assert.equal(events(wheel, 'onProjectileFire')[0].effect, 'ward');
   assert.equal(wheel.emberPoolMilli, 4000);
 
   const open = new Wheel(setup);
@@ -245,22 +246,23 @@ test('burst pipe handoff auto-fires without player-manual detonation', () => {
   battle.apply(tap);
   assert.equal(battle.wheel.slots[0].chargeMilli, 36_000);
   battle.step(0.02);
-  assert.equal(battle.lastLedger.casts[0].castKind, 'free_cast');
+  assert.deepEqual(battle.lastLedger.casts, []);
   assert.equal(battle.wheel.emberPoolMilli, 4000);
 });
 
-test('burst also settles after abacus, ladle, and short-drag charge transfers', () => {
+test('ward also activates after abacus, ladle, and short-drag charge transfers', () => {
   const drag = { op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 };
-  const leigu = new Wheel({ bodyId: 'leigu', slots: [{}, slot('greatsword', 35_000, 'burst')] });
+  const leigu = new Wheel({ bodyId: 'leigu', slots: [{}, slot('greatsword', 35_000, 'ward')] });
   leigu.pulse();
   const fixtures = [
-    [new Wheel({ abacusMilli: 1000, relics: { abacus: 1 }, slots: [{}, slot('greatsword', 35_000, 'burst')] }), drag],
-    [new Wheel({ slots: [slot('ladle', 36_000), slot('greatsword', 35_000, 'burst')] }), { op: 'tap_slot', slotIdx: 0 }],
+    [new Wheel({ abacusMilli: 1000, relics: { abacus: 1 }, slots: [{}, slot('greatsword', 35_000, 'ward')] }), drag],
+    [new Wheel({ slots: [slot('ladle', 36_000), slot('greatsword', 35_000, 'ward')] }), { op: 'tap_slot', slotIdx: 0 }],
     [leigu, drag],
   ];
   for (const [wheel, command] of fixtures) {
-    const cast = wheel.apply(command).casts.at(-1);
-    assert.deepEqual([cast.slotIdx, cast.castKind, cast.spentMilli], [1, 'free_cast', 36_000]);
+    assertLedger(wheel.apply(command));
+    assert.ok(wheel.canRelease(1));
+    assert.ok(events(wheel, 'onProjectileFire').some(e => e.effect === 'ward' && e.slotIdx === 1));
   }
 });
 
@@ -319,10 +321,12 @@ test('sword manual ignores empty-field casts and triggers on the 25th emitted ma
 
 test('arc ring ledger records kill income, truncation, and causal manual detonation', () => {
   const battle = openField({
-    slots: [slot('thunder', 36_000, 'burst'), slot('greatsword', 36_000)],
+    slots: [slot('thunder', 36_000, 'ward'), slot('greatsword', 36_000)],
     relics: { arcRing: 1 }, emberPoolMilli: 34_000,
   });
   const target = battle.spawn('crow', 1, 0.6, 1);
+  battle.wheel.scheduleReplica({ slotIdx: 0, art: 'thunder', tier: 3 });
+  assertLedger(battle.pulse());
   const income = battle.pulse();
   const [kill] = events(battle, 'onEnemyKill');
   assert.deepEqual(income.embers, {
@@ -352,17 +356,18 @@ test('post-zhuji microflow reclaims all 100 would-be voided milli from asymmetri
   close(ledger, [4200, 4200, 0, 0, 0]);
 });
 
-test('shallow narrows the actual hit set; abyss hits both row foes and breaks heavy armor', () => {
-  for (const [mod, expected] of [['shallow', [0]], ['abyss', [0, 1]], [null, [0, 1, 2]]]) {
-    const charge = mod === 'shallow' ? 18_000 : mod === 'abyss' ? 54_000 : 36_000;
+test('swift and breaker preserve full area, breaker adds one armor break and 35% damage', () => {
+  for (const mod of ['swift', 'breaker', null]) {
+    const charge = mod === 'swift' ? 24_000 : 36_000;
     const battle = openField({ slots: [slot('pearl', charge, mod)] });
     const foes = [[1, 0.6], [1, 0.5], [0, 0.4]].map(([lane, z]) => battle.spawn('golem', lane, z, 1000));
     foes[1].armor = 3;
     battle.apply({ op: 'tap_slot', slotIdx: 0 });
     const hits = events(battle, 'hit');
-    assert.deepEqual(hits.map(hit => hit.uid), expected.map(index => foes[index].uid), mod);
-    assert.deepEqual(foes.map(foe => foe.armor), mod === 'abyss' ? [0, 0, 2] : [2, 3, 2]);
-    if (mod === 'shallow') assert.equal(hits[0].damage, 45 * (0.8 + 3 * 0.26) * ARMOR_CHIP);
+    assert.deepEqual(hits.map(hit => hit.uid), foes.map(foe => foe.uid), mod);
+    assert.deepEqual(foes.map(foe => foe.armor), mod === 'breaker' ? [0, 3, 0] : [2, 3, 2]);
+    assert.equal(hits[0].damage, 45 * (0.8 + 3 * 0.26) * (mod === 'breaker' ? 1.35 : ARMOR_CHIP));
+    assertLedger(battle.lastLedger);
   }
 });
 
@@ -404,12 +409,13 @@ test('drainLedgers preserves every stepped pulse and terminal zero-receipt overf
   assert.deepEqual(battle.drainLedgers(), []);
 });
 
-test('pulse orders burst, native Auto, and due replicas by slot index', () => {
+test('pulse orders native Auto and due replicas by slot index while ward keeps manual seals', () => {
   const battle = new Battle({ groups: [], minMs: 60_000 }, {
     top: 4, bodyId: 'yaotong', relics: { arcRing: 1 },
-    slots: [slot('thunder', 33_000, 'burst'), {}, {}, {}, slot('fire', 36_000)],
+    slots: [slot('thunder', 33_000, 'ward'), {}, {}, {}, slot('fire', 36_000)],
   }, createStreams(900));
   const crow = battle.spawn('crow', 0, 0.8, 1);
+  battle.wheel.scheduleReplica({ slotIdx: 0, art: 'thunder', tier: 3 });
   battle.wheel.scheduleReplica({ slotIdx: 2, art: 'fire', tier: 3 });
   battle.step(0.5);
   assert.deepEqual(battle.lastLedger.casts.map(({ slotIdx, castKind }) => [slotIdx, castKind]),
@@ -419,11 +425,12 @@ test('pulse orders burst, native Auto, and due replicas by slot index', () => {
   assert.equal(battle.wheel.emberPoolMilli, 4000);
 
   const expiry = new Battle({ groups: [], minMs: 60_000 }, {
-    slots: [slot('fire', 36_000), {}, {}, {}, slot('thunder', 36_000, 'burst')],
+    slots: [slot('fire', 36_000), {}, {}, {}, slot('thunder', 36_000, 'ward')],
   }, createStreams(900));
   expiry.spawn('heartDemon', 1, 0, 20_000).breakUntil = 500;
   expiry.step(0.5);
-  assert.deepEqual(expiry.drainEvents().filter(event => event.type === 'onCast').map(event => event.slotIdx), [0, 4]);
+  assert.deepEqual(expiry.drainEvents().filter(event => event.type === 'onCast').map(event => event.slotIdx), [0]);
+  assert.ok(expiry.wheel.canRelease(4));
 });
 
 test('bridge keeps its bound 30 percent share after top rotation', () => {
@@ -438,38 +445,24 @@ test('bridge keeps its bound 30 percent share after top rotation', () => {
   assertLedger(ledger);
 });
 
-test('expiry settles a relay refill in the next ascending pass and bounds cyclic ladles', () => {
-  for (const art of ['greatsword', 'ladle']) {
-    const battle = new Battle({ groups: [], minMs: 60_000 }, {
-      bodyId: 'yaotong', realm: 'zhuji', relics: { chainClasp: 1 },
-      slots: [slot(art, 36_000, 'burst'), slot('ladle', 36_000, 'burst'),
-        slot(null, 36_000), slot(null, 36_000), slot(null, 36_000)],
-    }, createStreams(900));
-    const demon = battle.spawn('heartDemon', 1, 0.3, 20_000);
-    demon.breakUntil = 300;
-    battle.step(0.29);
-    assert.equal(battle.breakWindow, true);
-    assert.equal(battle.lastLedger.casts.length, 0);
-    battle.step(0.01);
-    const { casts, overflowHops } = battle.lastLedger;
-    assert.equal(battle.breakWindow, false);
-    assert.deepEqual(casts.slice(0, 3).map(cast => cast.slotIdx), [0, 1, 0]);
-    if (art === 'greatsword') {
-      assert.equal(casts.length, 3);
-      assert.equal(battle.wheel.slots[0].chargeMilli, 0);
-    } else {
-      assert.deepEqual(casts.map(cast => cast.slotIdx), [0, 1, 0, 1, 0, 1, 0, 1, 0, 1]);
-      assert.equal(battle.lastLedger.voided, 36_001);
-    }
-    assert.ok(overflowHops.some(hop => hop.to === 0 && hop.relay && hop.receivedMilli === 18_000));
-    assert.ok(battle.wheel.slots.filter(item => item.mod === 'burst').every(item => item.chargeMilli < 36_000));
-    assertLedger(battle.lastLedger);
-  }
+test('full ladles stay sealed at break expiry and a manual transfer does not recurse', () => {
+  const battle = openField({ bodyId: 'yaotong', realm: 'zhuji', relics: { chainClasp: 1 },
+    slots: [slot('ladle', 36_000, 'ward'), slot('ladle', 36_000, 'ward'),
+      slot(null, 36_000), slot(null, 36_000), slot(null, 36_000)] });
+  battle.spawn('heartDemon', 1, .3, 20_000).breakUntil = 300;
+  battle.step(.3);
+  assert.equal(battle.breakWindow, false);
+  assert.deepEqual(battle.lastLedger.casts, []);
+  battle.apply({ op: 'tap_slot', slotIdx: 1 });
+  assert.equal(battle.lastLedger.casts.length, 1);
+  assert.equal(battle.lastLedger.voided, 36_000);
+  assert.ok(battle.wheel.canRelease(0));
+  battle.drainLedgers().forEach(assertLedger);
 });
 
-test('shallow sword follow-ups stay in the first target lane or fizzle', () => {
+test('swift sword follow-ups stay in the first target lane or fizzle', () => {
   for (const secondInLane of [false, true]) {
-    const battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [slot('sword', 18_000, 'shallow')] },
+    const battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [slot('sword', 24_000, 'swift')] },
       createStreams(900));
     const first = battle.spawn('crow', 1, 0.7, 1);
     const otherLanes = [battle.spawn('crow', 0, 0.5, 1), battle.spawn('crow', 2, 0.3, 1)];
@@ -506,8 +499,8 @@ test('prism rebounds only when the extended line meets the side wall before the 
   }
 });
 
-test('each tier sustains 10 pulses off top, or 24 with a gourd, with no extra cast debit', () => {
-  for (const [mod, loss, pulses] of [[null, 1200, 10], ['gourd', 500, 24]]) {
+test('each tier sustains 10 pulses off top, or 20 with retain, with no extra cast debit', () => {
+  for (const [mod, loss, pulses] of [[null, 1200, 10], ['retain', 600, 20]]) {
     for (const tier of [1, 2, 3]) {
       const wheel = new Wheel({ slots: [slot('sword', 0, mod), {}, slot('fire', 0)] });
       for (let i = 0; i < tier * 4; i++) assertLedger(wheel.pulse());
@@ -528,11 +521,11 @@ test('each tier sustains 10 pulses off top, or 24 with a gourd, with no extra ca
 });
 
 test('overflow cannot start an untouched Auto and partial final decay never overdraws', () => {
-  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('fire', 0), slot('bell', 501, 'gourd')] });
+  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('fire', 0), slot('bell', 601, 'retain')] });
   for (let i = 0; i < 24; i++) {
     const ledger = wheel.pulse();
     assertLedger(ledger);
-    assert.equal(ledger.decayed, 1200 + (i === 0 ? 500 : i === 1 ? 1 : 0));
+    assert.equal(ledger.decayed, 1200 + (i === 0 ? 600 : i === 1 ? 1 : 0));
     assert.ok(ledger.casts.every(cast => cast.slotIdx === 0));
   }
   assert.equal(wheel.slots[1].chargeMilli, 7200);

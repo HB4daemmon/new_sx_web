@@ -16,7 +16,7 @@ export const BOSS_WINDUP_MS: Record<BossSkillId, number> = {
   mountainWave: 2200, rockFortify: 2000, venomVolley: 2100, demonBanner: 2200, soulRend: 2000, tribulationOrb: 2200,
 };
 
-export type PassiveBuffTarget = 'swordDamage' | 'thunderDamage' | 'manualDamage' | 'gateDamageTaken' | 'topInflow';
+export type PassiveBuffTarget = 'allDamage' | 'statusDamage' | 'manualDamage' | 'gateDamageTaken' | 'topInflow';
 
 export interface PassiveDef {
   target: PassiveBuffTarget;
@@ -49,9 +49,9 @@ export const ART: Record<ArtId, ArtDef> = {
   ladle: { kind: 'manual', engine: 'overflow', power: 0, conduit: true },
   censer: { kind: 'auto', engine: 'overflow', power: 0, conduit: true },
   swordStele: { kind: 'passive', engine: 'sword', power: 0,
-    passive: { target: 'swordDamage', perLayer: 500, cap: 4000, milestones: ['swordGleam', 'swordShard', 'swordRain'] } },
+    passive: { target: 'allDamage', perLayer: 400, cap: 3200, milestones: ['swordGleam', 'swordShard', 'swordRain'] } },
   thunderBanner: { kind: 'passive', engine: 'thunder', power: 0,
-    passive: { target: 'thunderDamage', perLayer: 500, cap: 4000, milestones: ['dragBolt', 'heavenBolt', 'thunderPool'] } },
+    passive: { target: 'statusDamage', perLayer: 400, cap: 3200, milestones: ['dragBolt', 'heavenBolt', 'thunderPool'] } },
   riverVase: { kind: 'passive', engine: 'overflow', power: 0,
     passive: { target: 'topInflow', perLayer: 80, cap: 720, milestones: ['vaseFloor', 'vaseFlow', 'vaseReturn'] } },
   sealStele: { kind: 'passive', engine: 'seal', power: 0,
@@ -61,8 +61,7 @@ export const ART: Record<ArtId, ArtDef> = {
 };
 
 export const isPassiveArt = (art: ArtId | null | undefined): art is ArtId => !!art && ART[art].kind === 'passive';
-/** 被动装配禁用的拓窍：没有封印可锁、没有释放动作、只对 Manual 生效。 */
-export const PASSIVE_FORBIDDEN_MODS: readonly ModId[] = ['lock', 'burst', 'hover'];
+export const PASSIVE_FORBIDDEN_MODS: readonly ModId[] = [];
 /** 盘上最多 2 件被动，同名唯一。 */
 export const PASSIVE_MAX_EQUIPPED = 2;
 /** 首发版本：盘上和行囊合计同时只给 1 件被动。 */

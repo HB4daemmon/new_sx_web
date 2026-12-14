@@ -1,4 +1,4 @@
-import { ART, BODY, isPassiveArt, PASSIVE_FORBIDDEN_MODS, RELIC } from '../core/content.js';
+import { ART, BODY, isPassiveArt, RELIC } from '../core/content.js';
 import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, ULT_IDS, type ArtId, type BodyId, type ModId, type UltId } from '../core/ids.js';
 import { SLOT_INDICES, type MaxTier } from '../core/slots.js';
 import type { LaunchQuery } from '../platform/types.js';
@@ -58,7 +58,7 @@ export function mountWorkbench(host: Host) {
     const art = document.createElement('select'), mod = document.createElement('select');
     const name = `槽 ${i + 1}`;
     art.setAttribute('aria-label', name + ' 法宝');
-    mod.setAttribute('aria-label', name + ' 拓窍');
+    mod.setAttribute('aria-label', name + ' 灵纹');
     art.add(new Option('空槽', ''));
     for (const [kind, label] of [['auto', '自动'], ['manual', '手动'], ['passive', '被动蓄势']] as const) {
       const group = document.createElement('optgroup');
@@ -66,7 +66,7 @@ export function mountWorkbench(host: Host) {
       for (const id of ART_IDS) if (ART[id].kind === kind) group.append(new Option(COPY.arts[id].name, id));
       art.append(group);
     }
-    mod.add(new Option('无拓窍', ''));
+    mod.add(new Option('无灵纹', ''));
     for (const id of MOD_IDS) mod.add(new Option(COPY.mods[id].name, id));
     const tier = document.createElement('select');
     tier.setAttribute('aria-label', name + ' 品阶上限');
@@ -87,17 +87,15 @@ export function mountWorkbench(host: Host) {
   });
 
   function syncSlots() {
-    for (const { art, mod, tier, honed } of slots) {
+    for (const { art, tier, honed } of slots) {
       const passive = isPassiveArt(art.value as ArtId);
-      for (const opt of mod.options) opt.disabled = passive && PASSIVE_FORBIDDEN_MODS.includes(opt.value as ModId);
-      if (mod.selectedOptions[0]?.disabled) mod.value = '';
       tier.disabled = passive || !art.value;
       if (tier.disabled) tier.value = '3';
       honed.disabled = !art.value;
       if (honed.disabled) honed.checked = false;
     }
     el('rules').textContent = slots.some(s => isPassiveArt(s.art.value as ArtId)) ?
-      '同名被动会从原槽移来。被动禁用锁灵封、破封口和悬封匣，切换时自动卸下。' : '';
+      '同名被动会从原槽移来。五枚灵纹均可镶嵌。' : '';
   }
 
   function countRelics() {

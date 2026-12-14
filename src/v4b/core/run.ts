@@ -1,7 +1,7 @@
 import { Battle, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
 import type { RelicStacks, TickLedger } from './bus.js';
 import { FrameClock } from './clock.js';
-import { ART, BODY, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
+import { ART, BODY, isPassiveArt, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
 import { diagnose, settlementHint, type BattleReport, type Diagnosis } from './diagnostics.js';
 import {
   ART_IDS, BODY_IDS, CHOICE_IDS, DIAG_IDS, LOT_IDS, MOD_IDS, NODE_IDS, REALM_IDS, RELIC_IDS, STARTER_ARTS, ULT_IDS,
@@ -23,9 +23,9 @@ import {
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-const CONTENT_VERSION = 'v4b-expedition-5';
+const CONTENT_VERSION = 'v4b-expedition-6';
 /** 行囊 holds at most this many spare artifacts. */
-export const BAG_ART_MAX = 3;
+export const BAG_ART_MAX = 6;
 export const RUN_SAVE_KEY = 'v4b.expedition';
 // Earlier expeditions lack a starter command and use a different loot stream.
 const RUN_SCHEMA_VERSION = 3;
@@ -40,6 +40,66 @@ export function passiveCarryTier(peak: number) {
 const SPRING_CHOICES = ['heal', 'restFill', 'swapUlt', 'restTune'] as const;
 export const runChargeCap = (slot: Pick<WheelSlot, 'art' | 'mod' | 'maxTier'>) =>
   isPassiveArt(slot.art) ? chargeCap(slot) : Math.min(chargeCap(slot), slot.maxTier * tierStep(slot));
+
+type Equipment = Pick<RunState, 'bagArtifacts' | 'honedBag' | 'bagMods' | 'artTiers'> & { slots: WheelSlot[] };
+
+function canRemoveArt(slots: WheelSlot[], index: SlotIndex) {
+  return !!slots[index]?.art && slots.some(s => s.index !== index && s.art && ART[s.art].power);
+}
+
+export function canUnequipSlot(state: Equipment, kind: 'art' | 'mod', index: SlotIndex) {
+  return kind === 'art' ? state.bagArtifacts.length < BAG_ART_MAX && canRemoveArt(state.slots, index) :
+    kind === 'mod' && !!state.slots[index]?.mod;
+}
+
+/** Draft and command replay must return exactly the same items, in the same order. */
+export function unequipSlot(state: Equipment, kind: 'art' | 'mod', index: SlotIndex) {
+  if (!canUnequipSlot(state, kind, index)) return false;
+  const slot = state.slots[index];
+  if (kind === 'art' && slot.art) {
+    state.bagArtifacts.push(slot.art);
+    state.artTiers[slot.art] = slot.maxTier;
+    if (slot.honed) state.honedBag.push(slot.art);
+    slot.art = null;
+    slot.maxTier = 3;
+    slot.honed = false;
+    slot.chargeMilli = 0;
+  } else if (slot.mod) {
+    state.bagMods.push(slot.mod);
+    slot.mod = null;
+    slot.chargeMilli = Math.min(slot.chargeMilli, chargeCap(slot));
+  }
+  return true;
+}
+
+export function equipSlot(state: Equipment, kind: 'art' | 'mod', bagIndex: number, slotIdx: SlotIndex) {
+  const slot = state.slots[slotIdx];
+  if (kind === 'art') {
+    const art = state.bagArtifacts[bagIndex];
+    if (!art) return false;
+    state.bagArtifacts.splice(bagIndex, 1);
+    if (slot.art) {
+      state.artTiers[slot.art] = slot.maxTier;
+      state.bagArtifacts.push(slot.art); // the splice above always frees room for it
+    }
+    const honed = state.honedBag;
+    if (slot.honed && slot.art) honed.push(slot.art);
+    slot.honed = honed.includes(art);
+    if (slot.honed) honed.splice(honed.indexOf(art), 1);
+    slot.art = art;
+    slot.maxTier = state.artTiers[art] ?? (isPassiveArt(art) ? 3 : 1);
+    state.artTiers[art] = slot.maxTier;
+    slot.chargeMilli = 0;
+  } else {
+    const mod = state.bagMods[bagIndex];
+    if (kind !== 'mod' || !mod || !oneOf(mod, MOD_IDS)) return false;
+    state.bagMods.splice(bagIndex, 1);
+    if (slot.mod) state.bagMods.push(slot.mod);
+    slot.mod = mod;
+    slot.chargeMilli = Math.min(slot.chargeMilli, runChargeCap(slot));
+  }
+  return true;
+}
 
 type Phase = 'starter' | 'lot' | 'map' | 'battle' | 'event' | 'offer' | 'settlement';
 
@@ -120,6 +180,7 @@ export type RunCommand = BattleCommand
   | { op: 'choose_offer'; index: number; slotIdx?: SlotIndex }
   | { op: 'skip' }
   | { op: 'swap_slots'; left: SlotIndex; right: SlotIndex }
+  | { op: 'unequip'; kind: 'art' | 'mod'; slotIdx: SlotIndex }
   | { op: 'equip'; kind: 'art' | 'mod'; index: number; slotIdx: SlotIndex }
   | { op: 'bind'; slotIdx: SlotIndex; targetSlotIdx: SlotIndex; bridge?: boolean };
 
@@ -201,7 +262,6 @@ function validSlot(value: unknown, index: number): value is WheelSlot {
   if (!isRecord(value) || value.index !== index ||
       !(value.art === null || oneOf(value.art, ART_IDS)) || !(value.mod === null || oneOf(value.mod, MOD_IDS))) return false;
   const passive = value.art !== null && ART[value.art].kind === 'passive';
-  if (passive && value.mod !== null && PASSIVE_FORBIDDEN_MODS.includes(value.mod)) return false;
   if (!oneOf(value.maxTier, [1, 2, 3] as const) || (passive && value.maxTier !== 3)) return false;
   return integer(value.chargeMilli, 0, runChargeCap({ art: value.art, mod: value.mod, maxTier: value.maxTier })) &&
     integer(value.passiveGraceTicks, 0, passiveGracePulses(value.mod)) && integer(value.passiveGraceArmed, 0, 7) &&
@@ -266,6 +326,7 @@ function validCommand(command: unknown): command is RunCommand {
     case 'buy': case 'choose_offer': return !('credit' in command) && integer(command.index, 0, 2) &&
       (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
     case 'swap_slots': return integer(command.left, 0, 4) && integer(command.right, 0, 4) && command.left !== command.right;
+    case 'unequip': return oneOf(command.kind, ['art', 'mod']) && integer(command.slotIdx, 0, 4);
     case 'equip': return oneOf(command.kind, ['art', 'mod']) && integer(command.index) && integer(command.slotIdx, 0, 4);
     case 'bind': return integer(command.slotIdx, 0, 4) && integer(command.targetSlotIdx, 0, 4) &&
       (command.bridge === undefined || typeof command.bridge === 'boolean');
@@ -682,6 +743,11 @@ export class Run {
         if (!this.canTune() || !isSlot(command.left) || !isSlot(command.right) || command.left === command.right) return false;
         this.swapSlots(command.left, command.right);
         return true;
+      case 'unequip':
+        if (!this.canTune() || !isSlot(command.slotIdx) || !unequipSlot(this.state, command.kind, command.slotIdx)) return false;
+        this.state.carryOver.manualSealedChargeMilli[command.slotIdx] = this.state.slots[command.slotIdx].chargeMilli;
+        this.checkpointPending = true;
+        return true;
       case 'equip':
         if (!this.canTune() || !isSlot(command.slotIdx)) return false;
         return this.equip(command.kind, command.index, command.slotIdx);
@@ -722,7 +788,8 @@ export class Run {
       case 'spring': s.springUlt = drawUlt(s.ultId, s.rngStreams); break;
       case 'market': s.offers = marketShelf(this.inventory, s.rngStreams); break;
       case 'forge': {
-        const mod = pick(MOD_IDS.filter(id => !s.slots.some(slot => slot.mod === id)), s.rngStreams, 'lootStream')!;
+        const fresh = MOD_IDS.filter(id => !s.slots.some(slot => slot.mod === id));
+        const mod = pick(fresh.length ? fresh : MOD_IDS, s.rngStreams, 'lootStream')!;
         s.offers = [modOffer(mod, this.inventory)];
         break;
       }
@@ -746,7 +813,7 @@ export class Run {
     const isFirstBattle = s.visitedNodeIds.length === 1;
     if (spec.puzzle) {
       for (const slot of s.slots) {
-        if (!slot.art || (ART[slot.art].kind !== 'manual' && slot.mod !== 'lock')) continue;
+        if (!slot.art || ART[slot.art].kind !== 'manual') continue;
         slot.chargeMilli = 0;
         s.carryOver.manualSealedChargeMilli[slot.index] = 0;
       }
@@ -862,15 +929,13 @@ export class Run {
       case 'restFill': {
         s.carryOver.pipeMilli = 0;
         s.carryOver.dantianChargeMilli = P.DANTIAN_CAP;
-        const manual = (target: WheelSlot) => target.art && (ART[target.art].kind === 'manual' || target.mod === 'lock');
-        const nonPassive = (target: WheelSlot) => target.art && !isPassiveArt(target.art);
-        const red = manual(slot) ? slot : s.slots.find(manual) ?? (nonPassive(slot) ? slot : s.slots.find(nonPassive));
-        if (red) {
-          if (!manual(red)) {
-            if (red.mod) s.bagMods.push(red.mod);
-            red.mod = 'lock';
-          }
-          red.chargeMilli = s.carryOver.manualSealedChargeMilli[red.index] = runChargeCap(red);
+        const manual = (target: WheelSlot) => target.art && ART[target.art].kind === 'manual';
+        const red = manual(slot) ? slot : s.slots.find(manual);
+        const start = red ?? (s.slots[s.activeSlotIndex].art ? s.slots[s.activeSlotIndex] : s.slots.find(item => item.art));
+        if (start) {
+          const step = isPassiveArt(start.art) ? passiveCum(1, start.mod) : tierStep(start);
+          start.chargeMilli = red ? runChargeCap(red) : Math.min(runChargeCap(start), start.chargeMilli + step);
+          s.carryOver.manualSealedChargeMilli[start.index] = start.chargeMilli;
         }
         break;
       }
@@ -884,7 +949,11 @@ export class Run {
   }
 
   canSalvage(index: SlotIndex) {
-    return !!this.state.slots[index]?.art && this.state.slots.some(s => s.index !== index && s.art && ART[s.art].power);
+    return canRemoveArt(this.state.slots, index);
+  }
+
+  unequip(kind: 'art' | 'mod', slotIdx: SlotIndex) {
+    return this.apply({ op: 'unequip', kind, slotIdx });
   }
 
   private collectBattle() {
@@ -973,7 +1042,7 @@ export class Run {
       if (active) s.offers[1] = artOffer(active, context);
       if (passive) s.offers[2] = artOffer(passive, context);
     } else {
-      const mod = pick(elite ? ['abyss', 'gourd', 'hover'] as const : this.profile.unlockedMods, s.rngStreams, 'lootStream');
+      const mod = pick(elite ? MOD_IDS : this.profile.unlockedMods, s.rngStreams, 'lootStream');
       if (mod) s.offers[1] = modOffer(mod, context);
       if (upgradeCard && (early || random(s.rngStreams, 'lootStream') < .8)) s.offers[1] = upgradeCard;
       if (!elite || early) {
@@ -1033,45 +1102,22 @@ export class Run {
     return true;
   }
 
-  /** 被动：不能装禁用的拓窍，盘上最多 2 件，同名唯一。 */
+  /** 被动：盘上最多 2 件，同名唯一。 */
   canEquipArt(art: ArtId, slotIdx: SlotIndex) {
     if (!isPassiveArt(art)) return true;
-    const slot = this.state.slots[slotIdx];
-    if (slot.mod && PASSIVE_FORBIDDEN_MODS.includes(slot.mod)) return false;
     const others = this.state.slots.filter(item => item.index !== slotIdx && isPassiveArt(item.art));
     return others.length < PASSIVE_MAX_EQUIPPED && !others.some(item => item.art === art);
   }
 
   canEquipMod(mod: ModId, slotIdx: SlotIndex) {
-    return !isPassiveArt(this.state.slots[slotIdx].art) || !PASSIVE_FORBIDDEN_MODS.includes(mod);
+    return isSlot(slotIdx) && oneOf(mod, MOD_IDS);
   }
 
   private equip(kind: 'art' | 'mod', bagIndex: number, slotIdx: SlotIndex) {
+    const art = this.state.bagArtifacts[bagIndex];
+    if (kind === 'art' && (!art || !this.canEquipArt(art, slotIdx))) return false;
+    if (!equipSlot(this.state, kind, bagIndex, slotIdx)) return false;
     const slot = this.state.slots[slotIdx];
-    if (kind === 'art') {
-      const art = this.state.bagArtifacts[bagIndex];
-      if (!art || !this.canEquipArt(art, slotIdx)) return false;
-      this.state.bagArtifacts.splice(bagIndex, 1);
-      if (slot.art) {
-        this.state.artTiers[slot.art] = slot.maxTier;
-        this.state.bagArtifacts.push(slot.art); // the splice above always frees room for it
-      }
-      const honed = this.state.honedBag;
-      if (slot.honed && slot.art) honed.push(slot.art);
-      slot.honed = honed.includes(art);
-      if (slot.honed) honed.splice(honed.indexOf(art), 1);
-      slot.art = art;
-      slot.maxTier = this.state.artTiers[art] ?? (isPassiveArt(art) ? 3 : 1);
-      this.state.artTiers[art] = slot.maxTier;
-      slot.chargeMilli = 0;
-    } else {
-      const mod = this.state.bagMods[bagIndex];
-      if (!mod || !this.canEquipMod(mod, slotIdx)) return false;
-      this.state.bagMods.splice(bagIndex, 1);
-      if (slot.mod) this.state.bagMods.push(slot.mod);
-      slot.mod = mod;
-      slot.chargeMilli = Math.min(slot.chargeMilli, runChargeCap(slot));
-    }
     this.state.carryOver.manualSealedChargeMilli[slotIdx] = slot.chargeMilli;
     this.checkpointPending = true;
     return true;
@@ -1151,7 +1197,7 @@ export class Run {
     s.phase = 'settlement';
     s.visibleNodeIds = [];
     const unlocks = settleProfile(this.profile, won);
-    const redSealSlots = s.slots.filter(slot => slot.art && (ART[slot.art].kind === 'manual' || slot.mod === 'lock')).length;
+    const redSealSlots = s.slots.filter(slot => slot.art && ART[slot.art].kind === 'manual').length;
     const diagnoses = diagnose(s.battleReports, s.slots.flatMap(slot => slot.art ? [slot.art] : []),
       Object.keys(s.relics) as RelicId[], this.profile.unlockedRelics, redSealSlots);
     s.settlement = { won, outcome, unlocks, diagnoses };

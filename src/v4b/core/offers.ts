@@ -1,6 +1,6 @@
 import { ART_IDS, MOD_IDS, RELIC_IDS } from './ids.js';
 import type { RelicStacks } from './bus.js';
-import { ART, isPassiveArt, LOT_GROUP, PASSIVE_FORBIDDEN_MODS, PASSIVE_LAUNCH_OFFER_LIMIT, RELIC, type RelicEngine } from './content.js';
+import { ART, isPassiveArt, LOT_GROUP, PASSIVE_LAUNCH_OFFER_LIMIT, RELIC, type RelicEngine } from './content.js';
 import type { ArtId, BodyId, LotId, ModId, RelicId, ResonanceId, UltId } from './ids.js';
 import { EXPEDITION_ULTS } from './profile.js';
 import { pick, random, type RngStreams } from './rng.js';
@@ -71,15 +71,7 @@ export function drawLot(unlocked: readonly LotId[], streams: RngStreams): LotId 
 }
 
 export function modOffer(id: ModId, context: OfferContext): Offer {
-  const manual = id === 'backflow' || id === 'hover' || id === 'burst';
-  const auto = id === 'gourd' || id === 'lock';
-  // 被动「回流」「慢漏」也与回流底、倒扣葫口共鸣；锁灵封 / 破封口 / 悬封匣装不上被动。
-  const fits = (art: ArtId, mod: ModId | null) => {
-    const { kind } = ART[art];
-    if (kind === 'passive') return !PASSIVE_FORBIDDEN_MODS.includes(id) && (id === 'backflow' || id === 'gourd' || (!manual && !auto));
-    return manual ? kind === 'manual' || mod === 'lock' : !auto || kind === 'auto';
-  };
-  const art = context.slots.find(slot => slot.art && fits(slot.art, slot.mod))?.art;
+  const art = (context.slots.find(slot => slot.art && !slot.mod) ?? context.slots.find(slot => slot.art))?.art;
   return { kind: 'mod', id, resonance: art ? [{ id: 'withArt', art }] : [] };
 }
 

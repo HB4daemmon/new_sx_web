@@ -435,17 +435,7 @@ export const COPY: Copy = {
     },
   },
 
-  // Legacy mod slot table kept until Worktree 1 swaps MOD_IDS cleanly to the 5 runes.
-  mods: {
-    shallow: { name: '疾灵纹', desc: '该槽充灵升阶极快（耗灵-33%）', detail: '任何法宝均可镶嵌，充灵升阶极快。' },
-    abyss: { name: '破军纹', desc: '该槽法宝伤害+35%，攻击自带破甲', detail: '该槽法宝威力大增并必破重甲。' },
-    twin: { name: '涌泉纹', desc: '满阶溢渡加速，额外多聚丹田灵气', detail: '坐顶满阶溢渡速度加快。' },
-    lock: { name: '镇魂纹', desc: '自动变红封，可跨战存作瞬发大招', detail: '自动法宝转为红封。' },
-    burst: { name: '破封纹', desc: '红封满阶自动放，遇首领读条留手', detail: '满阶自动轰出。' },
-    backflow: { name: '聚元纹', desc: '衰减减半，红封释放返还1阶底灵', detail: '亲点破封留1阶底灵。' },
-    hover: { name: '悬封纹', desc: '红封低1阶可提前释放，随时抓打断', detail: '低1阶提前释放。' },
-    gourd: { name: '聚元纹', desc: '离顶衰减减半，被动守境息翻倍', detail: '离顶衰减减半。' },
-  },
+  get mods() { return this.runes; },
 
   relics: {
     splitSword: {

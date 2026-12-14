@@ -165,3 +165,19 @@ test('the workbench offers the 60 s trial on any preset without touching the exp
   assert.ok(trial.daoTally.damage > 0);
   assert.deepEqual(trial.profile.daoBoard, []);
 });
+
+test('jiuzhuan executes the three weakest normal foes through shields, excluding bosses and the immortal stele', () => {
+  for (const shield of [0, 4]) {
+    const b = new Battle({ groups: [], dao: true }, { shield, ultId: 'jiuzhuan', dantianMilli: 36_000 }, createStreams(20));
+    const stele = b.enemies[0];
+    stele.hp = 1;
+    const bosses = ['boss', 'heartDemon', 'caveKing'].map(kind => b.spawn(kind, 0, .2, 1));
+    const foes = [90, 70, 110, 30, 50].map(hp => b.spawn('golem', 1, .7, hp, undefined, 8));
+    b.apply({ op: 'tap_dantian' });
+    assert.deepEqual(b.enemies, [stele, ...bosses, foes[0], foes[2]]);
+    assert.deepEqual(b.events.filter(e => e.type === 'kill').map(e => e.uid), [foes[3].uid, foes[4].uid, foes[1].uid]);
+    assert.equal(b.shield, Math.min(5, shield + 3));
+    assert.deepEqual(b.wheel.slots.map(s => s.chargeMilli), Array(5).fill(7200));
+    b.drainLedgers().forEach(assertLedger);
+  }
+});

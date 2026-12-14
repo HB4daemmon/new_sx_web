@@ -15,8 +15,8 @@ export type PassiveMilestone = typeof PASSIVE_PHYSICS.MILESTONES[number];
 
 /** 势区：所有被动增伤按目标类型合计，统一套 ZONE_CAP_BP 上限后供 battle 读取。 */
 export interface PassiveBuffs {
-  swordBp: number;
-  thunderBp: number;
+  allBp: number;
+  statusBp: number;
   manualBp: number;
   gateReductionBp: number;
   vaseInflow: number;
@@ -32,7 +32,7 @@ export type WheelCommand =
 
 export type EffectId =
   | 'wenPill' | 'wuPill' | 'lightning' | 'thunderArc' | 'chimeJade' | 'arcRing' | 'twinChannel'
-  | 'bridge' | 'triBell' | 'quakeDrum' | 'swordManual' | 'ladle' | 'abacus' | UltId | PassiveProcId;
+  | 'ward' | 'bridge' | 'triBell' | 'quakeDrum' | 'swordManual' | 'ladle' | 'abacus' | UltId | PassiveProcId;
 
 interface Causal {
   originCausalId: number;
@@ -79,7 +79,7 @@ export type EmberAudit = Causal & (
 );
 
 export interface Transfer {
-  source: 'natural' | 'inflow' | 'kill' | 'drag' | 'abacus' | 'dantian' | 'pipe' | 'milestone' | 'interrupt' | 'wanfa' | SlotIndex;
+  source: 'natural' | 'inflow' | 'kill' | 'drag' | 'abacus' | 'dantian' | 'pipe' | 'milestone' | 'interrupt' | 'swordDomain' | 'wanfa' | SlotIndex;
   sourceDecrease: number;
   received: number;
   voided: number;
@@ -178,6 +178,8 @@ export class Wheel {
   sealedSlot: SlotIndex | null = null;
   inflowBp = 0;
   autoSpeedMult = 1;
+  omniChargeActive = false;
+  private readonly wardReady = [0, 0, 0, 0, 0];
   puzzleLockActive = false;
   leiguMomentum = 0;
   private lastDragPulse = 0;
@@ -227,14 +229,14 @@ export class Wheel {
     }
   }
 
-  /** Restore between actions only. Prior ledgers stay immutable and any ready bursts pay from the new opening. */
+  /** Restore between actions only. Prior ledgers stay immutable. */
   rebaseCharges() {
     this.syncTiers();
     this.pipePending = this.pipeMilli > 0;
     if (this.dantianTotalMilli === P.DANTIAN_CAP) this.awaitingSpill = false;
     this.events = [];
     this.ledger = this.newLedger();
-    return this.resolveExpiredBursts() ?? this.end();
+    return this.end();
   }
 
   stacks(id: RelicId) {
@@ -242,10 +244,8 @@ export class Wheel {
   }
 
   kindOf(index: SlotIndex): 'auto' | 'manual' | 'passive' | null {
-    const { art, mod } = this.slots[index];
-    if (!art) return null;
-    if (ART[art].kind === 'passive') return 'passive';
-    return mod === 'lock' ? 'manual' : ART[art].kind;
+    const { art } = this.slots[index];
+    return art ? ART[art].kind : null;
   }
 
   /** Passive tier (0..30) of a passive slot, 0 for every other slot. */
@@ -274,22 +274,21 @@ export class Wheel {
       { milestone, bufferMilli: buffer, grace: slot.passiveGraceTicks } : null;
   }
 
-  /** 势区：按法宝引擎与出手类型合计后套总上限（对首领减半在命中时处理）。 */
+  /** 出手时锁定基础势区，雷旗异常翻倍与首领减半在命中时处理。 */
   castZone(index: SlotIndex, castKind: CastKind, art: ArtId) {
     if (!this.slots.some(isPassiveSlot)) return 0;
     const buffs = this.passiveBuffs();
-    const { engine, kind } = ART[art];
+    const { kind } = ART[art];
     const manual = (castKind === 'player_manual' || castKind === 'free_cast') && (kind === 'manual' || this.kindOf(index) === 'manual');
-    return Math.min(PP.ZONE_CAP_BP, (engine === 'sword' ? buffs.swordBp : 0) +
-      (engine === 'thunder' ? buffs.thunderBp : 0) + (manual ? buffs.manualBp : 0));
+    return Math.min(PP.ZONE_CAP_BP, buffs.allBp + buffs.statusBp + (manual ? buffs.manualBp : 0));
   }
 
   passiveBuffs(): PassiveBuffs {
     const sum = (target: string) => this.slots.reduce((total, slot) =>
       slot.art && ART[slot.art].passive?.target === target ? total + passiveGain(slot) : total, 0);
     return {
-      swordBp: Math.min(PP.ZONE_CAP_BP, sum('swordDamage')),
-      thunderBp: Math.min(PP.ZONE_CAP_BP, sum('thunderDamage')),
+      allBp: sum('allDamage'),
+      statusBp: sum('statusDamage'),
       manualBp: Math.min(PP.ZONE_CAP_BP, sum('manualDamage')),
       gateReductionBp: sum('gateDamageTaken'),
       vaseInflow: sum('topInflow'),
@@ -298,10 +297,7 @@ export class Wheel {
 
   canRelease(index: SlotIndex) {
     const slot = this.slots[index];
-    const full = slot.maxTier ?? 3;
-    const minTier = slot.mod === 'hover' ? Math.max(1, full - 1) : full;
-    return index !== this.sealedSlot && this.kindOf(index) === 'manual' && tierOf(slot) >= minTier &&
-      (slot.mod !== 'burst' || this.breakWindow);
+    return index !== this.sealedSlot && this.kindOf(index) === 'manual' && tierOf(slot) >= slot.maxTier;
   }
 
   get dantianTotalMilli() { return this.dantianMilli + this.pipeMilli; }
@@ -351,9 +347,6 @@ export class Wheel {
           slot.passiveGraceTicks > passiveGracePulses(slot.mod)) {
         throw new Error('Passive slot out of range');
       }
-    }
-    if (!this.breakWindow && SLOT_INDICES.some(index => this.isBurstReady(index))) {
-      throw new Error('Unresolved burst outside a break window');
     }
     return this.ledger;
   }
@@ -405,6 +398,13 @@ export class Wheel {
 
   private tiers() { return this.slots.map(tierOf); }
 
+  private ward(index: SlotIndex, cause: Causal) {
+    const slot = this.slots[index];
+    if (!slot.art || slot.mod !== 'ward' || this.tick < this.wardReady[index]) return;
+    this.wardReady[index] = this.tick + 16;
+    this.effect('ward', index, 1, cause);
+  }
+
   private settleRises(before: readonly Tier[], cause: Causal, nativePulse = false) {
     for (const index of SLOT_INDICES) {
       const slot = this.slots[index];
@@ -412,6 +412,7 @@ export class Wheel {
       const after = tierOf(slot);
       for (let tier = before[index] + 1; tier <= after; tier++) {
         this.emit({ type: 'onTierUp', slotIdx: index, tier: tier as Tier }, cause);
+        if (tier === slot.maxTier) this.ward(index, cause);
         if (slot.art === 'censer' && this.top === index) slot.incense = Math.min(3, slot.incense + (slot.honed ? 2 : 1));
         if (nativePulse && tier === 3 && this.bodyId === 'yaotong' && slot.wuPills) {
           this.effect('wuPill', index, slot.wuPills, cause);
@@ -456,16 +457,11 @@ export class Wheel {
   }
 
   private distribute(record: Transfer, shares: readonly (readonly [SlotIndex, number])[], amount: number,
-    origin: SlotIndex, pillCredit?: number[], lastBurstPass = false) {
+    origin: SlotIndex, pillCredit?: number[]) {
     const paths: OverflowHop[] = [];
     if (!amount) return paths;
     const maxHops = this.realm === 'lianqi' ? 0 : this.stacks('chainClasp');
-    const cap = (index: SlotIndex) => {
-      const slot = this.slots[index];
-      // At the pass limit, a relay can keep flowing but cannot re-seal a burst slot whose turn passed.
-      const cannotReseal = lastBurstPass && index < origin && slot.mod === 'burst' && this.kindOf(index) === 'manual';
-      return index === this.sealedSlot ? 0 : slotCap(slot) - Number(cannotReseal);
-    };
+    const cap = (index: SlotIndex) => index === this.sealedSlot ? 0 : slotCap(this.slots[index]);
     const receive = (from: SlotIndex, to: SlotIndex, remaining: number, hop: number) => {
       const actual = this.deposit(to, remaining, record, cap(to));
       if (pillCredit) pillCredit[to] += actual;
@@ -517,7 +513,7 @@ export class Wheel {
   }
 
   // 固定技能奖励单独记发行与去向，不占用本秒自然入流额度。
-  private reward(source: 'interrupt' | 'wanfa', amount: number) {
+  private reward(source: 'interrupt' | 'swordDomain' | 'wanfa', amount: number) {
     this.ledger.requested += amount;
     this.ledger.issued += amount;
     return this.transfer(source, amount);
@@ -540,12 +536,24 @@ export class Wheel {
   }
 
   /** Projectiles can land between pulses. Never amend an already drained ledger. */
-  recordKill(enemyUid: number, cause: Causal, thunder: boolean, duringCast: boolean) {
+  recordKill(enemyUid: number, cause: Causal, thunder: boolean, duringCast: boolean, swordDomain = false) {
     if (!duringCast) this.ledger = this.newLedger();
     if (thunder) this.recordThunderKill(enemyUid, cause);
+    let refund = 0;
+    if (swordDomain && !this.puzzleLockActive) {
+      if (this.bodyId === 'leigu') {
+        this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
+        this.lastLeiguPulse = this.tick;
+      } else {
+        refund = Math.min(3_600, P.DANTIAN_CAP - this.dantianTotalMilli);
+        this.dantianMilli += refund;
+        if (refund) this.receipt(this.reward('swordDomain', refund), 'dantian', refund);
+      }
+    }
     const event = this.gather('kill', P.DANTIAN_KILL_MILLI, cause);
+    const amountMilli = refund + (event?.amountMilli ?? 0);
     this.ledger.closing = this.totalSpirit();
-    return event;
+    return amountMilli ? { ...cause, type: 'onGather' as const, source: 'kill' as const, slotIdx: this.top, amountMilli } : undefined;
   }
 
   private naturalPulse(bonus: number, cause: Causal) {
@@ -555,6 +563,15 @@ export class Wheel {
     const raw = P.BASE_INFLOW_PER_PULSE[this.realm] + this.pendingInflow + bonus + vaseBonus;
     const requested = Math.floor(raw * (10_000 + this.inflowBp) / 10_000);
     this.pendingInflow = 0;
+    // 万法复制基础入流，单列技能发行，不复制玉壶、鸣玉等加成，也不挤占顶位自然入流红线。
+    if (this.omniChargeActive) {
+      const base = P.BASE_INFLOW_PER_PULSE[this.realm];
+      for (const slot of this.slots) {
+        if (!slot.art || slot.index === this.top) continue;
+        const cap = isPassiveSlot(slot) ? passiveHardCap(slot) : slotCap(slot);
+        this.deposit(slot.index, base, this.reward('wanfa', base), cap);
+      }
+    }
     const actual = this.issue(requested);
     this.emit({ type: 'onNaturalPulse', slotIdx: this.top, requestedMilli: requested, amountMilli: actual }, cause);
     if (!actual) return [0, 0, 0, 0, 0];
@@ -562,7 +579,8 @@ export class Wheel {
     const top = this.slots[this.top];
     const [left, right] = neighbours(this.top);
     const record = this.transfer('natural', actual);
-    const gathered = this.gather('inflow', Math.floor(actual * P.DANTIAN_INFLOW_PERCENT / 100), cause);
+    const passiveSpring = isPassiveSlot(top) && top.mod === 'wellspring';
+    const gathered = this.gather('inflow', Math.floor(actual * (P.DANTIAN_INFLOW_PERCENT + (passiveSpring ? 15 : 0)) / 100), cause);
     if (gathered) this.events.push(gathered);
     let topShare = actual;
     const splitTarget = top.inflowSplitSlotIdx;
@@ -586,8 +604,8 @@ export class Wheel {
 
     let excess: number;
     if (isPassiveSlot(top)) {
-      if (top.mod === 'twin') {
-        // 双溢窍「分润」：先把 30% 按 15/15 分给两邻（余数归下标小的槽），不算溢渡事件。
+      if (passiveSpring) {
+        // 涌泉纹「分润」：先把 30% 按 15/15 分给两邻（余数归下标小的槽），不算溢渡事件。
         const parts = splitMilli(topShare, [[this.top, 70], [left, 15], [right, 15]]);
         for (const part of parts) if (part.index !== this.top) this.deposit(part.index, part.amount, record);
         topShare = parts.find(part => part.index === this.top)!.amount;
@@ -631,10 +649,14 @@ export class Wheel {
         }
         if (microflow) paths.push(this.overflowHop(this.top, 'dantian', microflow));
       }
+      if (top.mod === 'wellspring' && !passiveSpring) {
+        const bonus = this.gather('inflow', Math.floor(excess * .15), cause);
+        if (bonus) this.events.push(bonus);
+      }
       this.publishHops(paths, cause);
       this.emit({
         type: 'onOverflowPulse', slotIdx: this.top, amountMilli: excess,
-        receipts: record.receipts.slice(receiptStart), fast: top.mod === 'twin',
+        receipts: record.receipts.slice(receiptStart), fast: top.mod === 'wellspring',
       }, cause);
       if (this.stacks('twinChannel')) this.effect('twinChannel', this.top, this.stacks('twinChannel'), cause);
       if (bridge > 1) this.effect('bridge', bound, bridge - 1, cause);
@@ -660,28 +682,28 @@ export class Wheel {
     const autoKeepPermille = flow && flow.tier >= 5 ? (flow.honed ? 400 : 600) : 1000;
     for (const index of SLOT_INDICES) {
       const slot = this.slots[index];
-      if (this.kindOf(index) === 'auto' && index !== this.top) {
-        const base = slot.mod === 'gourd' ? P.GOURD_DECAY_PER_PULSE : P.AUTO_DECAY_PER_PULSE;
+      if (this.kindOf(index) === 'auto' && index !== this.top && !this.omniChargeActive) {
+        const base = P.AUTO_DECAY_PER_PULSE / (slot.mod === 'retain' ? 2 : 1);
         const loss = Math.min(slot.chargeMilli, Math.floor(base * autoKeepPermille / 1000));
         slot.chargeMilli -= loss;
         if (!slot.chargeMilli) slot.autoPulses = 0;
         this.ledger.decayed += loss;
       } else if (isPassiveSlot(slot)) {
-        if (index === this.top) {
+        if (index === this.top || this.omniChargeActive) {
           slot.passiveGraceArmed = ALL_GRACE_ARMED;
           slot.passiveGraceTicks = 0;
         } else this.decayPassive(index, cause);
       }
     }
     this.settlePassive(cause);
-    this.settleCasts(cause, pumpCount);
+    for (const index of SLOT_INDICES) this.castOnPulse(index, cause, pumpCount);
     this.settlePassiveTimers(cause);
     this.settlePassive(cause);
     this.triActive &&= this.hasThreeColors();
     return this.end();
   }
 
-  /** 离顶慢衰减：守境息倒计时 → 门槛钳位并开启守境息 → 回流底 1/3 回丹田，其余记 decayed。 */
+  /** 离顶慢衰减：守境息倒计时 → 门槛钳位并开启守境息 → 记 decayed。 */
   private decayPassive(index: SlotIndex, cause: Causal) {
     const slot = this.slots[index];
     if (slot.passiveGraceTicks > 0) {
@@ -702,13 +724,7 @@ export class Wheel {
     }
     if (!loss) return;
     slot.chargeMilli -= loss;
-    const room = this.puzzleLockActive ? 0 : P.DANTIAN_CAP - this.dantianTotalMilli;
-    const back = slot.mod === 'backflow' ? Math.min(Math.floor(loss / 3), room) : 0;
-    if (back) {
-      this.dantianMilli += back;
-      this.receipt(this.transfer(index, back), 'dantian', back);
-    }
-    this.ledger.decayed += loss - back;
+    this.ledger.decayed += loss;
   }
 
   /** Announces every passive tier change once; first arrivals at 3 / 5 / 8 pay a red-line-limited bead. */
@@ -727,6 +743,7 @@ export class Wheel {
       }
       const crossed = PP.MILESTONES.filter(m => m > from && m <= to);
       this.emit({ type: 'onPassiveTier', slotIdx: index, from, to, ...(crossed.length ? { milestone: crossed[crossed.length - 1] } : {}) }, cause);
+      if (crossed.length) this.ward(index, cause);
       for (const milestone of crossed) {
         const bit = PP.MILESTONES.indexOf(milestone);
         if (slot.passiveMilestonesHit & 1 << bit) continue;
@@ -750,12 +767,13 @@ export class Wheel {
     this.receipt(record, 'dantian', received);
   }
 
-  /** 剑雨、龟息、阵门回复、玉壶转灵：在 settleCasts 之后结算。 */
+  /** 剑雨、龟息、阵门回复、玉壶转灵：在本拍出手之后结算。 */
   private settlePassiveTimers(cause: Causal) {
     const derived = { ...cause, chainDepth: cause.chainDepth + 1 };
     for (const index of SLOT_INDICES) {
       const slot = this.slots[index];
       if (!isPassiveSlot(slot)) continue;
+      if (this.tick % 40 === 0) this.ward(index, derived);
       const tier = passiveTierOf(slot);
       switch (slot.art) {
         case 'swordStele':
@@ -789,8 +807,8 @@ export class Wheel {
   }
 
   /** 被动对出手的反应：效果一律 chainDepth + 1 以 onProjectileFire 发出，不进 onCast。 */
-  private passiveOnCast(castIndex: SlotIndex, castKind: CastKind, tier: Tier, art: ArtId, cause: Causal) {
-    if (!ART[art].power || castKind === 'projection') return;
+  private passiveOnCast(castIndex: SlotIndex, castKind: CastKind, tier: Tier, cause: Causal) {
+    if (castKind === 'projection') return;
     const derived = { ...cause, chainDepth: cause.chainDepth + 1 };
     const struck = castKind === 'auto_base' || castKind === 'player_manual';
     for (const index of SLOT_INDICES) {
@@ -800,8 +818,7 @@ export class Wheel {
       if (level < 3) continue;
       switch (slot.art) {
         case 'swordStele':
-          if (castKind === 'auto_base' && ART[art].engine === 'sword' && ART[art].kind === 'auto' &&
-              ++slot.passiveProcCount % 3 === 0) this.effect('swordGleam', index, 1, derived);
+          if (struck && ++slot.passiveProcCount % 3 === 0) this.effect('swordGleam', index, 1, derived);
           if (level >= 5 && struck && slot.passiveProcWindow < 4) {
             slot.passiveProcWindow++;
             this.effect('swordShard', index, 1, derived);
@@ -869,21 +886,7 @@ export class Wheel {
       }
     }
     this.settlePassive(cause);
-    this.settleCasts(cause);
-    this.settlePassive(cause);
     return this.end();
-  }
-
-  private settleCasts(cause: Causal, pumpCount?: number) {
-    for (let pass = 0; pass < SLOT_INDICES.length; pass++) {
-      for (const index of SLOT_INDICES) {
-        if (pass === 0 && pumpCount !== undefined) this.castOnPulse(index, cause, pumpCount);
-        if (!this.breakWindow && this.isBurstReady(index)) {
-          this.cast(index, 'free_cast', cause, tierOf(this.slots[index]), undefined, pass === SLOT_INDICES.length - 1);
-        }
-      }
-      if (this.breakWindow || !SLOT_INDICES.some(index => this.isBurstReady(index))) return;
-    }
   }
 
   private castOnPulse(index: SlotIndex, cause: Causal, pumpCount: number) {
@@ -891,7 +894,7 @@ export class Wheel {
     // Keep the cadence of a spinning Auto until it drains. Overflow alone must never
     // start a parked slot, and conduits still require the top inflow.
     const sustaining = slot.autoPulses > 0 && slot.chargeMilli > 0 && slot.art && !ART[slot.art].conduit;
-    if ((index === this.top || sustaining) && this.kindOf(index) === 'auto') {
+    if ((index === this.top || sustaining || this.omniChargeActive) && this.kindOf(index) === 'auto') {
       slot.autoPulses++;
       const pipe = slot.art === 'pipe';
       const canPump = slot.siphonPulseCount > pumpCount && slot.siphonPulseCount >= 12 && slot.siphonPulseCount % 4 === 0;
@@ -909,17 +912,6 @@ export class Wheel {
       this.delayed.splice(i, 1);
       this.cast(index, 'free_cast', scheduled.cause, scheduled.tier, scheduled.art);
     }
-  }
-
-  private isBurstReady(index: SlotIndex) {
-    const slot = this.slots[index];
-    return index !== this.sealedSlot && slot.mod === 'burst' && this.kindOf(index) === 'manual' && tierOf(slot) >= (slot.maxTier ?? 3);
-  }
-
-  resolveExpiredBursts() {
-    if (this.breakWindow || !SLOT_INDICES.some(index => this.isBurstReady(index))) return null;
-    this.settleCasts(this.begin());
-    return this.end();
   }
 
   rotateSystem(index: SlotIndex) {
@@ -1041,16 +1033,6 @@ export class Wheel {
       const count = this.ultId === 'guiyuan' ? Math.max(5, this.tiers().reduce<number>((sum, n) => sum + n, 0)) :
         this.ultId === 'zixiao' ? 7 : 1;
       this.effect(this.ultId, this.top, count, cause);
-      if (this.ultId === 'wanfa') {
-        const before = this.tiers();
-        for (const slot of this.slots) {
-          if (!slot.art) continue;
-          const passive = isPassiveSlot(slot);
-          const amount = passive ? 8_000 : tierStep(slot);
-          this.deposit(slot.index, amount, this.reward('wanfa', amount), passive ? passiveHardCap(slot) : slotCap(slot));
-        }
-        this.settleRises(before, cause);
-      }
       return;
     }
     const before = this.tiers();
@@ -1073,15 +1055,14 @@ export class Wheel {
       recipients.forEach((index, i) => this.deposit(index, after[i], transfer));
       this.settleRises(before, cause);
     }
-    if (this.bodyId !== 'yaotong') {
-      this.ledger.spent += this.dantianTotalMilli;
-      this.dantianMilli = this.pipeMilli = 0;
-      this.awaitingSpill = this.pipePending = false;
-    }
+    // 空槽接不下的部分仍计作开炉消耗，避免满盘时不耗灵反复炼杀。
+    this.ledger.spent += this.dantianTotalMilli;
+    this.dantianMilli = this.pipeMilli = 0;
+    this.awaitingSpill = this.pipePending = false;
     this.effect('jiuzhuan', this.top, 1, cause);
   }
 
-  private cast(index: SlotIndex, castKind: CastKind, cause: Causal, tier: Tier, replicaArt?: ArtId, lastBurstPass = false) {
+  private cast(index: SlotIndex, castKind: CastKind, cause: Causal, tier: Tier, replicaArt?: ArtId) {
     if (index === this.sealedSlot || cause.chainDepth > P.MAX_CHAIN_DEPTH) return;
     const slot = this.slots[index];
     const art = replicaArt ?? slot.art;
@@ -1097,19 +1078,20 @@ export class Wheel {
     const before = this.tiers();
     let paid = 0;
     if (consuming) {
-      const retained = manual && slot.mod === 'backflow' && tier > 1 ? tierStep(slot) : 0;
-      paid = manual && slot.mod === 'hover' && tier < (slot.maxTier ?? 3) ? tierStep(slot) : slot.chargeMilli - retained;
+      const retained = manual && slot.mod === 'retain' ? tierStep(slot) : 0;
+      paid = slot.chargeMilli - retained;
       slot.chargeMilli -= paid;
     }
 
     // The zone is read before any passive reaction (镇碑回灌) can change the tiers it depends on.
     const zoneBp = this.castZone(index, castKind, art);
     this.emit({ type: 'onCast', castKind, slotIdx: index, art, tier, spentMilli: paid, ...(zoneBp ? { zoneBp } : {}) }, cause);
-    this.passiveOnCast(index, castKind, tier, art, cause);
+    this.passiveOnCast(index, castKind, tier, cause);
+    if (manual) this.ward(index, cause);
     if (consuming && art === 'ladle') {
       const [left, right] = neighbours(index);
       const record = this.transfer(index, paid);
-      this.publishHops(this.distribute(record, [[left, 50], [right, 50]], paid, index, undefined, lastBurstPass), cause);
+      this.publishHops(this.distribute(record, [[left, 50], [right, 50]], paid, index), cause);
       this.settleRises(before, cause);
       if (slot.honed) {
         for (const recipient of SLOT_INDICES) {

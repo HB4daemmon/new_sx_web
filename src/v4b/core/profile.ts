@@ -46,7 +46,7 @@ export interface UnlockBatch {
 
 export const FIRST_UNLOCKS = {
   lots: LOT_IDS,
-  mods: ['shallow', 'twin', 'lock', 'backflow', 'hover', 'burst'],
+  mods: MOD_IDS,
   relics: ['splitSword', 'twinChannel', 'quakeDrum', 'thunderBell', 'pierceFeather', 'stoneLion'],
   shortShare: true,
 } as const satisfies { lots: readonly LotId[]; mods: readonly ModId[]; relics: readonly RelicId[]; shortShare: boolean };

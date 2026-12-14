@@ -139,3 +139,71 @@ test('battle input log reproduces both automatic and manual sword rain without l
     assert.equal(run.hash(), Run.replay(run.replayRecord()).hash());
   }
 });
+
+test('sword domain follows each kill with two swords and refunds spirit or momentum, including projectile kills between pulses', () => {
+  for (const bodyId of ['sanxiu', 'leigu']) {
+    const b = new Battle({ groups: [], minMs: 10_000 }, { bodyId, ultId: 'guiyuan', dantianMilli: P.DANTIAN_CAP }, createStreams(61));
+    b.spawn('crow', 1, .7, 1);
+    b.spawn('crow', 2, .6, 250);
+    b.spawn('crow', 0, .4, 2000);
+    b.apply({ op: 'tap_dantian' });
+    assert.equal(b.swordDomainUntil, 4000);
+    assert.deepEqual(b.events.find(e => e.type === 'dantianDomain'), { type: 'dantianDomain', ult: 'guiyuan', untilMs: 4000 });
+    assert.equal(b.projectiles.length, 2);
+    assert.ok(b.projectiles.every(p => p.src === 'guiyuan' && p.power === 42 && p.armorBreak === 1));
+    b.step(.18);
+    assert.equal(b.enemies.length, 1);
+    assert.equal(b.projectiles.length, 2);
+    const ledgers = b.drainLedgers();
+    assert.equal(ledgers.length, 2);
+    assert.equal(ledgers[1].opening, ledgers[0].closing);
+    for (const ledger of ledgers) {
+      assertLedger(ledger);
+      const refund = ledger.transfers.find(t => t.source === 'swordDomain');
+      assert.equal(refund?.received ?? 0, bodyId === 'sanxiu' ? 3600 : 0);
+    }
+    assert.equal(b.wheel.leiguMomentum, bodyId === 'leigu' ? 2 : 0);
+    assert.equal(b.wheel.dantianMilli, bodyId === 'sanxiu' ? 8200 : 1000);
+    b.step(3.82);
+    const foe = b.spawn('crow', 0, .6, 1);
+    b.wheel.scheduleReplica({ slotIdx: 0, art: 'bell', tier: 3 });
+    b.step(.5);
+    assert.ok(!b.enemies.includes(foe));
+    assert.equal(b.projectiles.length, 0);
+    assert.ok(!b.lastLedger.transfers.some(t => t.source === 'swordDomain'));
+    b.drainLedgers().forEach(assertLedger);
+  }
+});
+
+test('wellspring bonus scales with actual overflow, respects truncation and never overfills the dantian', () => {
+  for (const art of ['fire', 'thunder']) {
+    const slots = [{ art, mod: 'wellspring', chargeMilli: 35_000 }];
+    const wheel = new Wheel({ slots });
+    const pulse = wheel.pulse();
+    assertLedger(pulse);
+    assert.equal(wheel.dantianMilli, 600 + 300);
+    assert.equal(wheel.events.find(e => e.type === 'onOverflowPulse').fast, true);
+    assert.equal(pulse.issued, 3900);
+    const capped = new Wheel({ slots, dantianMilli: 35_250 });
+    assertLedger(capped.pulse());
+    assert.equal(capped.dantianMilli, 36_000);
+    const limited = new Wheel({ slots });
+    const spike = limited.pulse(12_000);
+    assertLedger(spike);
+    assert.equal(spike.issued, redLine('lianqi'));
+    assert.equal(spike.redLineTruncated, 2100);
+  }
+});
+
+test('sword domain kills cap both pearl balances and never issue a refund beyond the remaining room', () => {
+  const b = charged();
+  for (let i = 0; i < 12; i++) b.spawn('crow', i % 3, .5, 1);
+  b.apply({ op: 'tap_dantian' });
+  const ledger = b.lastLedger;
+  assertLedger(ledger);
+  assert.equal(b.wheel.dantianTotalMilli, P.DANTIAN_CAP);
+  assert.equal(ledger.issued, P.DANTIAN_CAP);
+  assert.equal(ledger.voided, 0);
+  assert.deepEqual(ledger.transfers.filter(t => t.source === 'swordDomain').map(t => t.received),
+    [...Array(8).fill(3600), 3200]);
+});

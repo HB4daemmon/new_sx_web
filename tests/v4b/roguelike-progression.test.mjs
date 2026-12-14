@@ -6,7 +6,8 @@ import { BODY_IDS, STARTER_ARTS, ULT_IDS } from '../../build/v4b/core/ids.js';
 import { PRICES, marketShelf, upgradeableArts } from '../../build/v4b/core/offers.js';
 import { createProfile, migrate } from '../../build/v4b/core/profile.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
-import { Run, RUN_SAVE_KEY } from '../../build/v4b/core/run.js';
+import { TuneDraft } from '../../build/v4b/game/tune.js';
+import { BAG_ART_MAX, Run, RUN_SAVE_KEY } from '../../build/v4b/core/run.js';
 import { WHEEL_PHYSICS as P } from '../../build/v4b/core/slots.js';
 import { PRESETS, TrialRun, trialSlot } from '../../build/v4b/game/trial.js';
 import { fight, playFirstRun } from './bot-p1.mjs';
@@ -285,15 +286,15 @@ test('invalid starter, tier, carry, upgrade and ultimate saves drop only the jou
 
 test('trial loadouts use all five ultimates and independent cap settings, with uncapped passive growth', () => {
   for (const ultId of ULT_IDS) {
-    const slots = [trialSlot('sword', null, false, 1), trialSlot('stamp', 'abyss', true, 2),
-      trialSlot('fire'), trialSlot('swordStele', 'gourd', false, 1)];
+    const slots = [trialSlot('sword', null, false, 1), trialSlot('stamp', 'breaker', true, 2),
+      trialSlot('fire'), trialSlot('swordStele', 'retain', false, 1)];
     const run = new TrialRun({ slots, ultId, bodyId: 'sanxiu', realm: 'zhuji', relics: {} }, 'training', true);
     assert.equal(run.state.phase, 'battle');
     assert.equal(run.state.commandLog[0].command.op, 'choose_node');
     const { wheel } = run.battle;
     assert.equal(wheel.ultId, ultId);
     assert.deepEqual(wheel.slots.map(s => s.maxTier), [1, 2, 3, 3, 3]);
-    assert.equal(wheel.slots[1].chargeMilli, 36_000);
+    assert.equal(wheel.slots[1].chargeMilli, 24_000);
     assert.equal(wheel.passiveTier(3), 8);
     run.battle.inject('dantian');
     assert.ok(wheel.canUseUltimate);
@@ -302,4 +303,88 @@ test('trial loadouts use all five ultimates and independent cap settings, with u
     const preset = PRESETS.find(p => p.ultId === id);
     assert.equal(new TrialRun(preset, 'dao').battle.wheel.ultId, id);
   }
+});
+
+test('draft unequip preserves honed tier 3, rejects removing the last attack, and round-trips through storage and replay', () => {
+  const storage = new Map();
+  let run = maxSword(2, storage);
+  enter(run, 'a1_forge');
+  event(run, 'hone', 0);
+  const initial = run.hash();
+  const draft = new TuneDraft(run);
+  assert.equal(draft.canUnequip('art', 0), true);
+  assert.equal(draft.unequip('art', 0), true);
+  assert.equal(draft.canUnequip('art', 1), false);
+  assert.equal(draft.unequip('art', 1), false);
+  assert.equal(draft.unequip('mod', 0), false);
+  assert.equal(draft.edits.length, 1);
+  assert.equal(draft.slots[0].art, null);
+  assert.equal(draft.slots[0].honed, false);
+  assert.equal(draft.slots[0].chargeMilli, 0);
+  draft.selectedBag = draft.bag[0];
+  draft.equip(1);
+  assert.equal(draft.slots[1].maxTier, 3);
+  assert.ok(draft.slots[1].honed);
+  draft.selectedBag = draft.bag[0];
+  draft.equip(0);
+  assert.equal(draft.slots[0].maxTier, 1);
+  assert.equal(run.hash(), initial);
+  for (const edit of draft.edits) {
+    assert.ok(run.apply(edit));
+    if (edit.op === 'unequip') {
+      assert.deepEqual(run.state.honedBag, ['sword']);
+      assert.equal(run.state.artTiers.sword, 3);
+      assert.equal(run.unequip('art', 1), false);
+    }
+    run = resume(run, storage);
+  }
+  assert.deepEqual(run.state.slots, draft.slots);
+  assert.deepEqual(run.state.bagArtifacts, []);
+  assert.deepEqual(run.state.honedBag, []);
+});
+
+test('unequipping an artifact keeps the rune in its socket, rune removal and draft re-equipping replay identically', () => {
+  const storage = new Map();
+  let run = maxSword(2, storage);
+  enter(run, 'a1_forge');
+  event(run, 'reforge', 0);
+  const rune = run.state.slots[0].mod;
+  assert.ok(rune);
+  assert.ok(run.unequip('art', 0));
+  run = resume(run, storage);
+  assert.equal(run.state.slots[0].mod, rune);
+  assert.equal(run.state.carryOver.manualSealedChargeMilli[0], 0);
+  const draft = new TuneDraft(run);
+  assert.ok(draft.unequip('mod', 0));
+  assert.deepEqual(draft.bag.map(item => item.id), ['sword', rune]);
+  assert.equal(draft.slots[0].mod, null);
+  for (const kind of ['mod', 'art']) {
+    draft.selectedBag = draft.bag.find(item => item.kind === kind);
+    draft.equip(4);
+  }
+  for (const edit of draft.edits) {
+    assert.ok(run.apply(edit));
+    run = resume(run, storage);
+  }
+  assert.deepEqual(run.state.slots, draft.slots);
+  assert.equal(run.state.slots[4].maxTier, 3);
+  assert.equal(run.state.slots[4].mod, rune);
+  assert.ok(run.unequip('mod', 4));
+  assert.deepEqual(run.state.bagMods, [rune]);
+  resume(run, storage);
+});
+
+test('a six-artifact bag blocks removal in both run and draft, rune removal still works', () => {
+  const run = new Run(12);
+  act(run, 'choose_starter', { art: 'sword' });
+  run.state.bagArtifacts = ['bell', 'fire', 'stamp', 'pipe', 'pearl', 'thunder'];
+  assert.equal(run.state.bagArtifacts.length, BAG_ART_MAX);
+  Object.assign(run.state.slots[0], { mod: 'swift', chargeMilli: 8000 });
+  const draft = new TuneDraft(run);
+  assert.equal(draft.canUnequip('art', 0), false);
+  assert.equal(run.unequip('art', 0), false);
+  assert.ok(draft.unequip('mod', 0));
+  assert.ok(run.unequip('mod', 0));
+  assert.equal(run.state.slots[0].chargeMilli, 8000);
+  assert.deepEqual(run.state.slots, draft.slots);
 });

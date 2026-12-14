@@ -82,7 +82,7 @@ test('all artifacts and empty slots accept compatible mods, relic stacks obey co
 });
 
 test('passive jumps sync tier history and grace without replaying milestones or rewriting an earlier ledger', () => {
-  const run = new TrialRun(loadout([slot('swordStele', 'abyss'), slot('riverVase', 'shallow'),
+  const run = new TrialRun(loadout([slot('swordStele', 'breaker'), slot('riverVase', 'swift'),
     slot('turtleShell'), slot('sealStele'), slot('thunderBanner')]), 'training');
   run.advanceFrames(25);
   const { battle } = run, { wheel } = battle;
@@ -90,10 +90,9 @@ test('passive jumps sync tier history and grace without replaying milestones or 
   for (const tier of [...TRIAL_TIERS, 3, 8]) {
     battle.inject(tier);
     for (const s of wheel.slots) {
-      const expected = s.mod === 'shallow' ? Math.min(6, tier) : tier;
-      assert.equal(wheel.passiveTier(s.index), expected);
-      assert.ok(s.chargeMilli >= passiveCum(expected, s.mod));
-      if (s.mod === 'shallow') assert.ok(s.chargeMilli <= passiveCum(6, 'shallow'));
+      assert.equal(wheel.passiveTier(s.index), tier);
+      assert.ok(s.chargeMilli >= passiveCum(tier, s.mod));
+      assert.ok(s.chargeMilli < passiveCum(tier + 1, s.mod));
       assert.equal(s.passiveGraceTicks, 0);
     }
     run.apply({ op: 'tap_slot', slotIdx: 0 });
@@ -130,15 +129,16 @@ test('full pearl respects pending pipe volume, thunder momentum and all three ul
   }
 });
 
-test('manual and locked seals fill to their own caps, auto-bursts and real volleys spend them', () => {
-  const run = new TrialRun(loadout([slot('sword', 'lock'), slot('stamp', 'shallow'), slot('greatsword', 'abyss'),
-    slot('thunder', 'burst'), slot('fire')], 'sanxiu', { volley: 1, arcRing: 2 }), 'training');
+test('only manual seals fill to their own caps, a real volley spends them', () => {
+  const run = new TrialRun(loadout([slot('sword', 'ward'), slot('stamp', 'swift'), slot('greatsword', 'breaker'),
+    slot('thunder', 'ward'), slot('fire')], 'sanxiu', { volley: 1, arcRing: 2 }), 'training');
   const { battle } = run, { wheel } = battle;
   battle.summon('crow');
   battle.inject('seals');
-  assert.deepEqual(wheel.slots.map(s => s.chargeMilli), wheel.slots.map(s => s.index < 3 ? slotCap(s) : 0));
-  assert.ok(battle.events.some(e => e.type === 'onCast' && e.art === 'thunder' && e.castKind === 'free_cast'));
+  assert.deepEqual(wheel.slots.map(s => s.chargeMilli), wheel.slots.map(s => wheel.kindOf(s.index) === 'manual' ? slotCap(s) : 0));
+  assert.ok(!battle.events.some(e => e.type === 'onCast'));
   run.apply({ op: 'tap_slot', slotIdx: 2 });
+  assert.ok(run.drainEvents().some(e => e.type === 'onCast' && e.art === 'thunder' && e.castKind === 'free_cast'));
   assert.ok(wheel.slots.every(s => s.chargeMilli === 0));
   run.advanceFrames(50);
   audit(run);
@@ -190,8 +190,8 @@ test('training respawns beyond the normal timeout, lock blocks lethal damage and
   audit(run);
 });
 
-test('heart demon retains the opening lock until the target is cleared, closing a break settles pending bursts', () => {
-  const run = new TrialRun(loadout([slot('stamp', 'burst')]), 'n10_heartDemon', true);
+test('heart demon retains the opening lock until the target is cleared, closing a break preserves full seals', () => {
+  const run = new TrialRun(loadout([slot('stamp', 'ward')]), 'n10_heartDemon', true);
   const { battle } = run, { wheel } = battle;
   assert.equal(wheel.slots[0].chargeMilli, 0);
   run.advanceFrames(460);
@@ -203,6 +203,8 @@ test('heart demon retains the opening lock until the target is cleared, closing 
   battle.clearField();
   assert.equal(wheel.puzzleLockActive, false);
   assert.equal(wheel.breakWindow, false);
+  assert.equal(wheel.slots[0].chargeMilli, slotCap(wheel.slots[0]));
+  run.apply({ op: 'tap_slot', slotIdx: 0 });
   assert.equal(wheel.slots[0].chargeMilli, 0);
   run.advanceFrames(25);
   audit(run);

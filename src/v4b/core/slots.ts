@@ -11,15 +11,13 @@ export const WHEEL_PHYSICS = {
   MILLI_PER_POINT: 1000,
   PULSE_INTERVAL_MS: 250,
   DEFAULT_TIER_STEP: 12_000,
-  SHALLOW_TIER_STEP: 6_000,
-  ABYSS_TIER_STEP: 18_000,
+  SWIFT_TIER_STEP: 8_000,
   BASE_INFLOW_PER_PULSE: { lianqi: 3_000, zhuji: 3_500, jindan: 4_500 },
   MAX_NEW_SPIRIT_RATIO_NUM: 3,
   MAX_NEW_SPIRIT_RATIO_DEN: 2,
   AUTO_FIRE_INTERVAL_PULSES: 2,
-  // At four pulses per second a default tier lasts 2.5 s off the top (6 s with gourd).
+  // At four pulses per second a default tier lasts 2.5 s off the top (5 s with retain).
   AUTO_DECAY_PER_PULSE: 1_200,
-  GOURD_DECAY_PER_PULSE: 500,
   MAX_HARD_CC_MS: 1500,
   CC_IMMUNITY_AFTER_MS: 1000,
   MAX_CHAIN_DEPTH: 4,
@@ -54,42 +52,35 @@ export const PASSIVE_PHYSICS = {
   WARN_PULSES: 12,
   ZONE_CAP_BP: 6_000,
   BOSS_ZONE_PERMILLE: 500,
-  SHALLOW_MAX_TIER: 6,
   /** 有效层 E(n)：1–5 阶每阶 1000‰，6–10 阶 600‰，11 阶起 300‰，总上限 9000‰。 */
   LAYER_STEPS: [[11, 300], [6, 600], [1, 1_000]] as const,
   LAYER_CAP: 9_000,
-  /** 浅口 / 深渊 对每阶线性增益的千分比。 */
-  SHALLOW_GAIN_PERMILLE: 600,
-  ABYSS_GAIN_PERMILLE: 1_500,
+  BREAKER_GAIN_PERMILLE: 1_350,
 } as const;
 const PP = PASSIVE_PHYSICS;
 
 export type PassiveTier = number; // 0..HARD_MAX_TIER；不复用 0..3 的 Tier
 export const ALL_GRACE_ARMED = 0b111;
 
-function cumTable(scale: (step: number) => number) {
+function cumTable() {
   const table = [0];
   for (let n = 1; n <= PP.HARD_MAX_TIER; n++) {
     const step = PP.FIRST_STEP + PP.STEP_GROWTH * (n - 1) +
       (n > PP.TAIL_FROM_TIER ? PP.TAIL_EXTRA * (n - PP.TAIL_FROM_TIER) : 0);
-    table.push(table[n - 1] + scale(step));
+    table.push(table[n - 1] + step);
   }
   return table;
 }
-const CUM = {
-  default: cumTable(step => step),
-  shallow: cumTable(step => step / 2),
-  // 深渊的 ×1.5 阶耗一律向下取整到 1 000 的整数倍。
-  abyss: cumTable(step => Math.floor(step * 3 / 2 / 1000) * 1000),
-} as const;
-const cumOf = (mod: ModId | null) => mod === 'shallow' ? CUM.shallow : mod === 'abyss' ? CUM.abyss : CUM.default;
+const CUM = cumTable();
+const SWIFT_CUM = CUM.map(total => Math.floor(total * .75 / 1000) * 1000);
+const cumOf = (mod: ModId | null) => mod === 'swift' ? SWIFT_CUM : CUM;
 
 export const isPassiveSlot = (slot: Pick<WheelSlot, 'art'>) => !!slot.art && ART[slot.art].kind === 'passive';
 /** 第 tier 阶的累计阶耗（毫点）。 */
 export function passiveCum(tier: number, mod: ModId | null): number {
   return cumOf(mod)[Math.max(0, Math.min(PP.HARD_MAX_TIER, Math.floor(tier)))];
 }
-export const passiveMaxTier = (mod: ModId | null) => mod === 'shallow' ? PP.SHALLOW_MAX_TIER : PP.HARD_MAX_TIER;
+export const passiveMaxTier = (_mod: ModId | null) => PP.HARD_MAX_TIER;
 export function passiveTierOf(slot: Pick<WheelSlot, 'chargeMilli' | 'mod'>): PassiveTier {
   const table = cumOf(slot.mod);
   let low = 0, high = passiveMaxTier(slot.mod);
@@ -106,12 +97,12 @@ export function passiveIntakeCap(tier: PassiveTier): number {
   for (const [from, cap] of PP.INTAKE_CAPS) if (tier >= from) return cap;
   return Infinity;
 }
-/** 离顶衰减（毫点/拍），已计入倒扣葫口 ×0.5。 */
+/** 离顶衰减（毫点/拍），已计入聚元纹 ×0.5。 */
 export function passiveDecay(tier: PassiveTier, mod: ModId | null): number {
   const base = Math.min(PP.DECAY_MAX, PP.DECAY_BASE + PP.DECAY_RAMP * Math.max(0, tier - PP.DECAY_KNEE));
-  return mod === 'gourd' ? Math.floor(base / 2) : base;
+  return mod === 'retain' ? Math.floor(base / 2) : base;
 }
-export const passiveGracePulses = (mod: ModId | null) => PP.GRACE_PULSES * (mod === 'gourd' ? 2 : 1);
+export const passiveGracePulses = (mod: ModId | null) => PP.GRACE_PULSES * (mod === 'retain' ? 2 : 1);
 export const passiveHardCap = (slot: Pick<WheelSlot, 'mod'>) => passiveCum(passiveMaxTier(slot.mod), slot.mod);
 /** 外来灵承接上限：cum(3)，玉壶 3 阶起为 cum(5)。 */
 export function passiveIntakeCeil(slot: Pick<WheelSlot, 'mod'>, vaseFloor: boolean): number {
@@ -128,12 +119,12 @@ export function effectiveLayersPermille(tier: PassiveTier): number {
   }
   return total;
 }
-/** 被动该件当前的线性增益（基点或毫点/拍），已计入浅口 ×0.6 / 深渊 ×1.5 与自身上限。 */
+/** 被动该件当前的线性增益（基点或毫点/拍），已计入破军纹 ×1.35 与自身上限。 */
 export function passiveGain(slot: Pick<WheelSlot, 'art' | 'mod' | 'chargeMilli'>): number {
   const def = slot.art ? ART[slot.art].passive : undefined;
   if (!def) return 0;
-  const scale = slot.mod === 'shallow' ? PP.SHALLOW_GAIN_PERMILLE : slot.mod === 'abyss' ? PP.ABYSS_GAIN_PERMILLE : 1000;
-  const cap = slot.mod === 'abyss' ? Math.floor(def.cap * PP.ABYSS_GAIN_PERMILLE / 1000) : def.cap;
+  const scale = slot.mod === 'breaker' ? PP.BREAKER_GAIN_PERMILLE : 1000;
+  const cap = Math.floor(def.cap * scale / 1000);
   return Math.min(cap, Math.floor(def.perLayer * effectiveLayersPermille(passiveTierOf(slot)) * scale / 1_000_000));
 }
 /** 下一里程碑（3/5/8）或 null。 */
@@ -202,9 +193,7 @@ export function createSlots(setup: readonly SlotSetup[] = []): Slots {
 }
 
 export function tierStep(slot: Pick<WheelSlot, 'mod'>): number {
-  if (slot.mod === 'shallow') return WHEEL_PHYSICS.SHALLOW_TIER_STEP;
-  if (slot.mod === 'abyss') return WHEEL_PHYSICS.ABYSS_TIER_STEP;
-  return WHEEL_PHYSICS.DEFAULT_TIER_STEP;
+  return slot.mod === 'swift' ? WHEEL_PHYSICS.SWIFT_TIER_STEP : WHEEL_PHYSICS.DEFAULT_TIER_STEP;
 }
 
 type CapView = Pick<WheelSlot, 'mod'> & Partial<Pick<WheelSlot, 'art' | 'chargeMilli' | 'maxTier'>>;

@@ -1,7 +1,7 @@
 // Only the Web workbench imports this module. Trials have their own profile, RNG and command log.
 import { Battle, type BattleSetup, type BattleSpec, type Enemy } from '../core/battle.js';
 import type { RelicStacks } from '../core/bus.js';
-import { isPassiveArt, PASSIVE_FORBIDDEN_MODS, RELIC } from '../core/content.js';
+import { isPassiveArt, RELIC } from '../core/content.js';
 import { RELIC_IDS, type ArtId, type BodyId, type ModId, type NodeId, type RealmId, type RelicId, type UltId } from '../core/ids.js';
 import { createMap, isFight } from '../core/map.js';
 import { createStreams } from '../core/rng.js';
@@ -17,7 +17,6 @@ export const TRIAL_TIERS = [3, 5, 8, 10] as const;
 export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'boss'] as const;
 
 export function trialSlot(art: ArtId | null, mod: ModId | null = null, honed = false, maxTier: MaxTier = 3) {
-  if (isPassiveArt(art) && mod && PASSIVE_FORBIDDEN_MODS.includes(mod)) mod = null;
   if (!art || isPassiveArt(art)) maxTier = 3;
   return { art, mod, honed: !!art && honed, maxTier };
 }
@@ -38,46 +37,46 @@ const slot = trialSlot;
 export const PRESETS: (Loadout & { name: string; hint: string })[] = [
   {
     name: '剑碑·雷旗双被动体验', hint: '飞剑坐顶，来回拨盘引雷，点雷印收尾。', bodyId: 'leigu', realm: 'jindan',
-    slots: [slot('sword', 'twin', true), slot('swordStele', 'gourd'), slot('greatsword', 'abyss'),
-      slot('thunderBanner', 'gourd', true), slot('thunder', 'backflow')],
+    slots: [slot('sword', 'wellspring', true), slot('swordStele', 'retain'), slot('greatsword', 'breaker'),
+      slot('thunderBanner', 'retain', true), slot('thunder', 'retain')],
     relics: { splitSword: 2, thunderBell: 1, thunderCore: 1, arcRing: 1 },
   },
   {
-    name: '玉壶溢流·高频飞剑', hint: '飞剑坐顶蓄满浅口窍，让溢灵沿邻槽传递。', bodyId: 'sanxiu', realm: 'jindan',
-    slots: [slot('sword', 'shallow', true), slot('fire', 'twin'), slot('riverVase', 'gourd', true),
-      slot('ladle', 'backflow'), slot('swordStele', 'gourd')],
+    name: '玉壶溢流·高频飞剑', hint: '飞剑坐顶借疾灵纹快速蓄满，让溢灵沿邻槽传递。', bodyId: 'sanxiu', realm: 'jindan',
+    slots: [slot('sword', 'swift', true), slot('fire', 'wellspring'), slot('riverVase', 'retain', true),
+      slot('ladle', 'retain'), slot('swordStele', 'retain')],
     relics: { splitSword: 3, pierceFeather: 2, swordManual: 1, twinChannel: 2, chainClasp: 3 },
   },
   {
     name: '镇碑红封·爆发破甲', hint: '等重甲露出破绽，亲点重剑，观察镇碑回灌。', bodyId: 'sanxiu', realm: 'zhuji',
-    slots: [slot('greatsword', 'abyss', true), slot('sealStele', 'gourd', true), slot('stamp', 'hover'),
-      slot('bell'), slot('fire', 'lock')],
+    slots: [slot('greatsword', 'breaker', true), slot('sealStele', 'retain', true), slot('stamp', 'ward'),
+      slot('bell'), slot('fire', 'ward')],
     relics: { quakeDrum: 2, triBell: 1, bridge: 1 },
   },
   {
     name: '龟甲反震·稳健守阵', hint: '玉钟护阵，放妖兽近身，留意破盾反震。', bodyId: 'yaotong', realm: 'zhuji',
-    slots: [slot('bell', 'twin', true), slot('turtleShell', 'gourd', true), slot('pearl', 'hover'),
-      slot('fire'), slot('greatsword', 'backflow')],
+    slots: [slot('bell', 'wellspring', true), slot('turtleShell', 'retain', true), slot('pearl', 'ward'),
+      slot('fire'), slot('greatsword', 'retain')],
     relics: { stoneLion: 3, chainClasp: 1, quakeDrum: 1 },
   },
   {
     name: '三红封齐射·极致核爆', hint: '三枚红封蓄满后，亲点任意一枚同时释放。', bodyId: 'sanxiu', realm: 'jindan',
-    slots: [slot('greatsword', 'abyss', true), slot('thunder', 'abyss', true), slot('sealStele', 'gourd', true),
-      slot('sword', 'twin'), slot('stamp', 'abyss', true)],
+    slots: [slot('greatsword', 'breaker', true), slot('thunder', 'breaker', true), slot('sealStele', 'retain', true),
+      slot('sword', 'wellspring'), slot('stamp', 'breaker', true)],
     relics: { volley: 1, quakeDrum: 2, thunderCore: 2, arcRing: 1, bridge: 1 },
   },
   {
-    name: '青莲铜印·稳抗首领远攻', hint: '铜印打断读条，弹幕逼近时用青莲护盾清弹回血。',
+    name: '青莲铜印·稳抗首领远攻', hint: '铜印打断读条，弹幕逼近时用青莲金身弹反回血。',
     bodyId: 'sanxiu', ultId: 'qinglian', realm: 'zhuji',
-    slots: [slot('bell', 'twin', true), slot('stamp', 'hover', true), slot('turtleShell', 'gourd'),
-      slot('sword'), slot('greatsword', 'backflow')],
+    slots: [slot('bell', 'wellspring', true), slot('stamp', 'ward', true), slot('turtleShell', 'retain'),
+      slot('sword'), slot('greatsword', 'retain')],
     relics: { stoneLion: 2, quakeDrum: 1, chainClasp: 1 },
   },
   {
     name: '万法归元·全盘双倍爆发', hint: '先开万法归元，让飞剑与离火阵加速，再点重剑破甲。',
     bodyId: 'sanxiu', ultId: 'wanfa', realm: 'jindan',
-    slots: [slot('sword', 'twin', true), slot('fire', 'gourd', true), slot('swordStele', 'gourd'),
-      slot('bell'), slot('greatsword', 'abyss', true)],
+    slots: [slot('sword', 'wellspring', true), slot('fire', 'retain', true), slot('swordStele', 'retain'),
+      slot('bell'), slot('greatsword', 'breaker', true)],
     relics: { splitSword: 3, pierceFeather: 2, twinChannel: 2, swordManual: 1 },
   },
 ];
@@ -119,7 +118,7 @@ export class TrialBattle extends Battle {
         }
       }
     }
-    // Pointer events run between synchronous frames. Resolve auto-bursts, kills and pearl guard as in a real cast.
+    // Pointer events run between synchronous frames. Rebase the ledger and update the pearl guard.
     this.consumeWheelEvents(wheel.rebaseCharges());
     this.syncBreakWindow();
   }

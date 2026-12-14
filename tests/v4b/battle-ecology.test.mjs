@@ -53,9 +53,9 @@ test('heavy armor shrugs off the whole volley, a red sword interrupts and shatte
     assert.ok(armored.controlledUntil >= battle.elapsedMs + 1000);
     assert.equal(battle.stats.interrupts, 1);
   }
-  const abyss = field([{ art: 'sword', mod: 'abyss', chargeMilli: 54_000 }]);
-  const enemy = abyss.spawn('golem', 2);
-  abyss.step(.68);
+  const breaker = field([{ art: 'sword', mod: 'breaker', chargeMilli: 36_000 }]);
+  const enemy = breaker.spawn('golem', 2);
+  breaker.step(.68);
   assert.equal(enemy.armor, 0);
 });
 

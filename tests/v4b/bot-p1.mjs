@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { assertLedger } from '../../build/v4b/core/bus.js';
 import { createStreams, random } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
@@ -103,7 +104,11 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const count = 24;
   for (const style of ['idle', 'light', 'random', 'rotation']) {
-    const runs = Array.from({ length: count }, (_, i) => playFirstRun(i + 1, { style }).run.state);
+    const runs = Array.from({ length: count }, (_, i) => {
+      const { run } = playFirstRun(i + 1, { style });
+      run.drainLedgers().forEach(assertLedger);
+      return run.state;
+    });
     const mean = read => (runs.reduce((sum, state) => sum + read(state), 0) / count).toFixed(2);
     const wins = runs.filter(state => state.settlement?.won).length;
     const lost = mean(state => state.battleReports.reduce((sum, battle) => sum + battle.wallLost, 0));

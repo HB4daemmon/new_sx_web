@@ -35,18 +35,11 @@ export const PASSIVE_PROC_IDS = [
 ] as const;
 export type PassiveProcId = typeof PASSIVE_PROC_IDS[number];
 
-/** 槽位拓窍 (07 §四 subset). */
-export const MOD_IDS = [
-  'shallow',  // 浅口窍
-  'abyss',    // 深渊窍
-  'twin',     // 双溢窍
-  'lock',     // 锁灵封
-  'burst',    // 破封口
-  'backflow', // 回流底
-  'hover',    // 悬封匣
-  'gourd',    // 倒扣葫口
-] as const;
-export type ModId = typeof MOD_IDS[number];
+/** 全槽通用灵纹。 */
+export const MOD_IDS = ['swift', 'breaker', 'retain', 'wellspring', 'ward'] as const;
+// 渲染层过渡期仍会比较旧标识。品牌类型只允许比较，旧字符串不能赋值或通过 MOD_IDS 校验。
+type RetiredModId = string & { readonly retiredMod: unique symbol };
+export type ModId = typeof MOD_IDS[number] | RetiredModId;
 
 /** 修仙奇珍 (07 §五 subset: first-run unlocks + everything the four ledgers need). */
 export const RELIC_IDS = [

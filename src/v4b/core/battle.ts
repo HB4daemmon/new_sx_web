@@ -1,7 +1,7 @@
 import { ART, BANNER_CAST, BELL_MIN_Z, BOSS_CAST, BOSS_WINDUP_MS, FIRE_MIN_Z, FOX_DASH } from './content.js';
 import { ENEMIES as BASE_ENEMIES } from './data.js';
 import { DAO_BREAK_DAMAGE, DAO_MS, DAO_STAGES, DAO_STELE, DAO_TIDE, daoTide, daoTideHp } from './dao.js';
-import type { ArtId, BossSkillId, EnemyId } from './ids.js';
+import type { ArtId, BossSkillId, EnemyId, UltId } from './ids.js';
 import {
   assertLedger, Wheel, type BusEvent, type CastKind, type EffectId, type ProjectileKind, type TickLedger,
   type WheelCommand, type WheelSetup,
@@ -121,6 +121,7 @@ export interface Enemy {
   slowUntil: number;
   dashUntil: number;
   vulnerableUntil: number;
+  zixiaoUntil: number;
   nextActionMs: number;
   nextGateAttackMs: number;
   breakUntil: number;
@@ -130,6 +131,7 @@ export interface Enemy {
   weakenUntil: number;
   burnUntil: number;
   burnNextMs: number;
+  burnSource?: Pick<Attack, 'slotIdx' | 'zoneBp' | 'statusBp'>;
   shockUntil: number;
   silhouetteIndex: number;
   telegraphedArt: ArtId | null;
@@ -148,8 +150,7 @@ interface Attack extends Cause {
   thunder?: boolean;
   castKind?: CastKind;
   slotIdx?: SlotIndex;
-  rowImpact?: boolean;
-  narrowLane?: number;
+  statusBp?: number;
   /** 势区加成（基点），只在命中时乘一次；对首领减半。派生弹继承，不重复乘。 */
   zoneBp?: number;
   extraPierce?: number;
@@ -190,7 +191,6 @@ export interface EnemyProjectile {
 
 interface Zone extends Attack {
   lane: number;
-  targetUid?: number;
   untilMs: number;
   nextMs: number;
 }
@@ -204,6 +204,7 @@ export interface InkCloud {
 
 export type BattleEvent =
   | BusEvent
+  | { type: 'dantianDomain'; ult: UltId; untilMs: number }
   | { type: 'spawn'; uid: number; kind: EnemyId; lane: number }
   | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
       projectileKind: ProjectileKind }
@@ -243,6 +244,10 @@ export class Battle {
   readonly gateMaxHp: number;
   readonly spec: BattleSpec;
   elapsedMs = 0;
+  invincibleUntil = 0;
+  timeStopUntil = 0;
+  omniChargeUntil = 0;
+  swordDomainUntil = 0;
   gateHp: number;
   shield: number;
   buffs = { ...NO_FURY };
@@ -449,6 +454,7 @@ export class Battle {
   advanceFrame() {
     if (this.outcome) return;
     this.trackPearl();
+    const stopped = this.elapsedMs < this.timeStopUntil;
     this.elapsedMs += FRAME_MS;
     this.syncStatuses();
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
@@ -457,13 +463,22 @@ export class Battle {
       this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield);
     }
     if (this.dao) this.daoFrame();
-    this.callBossAdds();
+    if (stopped) this.nextBossCallMs += FRAME_MS;
+    else this.callBossAdds();
     this.pace();
     if (!this.enemies.length) this.stats.idleMs += FRAME_MS;
     this.guardGate();
-    this.advanceEnemies();
-    this.advanceEnemyProjectiles();
-    this.advanceClouds();
+    this.advanceEnemies(stopped);
+    if (stopped) {
+      for (const shot of this.enemyProjectiles) {
+        shot.bornMs += FRAME_MS;
+        shot.arriveMs += FRAME_MS;
+      }
+      for (const cloud of this.clouds) if (cloud.status === 'gathering') cloud.strikeMs += FRAME_MS;
+    } else {
+      this.advanceEnemyProjectiles();
+      this.advanceClouds();
+    }
     this.advanceProjectiles();
     this.advanceZones();
     const pulseDue = this.elapsedMs % P.PULSE_INTERVAL_MS === 0;
@@ -555,12 +570,8 @@ export class Battle {
     }
     wheel.inflowBp = this.buffs.inflowBp - (debuffs.erodeUntil ? 3500 : 0);
     wheel.autoSpeedMult = this.buffs.autoSpeedMult;
-    if (wheel.sealedSlot !== debuffs.sealedSlot) {
-      wheel.sealedSlot = debuffs.sealedSlot;
-      wheel.breakWindow = this.breakWindow;
-      const ledger = wheel.resolveExpiredBursts();
-      if (ledger) this.consumeWheelEvents(ledger);
-    }
+    wheel.omniChargeActive = elapsedMs < this.omniChargeUntil;
+    wheel.sealedSlot = debuffs.sealedSlot;
   }
 
   private fury(duration: number, dmgBp: number, inflowBp: number, autoSpeedMult = 1) {
@@ -596,12 +607,7 @@ export class Battle {
   }
 
   protected syncBreakWindow() {
-    const wasOpen = this.wheel.breakWindow;
     this.wheel.breakWindow = this.breakWindow;
-    if (wasOpen && !this.wheel.breakWindow && this.gateHp > 0) {
-      const ledger = this.wheel.resolveExpiredBursts();
-      if (ledger) this.consumeWheelEvents(ledger);
-    }
   }
 
   spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0): Enemy {
@@ -613,7 +619,7 @@ export class Battle {
       uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp, armor: def.armor,
       hitShield: Math.max(0, Math.floor(hitShield)),
       carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? 12 : 2 },
-      controlledUntil: 0, immuneUntil: 0, slowUntil: 0, dashUntil: 0, vulnerableUntil: 0,
+      controlledUntil: 0, immuneUntil: 0, slowUntil: 0, dashUntil: 0, vulnerableUntil: 0, zixiaoUntil: 0,
       nextActionMs: this.elapsedMs + (kind === 'fox' ? FOX_DASH.intervalMs : kind === 'banner' ? 3400 : 4000),
       castSkill: null, castStartMs: 0, frenzyUntil: 0, weakenUntil: 0, burnUntil: 0, burnNextMs: 0, shockUntil: 0,
       breakUntil: 0, silhouetteIndex: 0, telegraphedArt: null, summons: 0, nextGateAttackMs: 0,
@@ -748,7 +754,7 @@ export class Battle {
         continue;
       }
       this.enemyProjectiles.splice(index, 1);
-      const blocked = this.shield > 0;
+      const blocked = this.shield > 0 || this.elapsedMs < this.invincibleUntil;
       this.events.push({ type: 'enemyImpact', lane: shot.lane, z: 1, blocked });
       this.damageGate(shot.damage, shot.lane);
       if (!blocked && shot.debuff && !this.dao) this.inflict(shot.debuff);
@@ -772,13 +778,27 @@ export class Battle {
     this.events.push({ type: 'telegraph', uid: enemy.uid, art: enemy.telegraphedArt, untilMs: enemy.breakUntil });
   }
 
-  private advanceEnemies() {
+  private advanceEnemies(stopped: boolean) {
     for (const enemy of [...this.enemies]) {
       if (enemy.hp <= 0) continue; // Earlier gate recoil can clear this lane mid-frame.
       if (enemy.burnNextMs && enemy.burnNextMs <= this.elapsedMs && this.elapsedMs <= enemy.burnUntil) {
         enemy.burnNextMs += 500;
-        this.hit(enemy, { ...this.wheel.cause(), src: 'fire', power: 15, burnTick: true });
+        const source = enemy.burnSource;
+        const breaker = source?.slotIdx !== undefined && this.wheel.slots[source.slotIdx].mod === 'breaker';
+        this.hit(enemy, { ...this.wheel.cause(), ...source, src: 'fire', power: breaker ? 15 * 1.35 : 15,
+          armorBreak: Number(breaker), burnTick: true });
         if (enemy.hp <= 0) continue;
+      }
+      if (stopped) {
+        if (enemy.breakUntil) {
+          enemy.breakUntil += FRAME_MS;
+          enemy.castStartMs += FRAME_MS;
+        }
+        enemy.nextActionMs += FRAME_MS;
+        if (enemy.nextGateAttackMs) enemy.nextGateAttackMs += FRAME_MS;
+        if (enemy.dashUntil) enemy.dashUntil += FRAME_MS;
+        if (enemy.frenzyUntil) enemy.frenzyUntil += FRAME_MS;
+        continue;
       }
       const def = ENEMIES[enemy.kind];
       const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
@@ -840,6 +860,7 @@ export class Battle {
   }
 
   protected damageGate(damage: number, lane: number) {
+    if (this.elapsedMs < this.invincibleUntil) return;
     if (this.dao && this.shield <= 0) return; // 问道试剑：阵门无敌，护盾仍可被击碎以触发反震
     if (this.shield > 0) {
       this.shield--;
@@ -910,20 +931,17 @@ export class Battle {
     let power = ART[art].power * scale;
     if (this.wheel.slots[slotIdx].honed) power *= 1.25;
     if (castKind === 'projection') power *= 0.65;
-    if (mod === 'abyss') power *= 1.45;
+    const breaker = Number(mod === 'breaker');
+    if (breaker) power *= 1.35;
     const zoneBp = event.zoneBp ?? 0;
     const attack: Attack = {
       originCausalId: event.originCausalId, chainDepth: event.chainDepth, src: art, power, castKind, slotIdx, zoneBp,
-      armorBreak: tier === 3 ? 1 : 0, rowImpact: mod === 'abyss', minZ,
-      narrowLane: mod === 'shallow' && art === 'sword' ? target?.lane : undefined,
+      armorBreak: Number(tier === 3) + breaker, minZ, statusBp: this.wheel.passiveBuffs().statusBp,
     };
-    const inArea = mod === 'shallow' ? (enemy: Enemy) => enemy.uid === target?.uid :
-      mod === 'abyss' ? (enemy: Enemy) => enemy.lane === target?.lane : undefined;
     const projectileKind = !castKind ? 'echo' : castKind === 'projection' ? 'projection' : 'main';
     const full = tier >= (this.wheel.slots[slotIdx].maxTier ?? 3);
     // 定风珠在全屏控制命中时逐个破招，避免先行眩晕截短冰封。
-    const hover = mod === 'hover' && tier >= 2 && art === 'greatsword';
-    const interrupted = castKind === 'player_manual' && (full || hover) && art !== 'pearl' ?
+    const interrupted = castKind === 'player_manual' && full && art !== 'pearl' ?
       this.interrupt(slotIdx, target, attack) : undefined;
     switch (art) {
       case 'sword':
@@ -939,13 +957,12 @@ export class Battle {
         const aim = target ?? this.primary();
         if (!aim) break;
         const center = aim.lane;
-        const lanes = inArea || tierPower === 1 ? [center] : tierPower === 2 ? [center, (center + 1) % 3] : [0, 1, 2];
+        const lanes = tierPower === 1 ? [center] : tierPower === 2 ? [center, (center + 1) % 3] : [0, 1, 2];
         const fire = { ...attack, slowMs: 900 };
         this.events.push({ type: 'fireField', lanes });
-        this.sweep(fire, inArea ?? (enemy => lanes.includes(enemy.lane)));
+        this.sweep(fire, enemy => lanes.includes(enemy.lane));
         if (this.wheel.slots[slotIdx].honed) this.zones.push({
           ...fire, power: power * 0.6, knock: 0.03, lane: center,
-          targetUid: mod === 'shallow' ? aim.uid : undefined,
           untilMs: this.elapsedMs + 500, nextMs: this.elapsedMs + 500,
         });
         break;
@@ -954,21 +971,18 @@ export class Battle {
         if (tier >= 2 && ++this.bellCasts[slotIdx] % 2 === 0 && this.bellShields < 2 && this.addShield(1)) {
           this.bellShields++;
         }
-        this.sweep({ ...attack, knock: tier === 3 ? .19 : .1 }, inArea);
+        this.sweep({ ...attack, knock: tier === 3 ? .19 : .1 });
         if (tier === 3) this.clearShots(shot => shot.kind === 'normal' && shot.z >= .55);
         break;
       case 'greatsword':
-        if (!this.hitCloud(attack) && target) this.hit(target, { ...attack, armorBreak: 2, knock: .16 });
+        if (!this.hitCloud(attack) && target) this.hit(target, { ...attack, armorBreak: 2 + breaker, knock: .16 });
         break;
       case 'thunder':
-        this.thunder({ ...attack, armorBreak: 2 }, tierPower * 3, { chain: true, interrupted });
+        this.thunder({ ...attack, armorBreak: 2 + breaker }, tierPower * 3, { chain: true, interrupted });
         break;
       case 'pearl': {
         const ccMs = [800, 1200, 1500][tierPower - 1];
-        // 拓窍只收窄直伤，定身与消弹仍覆盖全场。
-        for (const enemy of this.targetList()) {
-          this.hit(enemy, { ...attack, ccMs, power: !inArea || inArea(enemy) ? power : 0 });
-        }
+        for (const enemy of this.targetList()) this.hit(enemy, { ...attack, ccMs });
         this.hitCloud(attack);
         this.clearShots(shot => tier >= 2 || shot.z >= .4);
         break;
@@ -982,7 +996,7 @@ export class Battle {
         }
         break;
       case 'pipe':
-        if (power) this.launch(target, { ...attack, armorBreak: 2 }, projectileKind);
+        if (power) this.launch(target, { ...attack, armorBreak: 2 + breaker }, projectileKind);
         break;
       case 'ladle':
         if (castKind !== 'projection') this.addShield(1);
@@ -1008,7 +1022,10 @@ export class Battle {
     if (!enemy) return;
     this.completeBreak(enemy, slotIdx, attack.src === 'greatsword' ? 1200 : 750);
     // 符盾挡下打断的额外破甲伤害，不能让一记重斩拆掉两层。
-    if (!enemy.hitShield) this.hit(enemy, { ...attack, armorBreak: 2, power: 55 });
+    if (!enemy.hitShield) {
+      const breaker = this.wheel.slots[slotIdx].mod === 'breaker';
+      this.hit(enemy, { ...attack, armorBreak: breaker ? 3 : 2, power: breaker ? 55 * 1.35 : 55 });
+    }
     return enemy;
   }
 
@@ -1040,19 +1057,16 @@ export class Battle {
 
   private castEffect(event: Extract<BusEvent, { effect: EffectId }>) {
     const { effect, count, amountMilli, slotIdx } = event;
-    const attack: Attack = { ...event, src: effect, power: 26, slotIdx };
     const buffs = this.wheel.passiveBuffs();
-    const thunderZone = Math.min(PP.ZONE_CAP_BP, buffs.thunderBp);
-    const swordZone = Math.min(PP.ZONE_CAP_BP, buffs.swordBp);
+    const attack: Attack = { ...event, src: effect, power: 26, slotIdx };
+    const zone = { zoneBp: buffs.allBp + buffs.statusBp, statusBp: buffs.statusBp };
     switch (effect) {
       case 'lightning':
-        this.thunder({ ...attack, power: 64, armorBreak: 1, zoneBp: thunderZone }, count, { lane: slotIdx % 3 });
+        this.thunder({ ...attack, power: 64, armorBreak: 1, ...zone }, count, { lane: slotIdx % 3 });
         break;
       case 'zixiao': {
-        if (this.wheel.usesMomentum) {
-          this.thunder({ ...attack, power: 85, armorBreak: 1, zoneBp: thunderZone }, count, { lane: slotIdx % 3 });
-          break;
-        }
+        this.timeStopUntil = this.elapsedMs + (this.wheel.usesMomentum ? 1500 : 2500);
+        this.events.push({ type: 'dantianDomain', ult: effect, untilMs: this.timeStopUntil });
         let target: Enemy | undefined;
         for (let i = 0; i < count; i++) {
           if (!target || target.hp <= 0) {
@@ -1060,47 +1074,60 @@ export class Battle {
               this.enemies.find(enemy => enemy.breakUntil > this.elapsedMs) ?? this.primary();
           }
           if (!target) break;
-          this.hit(target, { ...attack, thunder: true, power: 95, armorBreak: 2, zoneBp: thunderZone });
+          this.hit(target, { ...attack, thunder: true, power: 95, armorBreak: 2, ...zone });
         }
         break;
       }
-      case 'qinglian':
-        this.addShield(3);
+      case 'qinglian': {
+        this.invincibleUntil = this.elapsedMs + 4000;
+        this.events.push({ type: 'dantianDomain', ult: effect, untilMs: this.invincibleUntil });
+        for (const shot of this.enemyProjectiles) {
+          const target = this.enemies.find(enemy => enemy.uid === shot.casterUid) ??
+            this.enemies.find(enemy => isBoss(enemy.kind)) ?? this.primary();
+          if (target) this.launch(target, { ...attack, power: 95, armorBreak: 2 }, 'echo', false, shot);
+        }
         this.clearShots();
-        this.restoreGateHp(14);
-        this.sweep({ ...attack, power: 0, knock: .14 });
+        this.restoreGateHp(12);
+        this.sweep({ ...attack, power: 0, knock: .15 });
+        break;
+      }
+      case 'ward':
+        this.addShield(1);
+        this.sweep({ ...attack, power: 0, knock: .14, minZ: .45 });
         break;
       case 'wanfa':
-        this.fury(6000, 4000, 3500, 2);
+        this.omniChargeUntil = this.elapsedMs + 5000;
+        this.events.push({ type: 'dantianDomain', ult: effect, untilMs: this.omniChargeUntil });
+        this.fury(5000, 4000, 0, 2);
         break;
       case 'arcRing':
-        this.sweep({ ...attack, power: (amountMilli ?? 0) / 1000 * 3, armorBreak: 2, thunder: true, zoneBp: thunderZone });
+        this.sweep({ ...attack, power: (amountMilli ?? 0) / 1000 * 3, armorBreak: 2, thunder: true, ...zone });
         break;
       case 'swordGleam':
       case 'swordShard': {
         const stele = this.wheel.passiveOf('swordStele');
         const shard = effect === 'swordShard';
-        this.launch(this.primary(), { ...attack, power: shard ? 16 : 18, armorBreak: shard ? 1 : 0, zoneBp: swordZone,
+        this.launch(this.primary(), { ...attack, power: shard ? 16 : 18, armorBreak: shard ? 1 : 0, ...zone,
           extraPierce: shard && stele && stele.tier >= 8 ? 1 : 0 });
         break;
       }
       case 'swordRain': {
         const honed = this.wheel.passiveOf('swordStele')?.honed ?? false;
         const targets = this.targetList();
-        // 剑雨不享受势区；分落不同目标，继承穿云灵翎。
+        // 分落不同目标，继承穿云灵翎。
         for (let i = 0; i < count; i++) {
-          this.launch(targets[i % Math.max(1, targets.length)], { ...attack, power: 36, armorBreak: honed ? 2 : 1 });
+          this.launch(targets[i % Math.max(1, targets.length)], { ...attack, power: 36, armorBreak: honed ? 2 : 1, ...zone });
         }
         break;
       }
       case 'dragBolt':
-        this.thunder({ ...attack, power: 30, armorBreak: 1, zoneBp: thunderZone }, 1, { lane: slotIdx % 3 });
+        this.thunder({ ...attack, power: 30, armorBreak: 1, ...zone }, 1, { lane: slotIdx % 3 });
         break;
       case 'heavenBolt': {
         const banner = this.wheel.passiveOf('thunderBanner');
         const honed = banner?.honed ?? false;
         const focus = honed ? this.lockId ?? this.enemies.find(enemy => enemy.breakUntil > this.elapsedMs)?.uid : undefined;
-        const bolt = { ...attack, power: 36, armorBreak: honed ? 2 : 1, zoneBp: thunderZone };
+        const bolt = { ...attack, power: 36, armorBreak: honed ? 2 : 1, ...zone };
         const struck = this.thunder(bolt, 1, { onlyUid: focus });
         const first = this.enemies.find(enemy => struck.has(enemy.uid));
         if (banner && banner.tier >= 8 && first) {
@@ -1111,10 +1138,10 @@ export class Battle {
         break;
       }
       case 'thunderPool':
-        this.sweep({ ...attack, power: 24, armorBreak: 2, thunder: true, zoneBp: thunderZone });
+        this.sweep({ ...attack, power: 24, armorBreak: 2, thunder: true, ...zone });
         break;
       case 'sealQuake':
-        this.sweep({ ...attack, power: 30, knock: 0.05, armorBreak: 1 });
+        this.sweep({ ...attack, power: 30, knock: 0.05, armorBreak: 1, ...zone });
         break;
       case 'sealCrush':
         for (const enemy of this.targetList()) {
@@ -1128,7 +1155,7 @@ export class Battle {
         const lane = Math.round((amountMilli ?? 0) / 1000);
         const all = this.wheel.passiveTier(slotIdx) >= 8;
         this.clearShots(shot => all || shot.lane === lane);
-        this.sweep({ ...attack, power: 50, knock: 0.1, armorBreak: 1 }, enemy => all || enemy.lane === lane);
+        this.sweep({ ...attack, power: 50, knock: 0.1, armorBreak: 1, ...zone }, enemy => all || enemy.lane === lane);
         break;
       }
       case 'turtleMend':
@@ -1156,6 +1183,8 @@ export class Battle {
         this.sweep({ ...attack, power: count * 25, armorBreak: 2 });
         break;
       case 'guiyuan':
+        this.swordDomainUntil = this.elapsedMs + 4000;
+        this.events.push({ type: 'dantianDomain', ult: effect, untilMs: this.swordDomainUntil });
         this.sweep({ ...attack, power: count * 45, armorBreak: 1 });
         break;
       case 'swordManual':
@@ -1167,11 +1196,15 @@ export class Battle {
           this.launch(targets[i % targets.length], { ...attack, chainDepth: attack.chainDepth + 1 });
         }
         break;
-      case 'jiuzhuan':
-        if (this.wheel.bodyId !== 'yaotong') {
-          this.sweep({ ...attack, power: 90, armorBreak: 2, minZ: .55 });
+      case 'jiuzhuan': {
+        const victims = this.enemies.filter(enemy => !isBoss(enemy.kind) && enemy.uid !== this.dao?.steleUid)
+          .sort((a, b) => a.hp - b.hp || a.uid - b.uid).slice(0, 3);
+        for (const victim of victims) {
+          this.hit(victim, { ...attack, power: victim.hp });
+          this.addShield(1);
         }
         break;
+      }
       case 'thunderArc':
         break;
     }
@@ -1209,9 +1242,9 @@ export class Battle {
     this.hitCloud(attack);
   }
 
-  private launch(target: Enemy | undefined, attack: Attack, projectileKind: ProjectileKind = 'echo', returning = false) {
+  private launch(target: Enemy | undefined, attack: Attack, projectileKind: ProjectileKind = 'echo', returning = false, reflected?: EnemyProjectile) {
     if (attack.chainDepth > P.MAX_CHAIN_DEPTH) return;
-    const cloudIndex = this.cloudLock;
+    const cloudIndex = reflected || attack.src === 'guiyuan' ? null : this.cloudLock;
     if (!target && cloudIndex === null) return;
     const count = this.projectileCounts.get(attack.originCausalId) ?? 0;
     if (attack.chainDepth && count >= P.MAX_PROJECTILES_PER_CAUSAL) {
@@ -1225,7 +1258,8 @@ export class Battle {
     const targetUid = cloudIndex === null ? target?.uid ?? null : null;
     this.projectiles.push({
       ...attack, uid, projectileKind, targetUid, cloudIndex,
-      lane, z: 1, fromLane: 1, toLane: lane, fromZ: 1,
+      lane: reflected?.lane ?? lane, z: reflected?.z ?? 1, fromLane: reflected?.lane ?? 1, toLane: lane,
+      fromZ: reflected?.z ?? 1,
       bornMs: this.elapsedMs, arriveMs: this.elapsedMs + 180,
       bounces: this.wheel.stacks('prism'), pierce: this.wheel.stacks('pierceFeather') + (attack.extraPierce ?? 0),
       returning: returning && this.wheel.stacks('whirlTassel') > 0,
@@ -1260,20 +1294,15 @@ export class Battle {
       }
       if (progress < 1) { flying.push(projectile); continue; }
       const cloudHit = projectile.cloudIndex !== null && this.hitCloud(projectile, projectile.cloudIndex);
-      const narrowLane = projectile.narrowLane;
       // 齐射途中目标已死，余剑只顺势刺向同路。折射和回旋仍可跨路。
-      const retargetLane = narrowLane ?? (projectile.src === 'sword' ? projectile.toLane : undefined);
+      const retargetLane = projectile.src === 'sword' ? projectile.toLane : undefined;
       const victim = cloudHit ? undefined : target ?? (retargetLane === undefined ? this.primary() :
         this.targetList().find(enemy => enemy.lane === retargetLane));
       if (!victim && !cloudHit && retargetLane !== undefined) continue;
       if (victim) {
-        if (projectile.rowImpact) {
-          for (const enemy of this.targetList()) if (enemy.lane === victim.lane) this.hit(enemy, projectile);
-        } else {
-          this.hit(victim, projectile);
-          const behind = this.targetList().filter(enemy => enemy.lane === victim.lane && enemy.z < victim.z);
-          for (const enemy of behind.slice(0, projectile.pierce)) this.hit(enemy, { ...projectile, power: projectile.power * 0.65 });
-        }
+        this.hit(victim, projectile);
+        const behind = this.targetList().filter(enemy => enemy.lane === victim.lane && enemy.z < victim.z);
+        for (const enemy of behind.slice(0, projectile.pierce)) this.hit(enemy, { ...projectile, power: projectile.power * 0.65 });
       }
       const incomingLane = projectile.viaLane ?? projectile.fromLane;
       const incomingZ = projectile.viaZ ?? projectile.fromZ;
@@ -1282,9 +1311,7 @@ export class Battle {
       const wallZ = projectile.z + (wall - projectile.lane) * (projectile.z - incomingZ) / dx;
       const bounces = projectile.bounces > 0 && dx !== 0 && wallZ >= 0 && wallZ <= 1;
       if (bounces || projectile.returning) {
-        const remaining = this.targetList().filter(enemy => narrowLane === undefined || enemy.lane === narrowLane);
-        const next = remaining.find(enemy => enemy.uid !== victim?.uid) ??
-          (narrowLane === undefined ? this.primary() : remaining[0]);
+        const next = this.targetList().find(enemy => enemy.uid !== victim?.uid) ?? this.primary();
         if (!next) continue;
         flying.push({
           ...projectile, targetUid: next.uid, cloudIndex: null, fromLane: projectile.lane,
@@ -1302,7 +1329,7 @@ export class Battle {
     for (const zone of this.zones) {
       if (zone.nextMs > this.elapsedMs || zone.untilMs < this.elapsedMs) continue;
       zone.nextMs += 250;
-      this.sweep(zone, enemy => zone.targetUid === undefined ? enemy.lane === zone.lane : enemy.uid === zone.targetUid);
+      this.sweep(zone, enemy => enemy.lane === zone.lane);
     }
     this.zones = this.zones.filter(zone => zone.untilMs > this.elapsedMs);
   }
@@ -1326,6 +1353,11 @@ export class Battle {
 
   private hit(enemy: Enemy, attack: Attack) {
     if (enemy.z < (attack.minZ ?? 0) || !this.enemies.includes(enemy)) return;
+    // 雷旗在命中前读取目标状态，同一击新附加的异常只作用于后续攻击。
+    const abnormal = enemy.burnUntil > this.elapsedMs || enemy.slowUntil > this.elapsedMs ||
+      enemy.weakenUntil > this.elapsedMs || enemy.shockUntil > this.elapsedMs ||
+      enemy.vulnerableUntil > this.elapsedMs || enemy.controlledUntil > this.elapsedMs;
+    const zixiao = enemy.zixiaoUntil > this.elapsedMs;
     if (attack.knock) enemy.z = Math.max(0, enemy.z - attack.knock);
     if (attack.slowMs) enemy.slowUntil = Math.max(enemy.slowUntil, this.elapsedMs + attack.slowMs);
     if (enemy.kind === 'fox' && (attack.knock || attack.slowMs)) {
@@ -1343,17 +1375,18 @@ export class Battle {
     if (attack.ccMs || attack.src === 'guiyuan' || attack.src === 'zixiao') {
       this.completeBreak(enemy, attack.slotIdx, 0);
     }
-    if (attack.src === 'zixiao' && !this.wheel.usesMomentum) enemy.vulnerableUntil = this.elapsedMs + 4000;
+    if (attack.src === 'zixiao') enemy.vulnerableUntil = enemy.zixiaoUntil = this.elapsedMs + 4000;
     if (attack.src === 'heavenBolt') enemy.shockUntil = this.elapsedMs + 2000;
     if (attack.src === 'bell') enemy.weakenUntil = this.elapsedMs + 2200;
     if (attack.src === 'fire' && !attack.burnTick) {
       if (enemy.burnUntil <= this.elapsedMs) enemy.burnNextMs = this.elapsedMs + 500;
       enemy.burnUntil = this.elapsedMs + 2500;
+      enemy.burnSource = { slotIdx: attack.slotIdx, zoneBp: attack.zoneBp, statusBp: attack.statusBp };
     }
     if (attack.power <= 0) return;
     const shielded = enemy.hitShield > 0;
     if (shielded && !attack.burnTick) enemy.hitShield--;
-    const armorBroken = !shielded && enemy.armor > 0 && (attack.rowImpact || (attack.armorBreak ?? 0) >= enemy.armor);
+    const armorBroken = !shielded && enemy.armor > 0 && (attack.armorBreak ?? 0) >= enemy.armor;
     const puzzle = this.wheel.puzzleLockActive && this.puzzleProgress?.targetUid === enemy.uid ? this.puzzleProgress : null;
     if (puzzle?.condition === 'firstBreak' && enemy.breakUntil > this.elapsedMs) {
       if (puzzle.windowUntil !== enemy.breakUntil) {
@@ -1366,11 +1399,12 @@ export class Battle {
         if (++puzzle.hits >= PUZZLE_BREAK_HITS) this.completeBreak(enemy, attack.slotIdx ?? this.wheel.top);
       }
     }
-    const zone = attack.zoneBp ? (BOSS_KINDS.includes(enemy.kind) ?
-      Math.floor(attack.zoneBp * PP.BOSS_ZONE_PERMILLE / 1000) : attack.zoneBp) : 0;
+    const status = abnormal ? attack.statusBp ?? 0 : 0;
+    const combined = Math.min(Math.max(PP.ZONE_CAP_BP, status * 2), (attack.zoneBp ?? 0) + status);
+    const zone = isBoss(enemy.kind) ? Math.floor(combined * PP.BOSS_ZONE_PERMILLE / 1000) : combined;
     const base = zone ? attack.power * (10_000 + zone) / 10_000 : attack.power;
-    const power = base * this.damageMultiplier() * (weakened ? 1.15 : 1) * (shocked ? 1.2 : 1) *
-      (vulnerable ? VULNERABLE_FACTOR : 1) * (shielded ? SHIELD_CHIP : 1) * (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP);
+    const power = attack.src === 'jiuzhuan' ? enemy.hp : base * this.damageMultiplier() * (weakened ? 1.15 : 1) * (shocked ? 1.2 : 1) *
+      (vulnerable ? (zixiao ? 1.4 : VULNERABLE_FACTOR) : 1) * (shielded ? SHIELD_CHIP : 1) * (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP);
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;
@@ -1390,9 +1424,10 @@ export class Battle {
       this.events.push({ type: 'kill', uid: enemy.uid, kind: enemy.kind, src: attack.src, lane: enemy.lane, z: enemy.z });
       this.events.push({ type: 'onEnemyKill', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
         enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind });
+      const inDomain = this.elapsedMs < this.swordDomainUntil;
       const gathered = this.wheel.recordKill(enemy.uid,
         { originCausalId: attack.originCausalId, chainDepth: attack.chainDepth },
-        !!attack.thunder && attack.src !== 'arcRing', this.resolvingCast);
+        !!attack.thunder && attack.src !== 'arcRing', this.resolvingCast, inDomain);
       if (gathered) this.events.push(gathered);
       if (!this.resolvingCast) this.recordIndependentLedger();
       if (enemy.carry.stones) {
@@ -1402,6 +1437,12 @@ export class Battle {
         enemy.carry.stones = 0;
       }
       this.removeEnemy(enemy);
+      if (inDomain && this.enemies.length) {
+        const targets = this.targetList();
+        const pursuit: Attack = { ...this.wheel.cause(), src: 'guiyuan', power: 42, armorBreak: 1 };
+        this.launch(targets[0], pursuit);
+        this.launch(targets[1] ?? targets[0], pursuit);
+      }
     }
     const stacks = attack.thunder ? this.wheel.stacks('thunderCore') : 0;
     if (!stacks || attack.chainDepth >= P.MAX_CHAIN_DEPTH) return;

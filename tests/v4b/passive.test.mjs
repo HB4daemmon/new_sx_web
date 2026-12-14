@@ -26,23 +26,23 @@ test('passive catalogue: five passive artifacts, power 0, three milestones each'
     assert.equal(ART[id].power, 0);
     assert.equal(ART[id].passive.milestones.length, 3);
   }
-  assert.deepEqual(PASSIVE_FORBIDDEN_MODS, ['lock', 'burst', 'hover']);
+  assert.deepEqual(PASSIVE_FORBIDDEN_MODS, []);
 });
 
-test('① tier cost curve: 36k / 70k / 136k / 196k; shallow stops at 6, abyss costs ×1.5', () => {
+test('① tier cost curve: 36k / 70k / 136k / 196k; swift keeps tier 30 and rounds cumulative costs', () => {
   assert.deepEqual([3, 5, 8, 10].map(n => passiveCum(n, null)), [36_000, 70_000, 136_000, 196_000]);
   assert.deepEqual([1, 2, 9, 12, 15].map(n => passiveCum(n, null)), [10_000, 22_000, 164_000, 272_000, 416_000]);
-  assert.equal(passiveCum(3, 'shallow'), 18_000);
-  assert.equal(passiveCum(3, 'abyss'), 54_000);
-  assert.equal(passiveTierOf({ chargeMilli: 1_000_000, mod: 'shallow' }), 6);
-  assert.equal(passiveHardCap({ mod: 'shallow' }), passiveCum(6, 'shallow'));
+  assert.deepEqual([1, 2, 3].map(n => passiveCum(n, 'swift')), [7000, 16_000, 27_000]);
+  assert.equal(passiveCum(3, 'breaker'), 36_000);
+  assert.equal(passiveTierOf({ chargeMilli: 2_000_000, mod: 'swift' }), 30);
+  assert.equal(passiveHardCap({ mod: 'swift' }), passiveCum(30, 'swift'));
   assert.equal(passiveTierOf({ chargeMilli: passiveCum(30, null) + 5_000, mod: null }), 30);
   assert.equal(passiveTierOf({ chargeMilli: 69_999, mod: null }), 4);
   assert.equal(passiveTierOf({ chargeMilli: 70_000, mod: null }), 5);
   assert.deepEqual([0, 1, 2, 3, 4, 5, 8, 12].map(passiveColorTier), [0, 1, 1, 2, 2, 3, 3, 3]);
   assert.deepEqual([4, 5, 7, 8, 9, 10, 20].map(passiveIntakeCap), [Infinity, 2_500, 2_500, 1_800, 1_800, 1_000, 1_000]);
   assert.deepEqual([3, 5, 6, 8, 10, 15, 20].map(n => passiveDecay(n, null)), [500, 500, 650, 950, 1_250, 2_000, 2_000]);
-  assert.equal(passiveDecay(8, 'gourd'), 475);
+  assert.equal(passiveDecay(8, 'retain'), 475);
   assert.deepEqual([5, 8, 10, 14, 20].map(effectiveLayersPermille), [5_000, 6_800, 8_000, 9_000, 9_000]);
   // An unlimited passive in tierOf still reads as a 0–3 colour tier for 三色共鸣铃 and 连环玉扣.
   assert.equal(tierOf(slot('swordStele', 136_000)), 3);
@@ -75,11 +75,13 @@ test('② intake cap: a tier-5 passive at the top under jindan spills 2 000 a pu
   assert.equal(received(natural(high.pulse()), 0), 1_000);
 });
 
-test('② 双溢窍 on a passive top splits 30 % to both neighbours first; that split is not an overflow event', () => {
+test('② 涌泉纹 on a passive top splits 30 % to both neighbours first; that split is not an overflow event', () => {
   const wheel = new Wheel({ realm: 'lianqi', relics: { twinChannel: 1 },
-    slots: [slot('thunderBanner', 0, 'twin'), slot('greatsword'), {}, {}, slot('thunder')] });
+    slots: [slot('thunderBanner', 0, 'wellspring'), slot('greatsword'), {}, {}, slot('thunder')] });
   const record = natural(wheel.pulse());
   assert.deepEqual([received(record, 0), received(record, 1), received(record, 4)], [2_100, 450, 450]);
+  assert.equal(wheel.dantianMilli, 1050);
+  assertLedger(wheel.ledger);
   assert.equal(effects(wheel, 'twinChannel').length, 0);
   assert.equal(wheel.events.filter(event => event.type === 'onOverflowPulse').length, 0);
 });
@@ -126,23 +128,19 @@ test('④ slow decay, threshold clamp and 2 s 守境息, re-armed by returning t
   assert.equal(wheel.slots[2].passiveGraceArmed & 0b010, 0);
   wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
   assert.equal(wheel.slots[2].passiveGraceArmed, 0b111);
-  // 倒扣葫口：衰减减半，守境息 4 秒。
-  const gourd = new Wheel({ slots: [{}, {}, slot('swordStele', 70_100, 'gourd'), {}, {}] });
-  gourd.pulse();
-  assert.equal(gourd.slots[2].passiveGraceTicks, 16);
-  assert.equal(passiveDecay(5, 'gourd'), 250);
+  // 聚元纹：衰减减半，守境息 4 秒。
+  const retain = new Wheel({ slots: [{}, {}, slot('swordStele', 70_100, 'retain'), {}, {}] });
+  retain.pulse();
+  assert.equal(retain.slots[2].passiveGraceTicks, 16);
+  assert.equal(passiveDecay(5, 'retain'), 250);
 });
 
-test('④ 回流底 sends a third of every passive decay to the dantian, conserved', () => {
-  const wheel = new Wheel({ slots: [{}, {}, slot('thunderBanner', 60_000, 'backflow'), {}, {}] });
+test('④ retain halves passive decay without changing the natural dantian share', () => {
+  const wheel = new Wheel({ slots: [{}, {}, slot('thunderBanner', 60_000, 'retain'), {}, {}] });
   const ledger = wheel.pulse();
   assertLedger(ledger);
-  // 归元体自然入流聚 20%（600）+ 回流底返还被动衰减的 1/3（166）。
-  assert.equal(wheel.dantianMilli, 766);
-  assert.equal(ledger.decayed, 334);
-  const backflow = ledger.transfers.find(entry => entry.source === 2);
-  assert.equal(backflow.received, 166);
-  assert.equal(backflow.receipts[0].slotIdx, 'dantian');
+  assert.equal(wheel.dantianMilli, 600);
+  assert.equal(ledger.decayed, 250);
 });
 
 test('⑤ milestone beads pay once per battle per threshold and respect the red line', () => {
@@ -305,24 +303,24 @@ test('⑥ 龟甲: gate damage −3 % × E(n), shield every 40 pulses (max 2), re
   assert.equal(wall.damage, Math.floor(8 * (10_000 - 2_040) / 100) / 100);
 });
 
-test('⑦ assembly: forbidden mods and a third passive are refused', () => {
+test('⑦ assembly: all runes fit, a third passive is refused', () => {
   const run = new Run(77, { profile: migrate({}) });
   assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
   assert.equal(run.state.phase, 'map');
   run.state.bagArtifacts = ['swordStele', 'thunderBanner', 'riverVase'];
-  run.state.bagMods = ['lock', 'burst', 'hover', 'gourd'];
+  run.state.bagMods = [...MOD_IDS];
   assert.ok(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 3 }));
-  for (const index of [0, 0, 0]) assert.equal(run.apply({ op: 'equip', kind: 'mod', index, slotIdx: 3 }), false);
-  assert.ok(run.apply({ op: 'equip', kind: 'mod', index: 3, slotIdx: 3 }));
-  assert.equal(run.state.slots[3].mod, 'gourd');
+  for (const id of MOD_IDS) {
+    assert.ok(run.apply({ op: 'equip', kind: 'mod', index: 0, slotIdx: 3 }));
+    assert.equal(run.state.slots[3].mod, id);
+  }
   assert.ok(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 4 }));
   assert.equal(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 0 }), false, 'third passive');
   assert.equal(run.state.bagArtifacts.length, 1);
-  // A passive cannot go into a slot that already carries 锁灵封.
-  run.state.slots[0].mod = 'lock';
-  run.state.bagArtifacts = ['sealStele'];
-  run.state.slots[4].art = null;
-  assert.equal(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 0 }), false);
+  run.state.slots[0].mod = 'ward';
+  assert.ok(run.unequip('art', 4));
+  assert.ok(run.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 0 }));
+  assert.equal(run.state.slots[0].mod, 'ward');
 });
 
 test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 / 3 / 1, below 3 resets to 0', () => {
@@ -438,14 +436,14 @@ test('⑨ 势区: one capped additive zone, halved against bosses; 雷印 + 镇�
   assert.ok(Math.abs(base - 1080.72) < 0.01, `base ${base}`);
   assert.ok(Math.abs(sealed / base - 1.125) < 1e-9);
   assert.ok(sealed <= 0.75 * 1700, `${sealed}`);
-  // Banner 10 tiers (+40 %) and seal 10 tiers (+25 %) on a thunder seal: the zone stops at +60 %, halved to +30 % on a boss.
-  const both = [slot('thunder', 36_000), {}, slot('sealStele', 196_000), slot('thunderBanner', 196_000), {}];
+  // Banner stays at tier 10 after one pulse (+32%) and seal adds 25%.
+  const both = [slot('thunder', 36_000), {}, slot('sealStele', 196_000), slot('thunderBanner', 198_000), {}];
   const mob = release(both, 'golem', 99_999) / release([slot('thunder', 36_000), {}, {}, {}, {}], 'golem', 99_999);
-  assert.ok(Math.abs(mob - 1.6) < 1e-9, `mob ${mob}`);
-  assert.ok(Math.abs(release(both, 'boss') / base - 1.3) < 1e-9);
-  const wheel = new Wheel({ slots: [{}, {}, slot('swordStele', 999_999, 'abyss'), {}, {}] });
-  assert.equal(passiveGain(wheel.slots[2]), 6_000, 'abyss lifts the own cap ×1.5');
-  assert.equal(wheel.passiveBuffs().swordBp, 6_000);
+  assert.ok(Math.abs(mob - 1.57) < 1e-9, `mob ${mob}`);
+  assert.ok(Math.abs(release(both, 'boss') / base - 1.285) < 1e-9);
+  const wheel = new Wheel({ slots: [{}, {}, slot('swordStele', 999_999, 'breaker'), {}, {}] });
+  assert.equal(passiveGain(wheel.slots[2]), 4_320, 'breaker lifts the own cap ×1.35');
+  assert.equal(wheel.passiveBuffs().allBp, 4_320);
 });
 
 test('⑩ deterministic replay and a balanced ledger across 2 000 random passive pulses', () => {
@@ -455,8 +453,8 @@ test('⑩ deterministic replay and a balanced ledger across 2 000 random passive
     const relics = Object.fromEntries(RELIC_IDS.map(id => [id, 1]));
     const pick = () => {
       const art = [...PASSIVES, 'sword', 'fire', 'greatsword', 'thunder', 'ladle', null][bounded(11)];
-      const mods = [null, ...MOD_IDS].filter(mod => !PASSIVE_FORBIDDEN_MODS.includes(mod) || ART[art]?.kind !== 'passive');
-      return { art, mod: mods[bounded(mods.length)], chargeMilli: bounded(36_001) };
+      const mod = MOD_IDS[bounded(MOD_IDS.length + 1)] ?? null;
+      return { art, mod, chargeMilli: bounded(slotCap({ art, mod }) + 1) };
     };
     const battle = new Battle({ groups: [{ atMs: 0, kind: 'crow', count: 60, gapMs: 400 }, { atMs: 2000, kind: 'golem', count: 4, gapMs: 3000 }],
       minMs: 999_000 }, { bodyId: BODY_IDS[seed % 3], realm: REALM_IDS[seed % 3], relics,
@@ -504,4 +502,62 @@ test('balance smoke: normal rotation holds a passive around 4–7 while full foc
   assert.ok(focus >= 8 && focus <= 11, `focus ${focus}`);
   const always = sample(45, 0);
   assert.ok(always >= 10 && always <= 14, `always ${always}`);
+});
+
+test('sword stele counts fire, bell and a manual as three main casts, ignoring projections and replicas', () => {
+  const wheel = new Wheel({ slots: [slot('fire', 12_000, null, { bonusEchoQueue: ['incense'] }),
+    slot('bell'), slot('greatsword', 36_000), slot('swordStele', 48_000)] });
+  wheel.scheduleReplica({ slotIdx: 2, art: 'greatsword', tier: 3 });
+  for (let i = 0; i < 2; i++) assertLedger(wheel.pulse());
+  assert.deepEqual(wheel.ledger.casts.map(c => c.castKind), ['auto_base', 'projection', 'free_cast']);
+  assert.equal(wheel.slots[3].passiveProcCount, 1);
+  wheel.rotateSystem(1);
+  wheel.sealedSlot = 0;
+  assertLedger(wheel.pulse());
+  assertLedger(wheel.apply({ op: 'tap_slot', slotIdx: 2 }));
+  assert.equal(wheel.slots[3].passiveProcCount, 2);
+  assertLedger(wheel.pulse());
+  assert.equal(effects(wheel, 'swordGleam').length, 1);
+  assert.equal(wheel.slots[3].passiveProcCount, 3);
+  assert.ok(wheel.events.some(e => e.type === 'onCast' && e.art === 'bell' && e.zoneBp === 1200));
+});
+
+test('fire and bell receive universal sword and thunder bonuses, doubling only the banner share on existing status', () => {
+  const statuses = ['burnUntil', 'slowUntil', 'weakenUntil', 'shockUntil', 'vulnerableUntil', 'controlledUntil'];
+  for (const art of ['fire', 'bell']) {
+    for (const passive of ['swordStele', 'thunderBanner']) {
+      for (const status of [null, ...statuses]) {
+        const b = new Battle({ groups: [], minMs: 10_000 }, { slots: [slot(art, 36_000), slot(passive, 210_000)] }, createStreams(33));
+        const target = b.spawn('crow', 0, .8, 10_000);
+        if (status) target[status] = 1000;
+        assertLedger(b.pulse());
+        assertLedger(b.pulse());
+        const hit = b.events.find(e => e.type === 'hit' && e.src === art);
+        const base = art === 'fire' ? 22 : 24 * 1.58;
+        const zone = passive === 'thunderBanner' && status ? 1.64 : 1.32;
+        const extra = { weakenUntil: 1.15, shockUntil: 1.2, vulnerableUntil: 1.35 }[status] ?? 1;
+        assert.ok(Math.abs(hit.damage - base * zone * extra) < 1e-8, [art, passive, status, hit.damage].join('/'));
+      }
+    }
+  }
+});
+
+test('five universal runes preserve every artifact kind, cap and passive gain with integral ledgers', () => {
+  assert.deepEqual(MOD_IDS, ['swift', 'breaker', 'retain', 'wellspring', 'ward']);
+  for (const mod of MOD_IDS) for (const art of ART_IDS) {
+    const wheel = new Wheel({ slots: [slot(art, 0, mod)] });
+    assert.equal(wheel.kindOf(0), ART[art].kind);
+    if (ART[art].passive) {
+      const capped = slot(art, passiveCum(30, mod), mod);
+      assert.equal(passiveTierOf(capped), 30);
+      const cap = ART[art].passive.cap;
+      assert.equal(passiveGain(capped), mod === 'breaker' ? Math.floor(cap * 1.35) : cap);
+    } else {
+      assert.equal(slotCap(wheel.slots[0]), mod === 'swift' ? 24_000 : 36_000);
+    }
+    for (let i = 0; i < 60; i++) {
+      assertLedger(wheel.pulse());
+      if (wheel.canRelease(0)) assertLedger(wheel.apply({ op: 'tap_slot', slotIdx: 0 }));
+    }
+  }
 });
