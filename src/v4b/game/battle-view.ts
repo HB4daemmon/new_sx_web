@@ -23,8 +23,16 @@ type AnimationLoop = { frames: string[]; fps: number };
 type EnemyAnimation = { run: AnimationLoop; hot?: AnimationLoop & { active: (enemy: Enemy) => boolean } };
 const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
   furnace: {
-    run: { frames: ['en-furnace', 'en-furnace-r1', 'en-furnace-r2', 'en-furnace-r3'], fps: 6 },
-    hot: { frames: ['en-furnace-h0', 'en-furnace-h1'], fps: 8, active: isFurnaceOverheat },
+    run: {
+      frames: ['en-furnace', 'en-furnace-r1', 'en-furnace-r2', 'en-furnace-r3',
+        'en-furnace-r4', 'en-furnace-r5', 'en-furnace-r6', 'en-furnace-r7'],
+      fps: 10,
+    },
+    hot: {
+      frames: ['en-furnace-h0', 'en-furnace-h1', 'en-furnace-h2', 'en-furnace-h3'],
+      fps: 10,
+      active: isFurnaceOverheat,
+    },
   },
 };
 export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, hot }) =>
@@ -947,8 +955,8 @@ export class BattleView {
       if (this.mobs.getChildIndex(sprite) !== index) this.mobs.setChildIndex(sprite, index);
       const p = project(L, enemy.lane, enemy.z);
       const flying = enemy.kind === 'bat' || enemy.kind === 'crow';
-      const frequency = flying ? 8 : hot && !this.simple ? 68 : 5;
-      const animate = frozen && animation ? 0 : Math.sin(this.clock * frequency + enemy.uid * 1.3);
+      const frequency = flying ? 8 : hot && !this.simple ? 52 : 5;
+      const animate = (frozen && animation) || (animation && !hot) ? 0 : Math.sin(this.clock * frequency + enemy.uid * 1.3);
       const size = SIZE[enemy.kind];
       // Only enter once. A heavy knockback can send the same enemy all the way back to z=0.
       vis.entrance = Math.min(1, Math.max(vis.entrance + dt / .45, enemy.z / .06));
@@ -957,20 +965,20 @@ export class BattleView {
       const scale = size * p.s * (.78 + .22 * fade) * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) / sprite.texture.orig.width;
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
-      const rise = flying ? (22 + animate * 6) * p.s : animate * 2;
+      const rise = flying ? (22 + animate * 6) * p.s : animation ? 0 : animate * 2;
       // Keep markers below the HUD second row (safe.y + 79), mirror icons and clouds while clearing statusPill on notched 393×659.
       const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 113;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
-      sprite.position.set(p.x + animate * (flying ? 7 : 2) + flight * vis.kick * 31, foot - rise - flight * 40);
+      sprite.position.set(p.x + animate * (flying ? 7 : animation ? 1.1 : 2) + flight * vis.kick * 31, foot - rise - flight * 40);
       const compression = vis.squeeze / .17;
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression;
       // Reserve the HUD, mirror and cloud strip even at the peak of a launch animation.
       sprite.y = Math.max(stage.safe.y + headroom + height, sprite.y - vis.force * 9 * compression ** 2);
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
-      sprite.rotation = animate * (flying ? .13 : .04) + flight * vis.kick * .64;
+      sprite.rotation = (animation ? 0 : animate * (flying ? .13 : .04)) + flight * vis.kick * .64;
       sprite.tint = frozen ? '#9eeaff' : '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.72, vis.flash / .07));

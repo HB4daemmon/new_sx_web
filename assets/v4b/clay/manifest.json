@@ -12,7 +12,7 @@
     ],
     "passivePrompts": "tools/v4b-art/passive.py",
     "passiveProcessing": "tools/v4b-art/export_passive.mjs",
-    "furnace": "Blender Cycles · imported WebP frames"
+    "furnace": "Blender 4.2 Cycles V2 · 12-frame sculpted clay WebP frames"
   },
   "assets": [
     {
@@ -119,54 +119,108 @@
       "file": "assets/v4b/clay/en-furnace.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30544,
-      "src": "en-furnace.webp",
-      "sourceSha256": "9a8206098cbcf18f27c8bcd282de026e57a575ff650f41d8b1006de9131ec562"
+      "bytes": 31254,
+      "src": "furnace",
+      "sourceSha256": "a984e91fca0c03df9b9177cc75099ffb0fbdb2cda11bcd3d6de07036f774e016"
     },
     {
       "id": "en-furnace-h0",
       "file": "assets/v4b/clay/en-furnace-h0.webp",
       "w": 384,
       "h": 384,
-      "bytes": 31334,
-      "src": "en-furnace-h0.webp",
-      "sourceSha256": "f6d2420d94442ab052b95630c59aa7feea08926e1ee53ac3d42c1e305bc7ad2e"
+      "bytes": 34888,
+      "src": "furnace",
+      "sourceSha256": "363d17cd40047c2003bbc13053b99b1f1aa600fc78d824824246ad64a3e2fac0"
     },
     {
       "id": "en-furnace-h1",
       "file": "assets/v4b/clay/en-furnace-h1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 32274,
-      "src": "en-furnace-h1.webp",
-      "sourceSha256": "d06cbacdc4c6f7be35d710d66ab1a429d0d15e154ef799dc6c8607a6186afd6e"
+      "bytes": 35238,
+      "src": "furnace",
+      "sourceSha256": "0369c192b998c4328f5c4903815053fab67a4932ec280c55cadfcd76468eec5c"
+    },
+    {
+      "id": "en-furnace-h2",
+      "file": "assets/v4b/clay/en-furnace-h2.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 35568,
+      "src": "furnace",
+      "sourceSha256": "ba9a51e2c499b2784d2b0c13b91ca5d61b641e49684c298e67ed9a37b997d36e"
+    },
+    {
+      "id": "en-furnace-h3",
+      "file": "assets/v4b/clay/en-furnace-h3.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 35868,
+      "src": "furnace",
+      "sourceSha256": "1bca0218d4aee541e1000f673d4dded87bc954f3c91ec206751c0b8c8f85f512"
     },
     {
       "id": "en-furnace-r1",
       "file": "assets/v4b/clay/en-furnace-r1.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30018,
-      "src": "en-furnace-r1.webp",
-      "sourceSha256": "a39313f2e8a4ba6acde602774669bd103cdd595e7c42e4d65141e1112300e608"
+      "bytes": 31538,
+      "src": "furnace",
+      "sourceSha256": "5f596c7665196e2935c32802ebf167dca6a8212a4e0a54e8151bc0b83fef27b2"
     },
     {
       "id": "en-furnace-r2",
       "file": "assets/v4b/clay/en-furnace-r2.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30968,
-      "src": "en-furnace-r2.webp",
-      "sourceSha256": "adb30bbefcb3eef51bae941b317a8d2d9fe0d3b71c9164a49ad60692d902ce9d"
+      "bytes": 31734,
+      "src": "furnace",
+      "sourceSha256": "e3d87eb4648a73de1bf80c2d71f58d74c8a4e4d693d7959346564d612ffa4449"
     },
     {
       "id": "en-furnace-r3",
       "file": "assets/v4b/clay/en-furnace-r3.webp",
       "w": 384,
       "h": 384,
-      "bytes": 30892,
-      "src": "en-furnace-r3.webp",
-      "sourceSha256": "68895ab4da57d0056d07fc14703b34cac7be3c28576944227b9986bc9c28e617"
+      "bytes": 31568,
+      "src": "furnace",
+      "sourceSha256": "371d36a8828f3f37be32312a306470d47c871574d70a223b4c8cc0df20ea8ad6"
+    },
+    {
+      "id": "en-furnace-r4",
+      "file": "assets/v4b/clay/en-furnace-r4.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30840,
+      "src": "furnace",
+      "sourceSha256": "c2b9443e05768f10c94880466253189f6db5982efd7cbfd26ed850804bb0f939"
+    },
+    {
+      "id": "en-furnace-r5",
+      "file": "assets/v4b/clay/en-furnace-r5.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 31432,
+      "src": "furnace",
+      "sourceSha256": "4d27b330fbec27429df5d06df2f31ae7c3c01cda87b698f4c502c256b633028c"
+    },
+    {
+      "id": "en-furnace-r6",
+      "file": "assets/v4b/clay/en-furnace-r6.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 31368,
+      "src": "furnace",
+      "sourceSha256": "685a21437d1954b77b77767543f4503295929b8f791cb23e954bde54d2e2c5cb"
+    },
+    {
+      "id": "en-furnace-r7",
+      "file": "assets/v4b/clay/en-furnace-r7.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32074,
+      "src": "furnace",
+      "sourceSha256": "846e7dafd8634858a0e12c99f1a49f8e07618946a21ec75268635c74e11b7bb1"
     },
     {
       "id": "en-golem",
