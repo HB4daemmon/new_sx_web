@@ -70,9 +70,24 @@ export const RELIC_IDS = [
 ] as const;
 export type RelicId = typeof RELIC_IDS[number];
 
-/** 丹田绝技: the three body-exclusive ones. */
-export const ULT_IDS = ['guiyuan', 'jiuzhuan', 'zixiao'] as const; // 诛邪剑雨 / 九转开炉 / 紫霄引雷
+/** 丹田绝技: body defaults + roguelike swappable dantians. */
+export const ULT_IDS = ['guiyuan', 'qinglian', 'wanfa', 'zixiao', 'jiuzhuan'] as const;
 export type UltId = typeof ULT_IDS[number];
+
+/** 开局玩家自选的核心自动主武器. */
+export const STARTER_ARTS = ['sword', 'fire', 'bell'] as const;
+export type StarterArtId = typeof STARTER_ARTS[number];
+
+/** Boss 读条远程/召唤/增益/减益技能. */
+export const BOSS_SKILL_IDS = [
+  'mountainWave',   // 山君：裂岳妖波（三路重弹）
+  'rockFortify',    // 山君：玄岩啸群（叠甲盾+召援）
+  'venomVolley',    // 古窟洞主：蚀灵毒弹（远弹+蚀灵降入灵）
+  'demonBanner',    // 古窟洞主：百妖幡阵（召幡主疾狐+全场狂躁）
+  'soulRend',       // 心魔/天劫：碎魂灵球（高伤远弹+封脉）
+  'tribulationOrb', // 天劫妖王：万煞聚灵（符盾+召援+催雷）
+] as const;
+export type BossSkillId = typeof BOSS_SKILL_IDS[number];
 
 /** 行前卦签: first batch unlocked by the 1st settlement (07 §六.2 ①②③④⑦⑧). */
 export const LOT_IDS = ['qingshi', 'qingzhuang', 'shunfeng', 'shouzhuo', 'jianming', 'xiangchi'] as const;
@@ -94,7 +109,7 @@ export type NodeId = typeof NODE_IDS[number];
 
 export const CHOICE_IDS = [
   'refresh', 'leave', 'hone', 'reforge', 'salvage',
-  'explore', 'pact', 'withdraw', 'heal', 'restFill', 'restTune',
+  'explore', 'pact', 'withdraw', 'heal', 'restFill', 'restTune', 'swapUlt',
 ] as const;
 export type ChoiceId = typeof CHOICE_IDS[number];
 

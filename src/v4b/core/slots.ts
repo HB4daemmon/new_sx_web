@@ -3,6 +3,7 @@ import type { ArtId, ModId, RealmId } from './ids.js';
 
 export type SlotIndex = 0 | 1 | 2 | 3 | 4;
 export type Tier = 0 | 1 | 2 | 3;
+export type MaxTier = 1 | 2 | 3;
 export type BonusEchoSource = 'incense' | 'sword_echo';
 export const SLOT_INDICES = [0, 1, 2, 3, 4] as const;
 
@@ -152,6 +153,8 @@ export interface WheelSlot {
   art: ArtId | null;
   mod: ModId | null;
   chargeMilli: number;
+  /** 本槽非被动法宝已解锁的最高品阶（1=青瓷, 2=哑金, 3=朱砂）；升级法宝后逐步开放。 */
+  maxTier: MaxTier;
   boundTargetSlotIdx: SlotIndex;
   inflowSplitSlotIdx?: SlotIndex;
   honed: boolean;
@@ -190,7 +193,7 @@ export function createSlots(setup: readonly SlotSetup[] = []): Slots {
   const make = (index: SlotIndex): WheelSlot => {
     const config = setup[index];
     return {
-      index, art: null, mod: null, chargeMilli: 0, boundTargetSlotIdx: wrapSlot(index + 2),
+      index, art: null, mod: null, chargeMilli: 0, maxTier: 3, boundTargetSlotIdx: wrapSlot(index + 2),
       honed: false, wenPills: 0, wuPills: 0, pillProgressMilli: 0, siphonPulseCount: 0,
       incense: 0, autoPulses: 0, ...PASSIVE_SLOT_DEFAULTS, ...config, bonusEchoQueue: config?.bonusEchoQueue?.slice(0, 3) ?? [],
     };

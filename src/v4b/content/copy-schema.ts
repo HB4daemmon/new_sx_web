@@ -2,21 +2,31 @@
 // Templates use {name} placeholders filled by the UI. Keep every string short enough for a 393-logical-px portrait screen:
 // titles ≤ 8 字, card names ≤ 6 字, one-line descriptions ≤ 28 字, bubbles ≤ 18 字.
 import type {
-  ArtId, BodyId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
+  ArtId, BodyId, BossSkillId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
 } from '../core/ids.js';
 
-export interface NamedDesc { name: string; desc: string }
+export interface NamedDesc {
+  name: string;
+  /** Default simplified one-line description shown on cards (≤ 18 字, instant clarity). */
+  desc: string;
+  /** Optional expanded mechanics shown when clicking the 「详情」 button. */
+  detail?: string;
+}
 
 export interface ArtCopy {
   name: string;
   /** Two characters beneath the wheel icon. */
   short: string;
+  /** Short role badge, e.g. '自动·单点' / '主动·控制' / '被动·剑势'. */
+  role: string;
   /** One-character verb shown as the big seal on cast: 斩 / 落 / 罩 / 镇 / 定 / 缚 / 吸 ... */
   verb: string;
   /** Tier lines 青瓷 / 哑金 / 朱砂 (Conduit: only [0] is used). */
   tiers: [string, string, string];
-  /** One-line flavour under the card name. */
+  /** Default simplified card summary (ultra-short, instant scan). */
   flavor: string;
+  /** Full detailed explanation shown inside 「详情」 modal. */
+  detail: string;
   /** 被动蓄势法宝：每阶增益、3 / 5 / 8 阶质变、开锋。 */
   passive?: {
     /** template {value}: the current linear gain, e.g. '剑系伤害 +{value}%' */
@@ -53,6 +63,7 @@ export interface Copy {
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; lotTitle: string; lotHint: string; mapHint: string; offerHint: string; equipHint: string; relicHint: string; swapLot: string; carryOn: string;
+    starterTitle: string; starterHint: string; detailBtn: string; upgradeTag: string; dantianTag: string; maxTierLabel: string; lockedTier: string;
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
@@ -81,12 +92,14 @@ export interface Copy {
   stamps: { clear: string; defeat: string; combo10: string; combo50: string; breakThrough: string; realmUp: string; ascend: string; broken: string };
   realms: Record<RealmId, string>;
   bodies: Record<BodyId, { name: string; tagline: string; desc: string }>;
-  ults: Record<UltId, NamedDesc & { verb: string }>;
+  ults: Record<UltId, NamedDesc & { verb: string; role: string }>;
   arts: Record<ArtId, ArtCopy>;
   mods: Record<ModId, NamedDesc>;
   relics: Record<RelicId, NamedDesc & { stack: string }>;
   lots: Record<LotId, NamedDesc & { grade: string }>;
   enemies: Record<EnemyId, { name: string; line?: string }>;
+  bossSkills: Record<BossSkillId, { name: string; short: string }>;
+  statuses: { erode: string; sealPulse: string; fury: string; bossFrenzy: string; breakReward: string };
   nodes: Record<NodeId, NodeCopy>;
   choices: Record<ChoiceId, NamedDesc>;
   factions: Record<FactionId, { name: string; bond: string; feud: string }>;

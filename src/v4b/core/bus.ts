@@ -135,6 +135,7 @@ export type RelicStacks = Partial<Record<RelicId, number>>;
 export interface WheelSetup {
   slots?: readonly SlotSetup[];
   bodyId?: BodyId;
+  ultId?: UltId;
   realm?: RealmId;
   top?: SlotIndex;
   lastPlayerDir?: 0 | 1 | -1;
@@ -158,6 +159,7 @@ interface ScheduledCast extends CastSnapshot { tick: number; cause: Causal }
 export class Wheel {
   slots;
   readonly bodyId: BodyId;
+  readonly customUltId?: UltId;
   readonly realm: RealmId;
   readonly relics: RelicStacks;
   readonly bridgeTarget?: SlotIndex;
@@ -194,6 +196,7 @@ export class Wheel {
   constructor(setup: WheelSetup = {}) {
     this.slots = createSlots(setup.slots);
     this.bodyId = setup.bodyId ?? 'sanxiu';
+    this.customUltId = setup.ultId;
     this.realm = setup.realm ?? 'lianqi';
     this.top = setup.top ?? 0;
     this.lastPlayerDir = setup.lastPlayerDir ?? 0;
@@ -297,7 +300,7 @@ export class Wheel {
   }
 
   get dantianTotalMilli() { return this.dantianMilli + this.pipeMilli; }
-  get ultId() { return BODY[this.bodyId]; }
+  get ultId() { return this.customUltId ?? BODY[this.bodyId]; }
 
   get canUseUltimate() {
     if (this.puzzleLockActive) return false;
