@@ -648,24 +648,34 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup and skill nam
       battle.advanceFrame();
       assert.ok(boss.castSkill);
       assert.ok(view.world.getChildIndex(view.reticle) < view.world.getChildIndex(view.vitals));
-      for (const z of [0, .36]) for (const lane of [0, 1, 2]) {
+      const hudSecondRowBottom = portrait.safe.y + 78;
+      const speedBtn = { x: portrait.safe.x + portrait.safe.w - 64, y: portrait.safe.y + 81, w: 64, h: 36 };
+      const overlaps = (box, rect) =>
+        box.maxX > rect.x && box.minX < rect.x + rect.w && box.maxY > rect.y && box.minY < rect.y + rect.h;
+      for (const z of [0, .36, .43]) for (const lane of [0, 1, 2]) {
         Object.assign(boss, { z, lane });
-        for (const dt of [0, Math.PI / 12, Math.PI / 6]) {
+        view.snapLock();
+        for (const dt of [0, .11, .25]) {
           draw(dt);
           assert.ok(view.lockBadge.visible && view.castTag.visible);
           assert.equal(view.lockText.text, COPY.ui.lockBreak);
           assert.equal(view.castTag.text, COPY.bossSkills[boss.castSkill].name);
           const badge = view.lockBadge.getBounds();
+          const reticle = view.reticle.getBounds();
           const hp = view.vitals.getBounds().minY + 1;
           const castY = view.castTag.y - 14;
           assert.ok(badge.minX >= portrait.safe.x && badge.maxX <= portrait.safe.x + portrait.safe.w);
-          assert.ok(view.lockBadge.y >= portrait.safe.y + 62 && badge.minY > portrait.safe.y + 42);
+          assert.ok(badge.minY >= hudSecondRowBottom, `badge ${badge.minY} cleared second HUD row ${hudSecondRowBottom}`);
+          assert.ok(reticle.minY >= hudSecondRowBottom, `reticle ${reticle.minY} cleared second HUD row ${hudSecondRowBottom}`);
+          assert.ok(!overlaps(badge, speedBtn), `badge clears speed button on lane ${lane} z ${z}`);
+          assert.ok(!overlaps(reticle, speedBtn), `reticle clears speed button on lane ${lane} z ${z} dt ${dt}`);
           assert.ok(badge.maxY < hp - 1 && Math.abs(view.lockBadge.y - hp + 16) <= 2.01);
           assert.ok(Math.abs(castY - hp - 9) < .01);
           assert.ok(badge.maxY < castY && badge.maxY < view.castTag.getBounds().minY);
           if (kind === 'heartDemon') {
             assert.ok(view.shades.children.some(icon => icon.visible));
             assert.ok(view.shades.getBounds().maxY < badge.minY);
+            assert.ok(view.shades.getBounds().maxY < reticle.minY);
           }
         }
       }

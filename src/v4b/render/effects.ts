@@ -411,17 +411,32 @@ const LOCK_TONES = {
   flare: { main: '#ffd54a', accent: '#ff2e2e', core: '#fff5cc', ink: '#1e090a' },
 };
 
+export interface LockClamp {
+  minY: number;
+  avoidRightX: number;
+  avoidBottomY: number;
+}
+
 /** Draw below the health and cast bars. The returned colors also drive the floating pointer. */
 export function lockReticle(g: Graphics, x: number, foot: number, centerY: number, w: number, h: number,
-  mode: 'manual' | 'auto' | 'urgent', time: number, snap: number, simple: boolean) {
+  mode: 'manual' | 'auto' | 'urgent', time: number, snapRaw: number, simple: boolean, clamp?: LockClamp) {
+  const snap = Math.max(0, Math.min(1, snapRaw));
   const urgent = mode === 'urgent';
   const pulse = Math.sin(time * (urgent ? 18 : 5));
   const tone = LOCK_TONES[urgent && pulse > 0 ? 'flare' : mode];
   const { main, accent, core, ink } = tone;
-  const scale = 1 + .62 * (1 - snap) ** 3;
   const radius = Math.max(22, Math.min(w, h) * .52);
-  const r = radius * scale;
   const rx = Math.max(24, w * .56), ry = rx * .3;
+  const cornerScale = 1 + .52 * (1 - snap) ** 3;
+  const pad = 5 + pulse * 1.8;
+  const halfW = (w / 2 + pad) * cornerScale, halfH = (h / 2 + pad) * cornerScale;
+  // If any part of the reticle extends under the right-hand speed button column, keep the whole reticle below that button.
+  const rightOverlap = !!clamp && x + Math.max(halfW + 4, rx + 12, radius * 1.5) > clamp.avoidRightX;
+  const minY = clamp ? (rightOverlap ? Math.max(clamp.minY, clamp.avoidBottomY) : clamp.minY) : -Infinity;
+
+  const ringMargin = simple ? 8 : 11;
+  let r = radius * (1 + .52 * (1 - snap) ** 3);
+  if (clamp) r = Math.min(r, Math.max(16, centerY - minY - ringMargin));
 
   if (!simple) {
     for (const width of [16, 10]) {
@@ -429,7 +444,11 @@ export function lockReticle(g: Graphics, x: number, foot: number, centerY: numbe
         .stroke({ color: accent, width, alpha: .15 + .05 * pulse });
     }
   }
-  if (snap < 1) shockwave(g, x, centerY, radius * (1 + snap), 1, main, 1 - snap, 6);
+  if (snap < 1) {
+    let wave = radius * (1 + snap * .85);
+    if (clamp) wave = Math.min(wave, Math.max(16, centerY - minY - 8));
+    shockwave(g, x, centerY, wave, 1, main, 1 - snap, 6);
+  }
 
   // Perspective seal and four outward wedges, counter-rotating against the sight.
   g.ellipse(x, foot, rx, ry).stroke({ color: ink, width: 6 })
@@ -454,11 +473,12 @@ export function lockReticle(g: Graphics, x: number, foot: number, centerY: numbe
         px + dy * 3, py - dx * 3], true).fill(core);
   }
 
-  const pad = 5 + pulse * 1.8;
   const arm = Math.min(16, Math.max(12, w * .18));
+  const x0 = x - halfW, x1 = x + halfW;
+  const y0 = clamp ? Math.max(minY + 4, foot - h / 2 - halfH) : foot - h / 2 - halfH;
+  const y1 = foot - h / 2 + halfH;
   for (const [color, width] of [[ink, 7], [main, 3.2], [core, 1]] as const) {
-    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
-      const px = x + dx * (w / 2 + pad) * scale, py = foot - h / 2 + dy * (h / 2 + pad) * scale;
+    for (const [px, dx] of [[x0, -1], [x1, 1]] as const) for (const [py, dy] of [[y0, -1], [y1, 1]] as const) {
       g.moveTo(px - dx * arm, py).lineTo(px, py).lineTo(px, py - dy * arm);
     }
     g.stroke({ color, width, join: 'round', cap: 'round' });
