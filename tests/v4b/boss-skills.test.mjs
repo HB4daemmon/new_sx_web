@@ -142,8 +142,9 @@ test('every rune respects the unlocked cap, only retain keeps a tier after a man
     const ledger = w.apply({ op: 'tap_slot', slotIdx: 0 });
     assertLedger(ledger);
     assert.equal(w.events.find(e => e.type === 'onCast').tier, n);
-    assert.equal(ledger.spent, slot.chargeMilli - (mod === 'retain' ? tierStep(slot) : 0));
-    assert.equal(w.canRelease(0), mod === 'retain' && n === 1);
+    const retained = mod === 'retain' ? (n > 1 ? tierStep(slot) : Math.floor(slot.chargeMilli / 2)) : 0;
+    assert.equal(ledger.spent, slot.chargeMilli - retained);
+    assert.equal(w.canRelease(0), false);
   }
   assert.equal(slotCap({ mod: null }), 36_000);
   assert.equal(slotCap({ ...passive('riverVase', 8), maxTier: 1 }), passiveCum(5, null));

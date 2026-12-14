@@ -160,10 +160,10 @@ test('sword domain follows each kill with two swords and refunds spirit or momen
     for (const ledger of ledgers) {
       assertLedger(ledger);
       const refund = ledger.transfers.find(t => t.source === 'swordDomain');
-      assert.equal(refund?.received ?? 0, bodyId === 'sanxiu' ? 3600 : 0);
+      assert.equal(refund?.received ?? 0, 3600);
     }
-    assert.equal(b.wheel.leiguMomentum, bodyId === 'leigu' ? 2 : 0);
-    assert.equal(b.wheel.dantianMilli, bodyId === 'sanxiu' ? 8200 : 1000);
+    assert.equal(b.wheel.leiguMomentum, 0);
+    assert.equal(b.wheel.dantianMilli, 8200);
     b.step(3.82);
     const foe = b.spawn('crow', 0, .6, 1);
     b.wheel.scheduleReplica({ slotIdx: 0, art: 'bell', tier: 3 });

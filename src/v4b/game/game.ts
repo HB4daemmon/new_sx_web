@@ -727,9 +727,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           const item = command.op === 'buy' ? run.state.offers[command.index] : id === 'reforge' ? run.state.offers[0] : null;
           if (id === 'refresh' || (id === 'buy' && item && run.state.spiritStones < run.price(item))) notice = '灵石不足';
           else if (item?.kind === 'mod' && !run.canEquipMod(item.id, eventSlot)) notice = COPY.ui.passiveModForbidden;
-          else if (item?.kind === 'art' && !run.canEquipArt(item.id, eventSlot)) {
-            notice = run.state.slots[eventSlot].mod ? COPY.ui.passiveModForbidden : COPY.ui.passiveLimit;
-          } else if (id === 'hone') notice = '请选择尚未开锋的法宝';
+          else if (item?.kind === 'art' && !run.canEquipArt(item.id, eventSlot)) notice = COPY.ui.passiveLimit;
+          else if (item?.kind === 'art') notice = COPY.hints.bagFull; else if (id === 'hone') notice = '请选择尚未开锋的法宝';
           else if (id === 'salvage') notice = '须保留至少一件攻击法宝';
           else if (id === 'heal') notice = '山门气血已满，可选吐纳或散劫';
           else if (id === 'restTune') notice = '已无劫云';
@@ -1134,17 +1133,14 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
 
   function unequip(kind: 'art' | 'mod', index: SlotIndex) {
     if (!tune) return;
-    const draft = tune as TuneDraft & { unequip?: (kind: 'art' | 'mod', index: SlotIndex) => boolean | string | void };
-    const result = draft.unequip?.(kind, index);
-    if (!draft.unequip || result === false || typeof result === 'string') {
-      const full = draft.bag.filter(item => item.kind === 'art').length >= BAG_ART_MAX;
-      notice = !draft.unequip ? '当前版本暂不支持卸下' : typeof result === 'string' ? result :
-        kind === 'mod' ? '该灵纹无法卸下' : full ? COPY.hints.bagFull : '须保留至少一件攻击法宝';
+    if (!tune.unequip(kind, index)) {
+      const full = tune.bag.filter(item => item.kind === 'art').length >= BAG_ART_MAX;
+      notice = kind === 'mod' ? '该灵纹无法卸下' : full ? COPY.hints.bagFull : '须保留至少一件攻击法宝';
       noticeUntil = age + 1.8;
       play('clank');
     } else {
       notice = null;
-      const last = draft.bag.map(item => item.kind).lastIndexOf(kind);
+      const last = tune.bag.map(item => item.kind).lastIndexOf(kind);
       bagPage = Math.max(0, Math.floor(last / tuneLayout(stage).pageSize));
       play('tooth');
     }

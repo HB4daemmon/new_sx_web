@@ -213,7 +213,7 @@ export class WheelView {
       if (chargingAll) chargeRay(this.flames, this.omni, L.cx, y, p, (r + 5) * magnify, seconds, !!options.simple);
       const ready = wheel?.canRelease(slot.index) ?? false;
       const passive = isPassiveSlot(slot);
-      const sealed = !passive && (wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art) || slot.mod === 'lock');
+      const sealed = !passive && (wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art));
       item.mount.position.set(p.x, p.y);
       item.rise += dt;
       item.absorb += dt;

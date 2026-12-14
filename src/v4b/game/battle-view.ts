@@ -457,7 +457,7 @@ export class BattleView {
           break;
         case 'onOverflowHop':
           this.bead(event.from, event.to, event.hop, event.receivedMilli, event.voidedMilli,
-            beat?.wheel.slots[event.from].mod === 'twin' && !event.relay);
+            beat?.wheel.slots[event.from].mod === 'wellspring' && !event.relay);
           break;
         case 'onCast': {
           strike = undefined;

@@ -541,7 +541,7 @@ export class Wheel {
     if (thunder) this.recordThunderKill(enemyUid, cause);
     let refund = 0;
     if (swordDomain && !this.puzzleLockActive) {
-      if (this.bodyId === 'leigu') {
+      if (this.usesMomentum) {
         this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
         this.lastLeiguPulse = this.tick;
       } else {
@@ -1078,7 +1078,8 @@ export class Wheel {
     const before = this.tiers();
     let paid = 0;
     if (consuming) {
-      const retained = manual && slot.mod === 'retain' ? tierStep(slot) : 0;
+      const retained = manual && slot.mod === 'retain' ?
+        (tier > 1 ? tierStep(slot) : Math.floor(slot.chargeMilli / 2)) : 0;
       paid = slot.chargeMilli - retained;
       slot.chargeMilli -= paid;
     }
