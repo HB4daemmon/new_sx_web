@@ -12,7 +12,7 @@ import {
 } from '../core/slots.js';
 
 export const FIGHTS = createMap(true, createStreams(0)).filter(isFight);
-export type Scenario = NodeId | 'training' | 'dao';
+export type Scenario = NodeId | 'training' | 'sandbox' | 'dao';
 export const TRIAL_TIERS = [3, 5, 8, 10] as const;
 export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'furnace', 'boss'] as const;
 
@@ -34,7 +34,7 @@ export interface Loadout {
 }
 
 const slot = trialSlot;
-export const PRESETS: (Loadout & { name: string; hint: string })[] = [
+export const PRESETS: (Loadout & { name: string; hint: string; scenario?: Scenario })[] = [
   {
     name: '剑碑·雷旗双被动体验', hint: '飞剑坐顶，来回拨盘引雷，点雷印收尾。', bodyId: 'leigu', realm: 'jindan',
     slots: [slot('sword', 'wellspring', true), slot('swordStele', 'retain'), slot('greatsword', 'breaker'),
@@ -78,6 +78,12 @@ export const PRESETS: (Loadout & { name: string; hint: string })[] = [
     slots: [slot('sword', 'wellspring', true), slot('fire', 'retain', true), slot('swordStele', 'retain'),
       slot('bell'), slot('greatsword', 'breaker', true)],
     relics: { splitSword: 3, pierceFeather: 2, twinChannel: 2, swordManual: 1 },
+  },
+  {
+    name: '全空观摩 · 看怪跑姿', hint: '五槽与奇珍全空，且默认进入空场不自动刷怪；点下方「召唤」自由放怪观摩。',
+    bodyId: 'sanxiu', realm: 'lianqi', scenario: 'sandbox',
+    slots: [slot(null), slot(null), slot(null), slot(null), slot(null)],
+    relics: {},
   },
 ];
 
@@ -173,7 +179,7 @@ export class TrialRun extends Run {
   constructor(loadout: Loadout, readonly scenario: Scenario, warm = false) {
     // Fixed seed for comparable attempts. Never pass storage or an expedition profile.
     super(7, { bodyId: loadout.bodyId });
-    const node = scenario === 'training' ? 'n2a_crowTide' : scenario === 'dao' ? 'n12_tribulation' : scenario;
+    const node = scenario === 'training' || scenario === 'sandbox' ? 'n2a_crowTide' : scenario === 'dao' ? 'n12_tribulation' : scenario;
     if (!FIGHTS.some(fight => fight.id === node)) throw new RangeError('请选择战斗节点');
     this.state.phase = 'map';
     this.state.ultId = loadout.ultId ?? this.state.ultId;
@@ -197,6 +203,11 @@ export class TrialRun extends Run {
   protected override createBattle(spec: BattleSpec, setup: BattleSetup) {
     const streams = this.state.rngStreams;
     if (this.scenario === 'dao') return this.played = new TrialBattle(DAO_SPEC, daoSetup(setup), streams);
+    if (this.scenario === 'sandbox') {
+      const battle = new TrialBattle({ title: '空场观摩', groups: [], minMs: Infinity, maxMs: Infinity }, setup, streams);
+      battle.gateLocked = true;
+      return battle;
+    }
     return this.scenario === 'training' ?
       new TrainingBattle({ title: '自由木桩', groups: [], minMs: Infinity, maxMs: Infinity }, setup, streams) :
       new TrialBattle(spec, setup, streams);

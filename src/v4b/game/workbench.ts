@@ -43,6 +43,7 @@ export function mountWorkbench(host: Host) {
   for (const id of ULT_IDS) ult.add(new Option(COPY.ults[id].name, id));
   for (const id of REALM_IDS) realm.add(new Option(COPY.realms[id], id));
   scene.add(new Option('自由木桩 · 持续刷怪', 'training'));
+  scene.add(new Option('空场观摩 · 全部为空（手动召唤）', 'sandbox'));
   scene.add(new Option('问道试剑 · 60秒打榜（试剑台成绩不入正式榜）', 'dao'));
   const aliases: Partial<Record<Scenario, string>> = {
     n1_firstFight: '墨鸦试锋', n2b_bannerHunt: '招魂幡', n7_eliteBreak: '玄铁石傀精英', n8_caveKing: '洞主',
@@ -142,6 +143,7 @@ export function mountWorkbench(host: Host) {
     for (const r of relics) r.set(preset.relics[r.id] ?? 0, true);
     countRelics();
     presetButtons.forEach((btn, i) => btn.setAttribute('aria-pressed', String(preset === PRESETS[i])));
+    if (preset.scenario) scene.value = preset.scenario;
     el('hint').textContent = preset.hint;
   }
   const presetButtons = PRESETS.map(p => action(p.name, () => applyPreset(p)));

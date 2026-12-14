@@ -162,7 +162,8 @@ test('repeated injections between casts, kills and natural pulses conserve spiri
       battle.inject(TRIAL_TIERS[i % TRIAL_TIERS.length]);
       battle.inject('dantian');
       battle.inject('seals');
-      run.apply({ op: 'tap_slot', slotIdx: wheel.slots.find(s => wheel.canRelease(s.index)).index });
+      const ready = wheel.slots.find(s => wheel.canRelease(s.index));
+      if (ready) run.apply({ op: 'tap_slot', slotIdx: ready.index });
       run.apply({ op: 'tap_dantian' });
       run.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: (wheel.top + 1) % 5 });
       audit(run);
