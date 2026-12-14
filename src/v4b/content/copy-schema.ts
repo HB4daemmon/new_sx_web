@@ -13,11 +13,17 @@ export interface NamedDesc {
   detail?: string;
 }
 
+export type TagTone = 'dmg' | 'ctrl' | 'guard' | 'buff';
+
 export interface ArtCopy {
   name: string;
   /** Two characters beneath the wheel icon. */
   short: string;
-  /** Short role badge, e.g. '自动·单点' / '主动·控制' / '被动·剑势'. */
+  /** Two-character functional keyword shown on the wheel & loadout: 单伤 / 群伤 / 减益 / 打断 / 控制 / 盾疗 / 追击 ... */
+  tag: string;
+  /** Visual color tone for the keyword badge. */
+  tagTone: TagTone;
+  /** Short role badge, e.g. '自动·单点' / '主动·控制' / '被动·追击'. */
   role: string;
   /** One-character verb shown as the big seal on cast: 斩 / 落 / 罩 / 镇 / 定 / 缚 / 吸 ... */
   verb: string;
@@ -67,7 +73,7 @@ export interface Copy {
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
-    /** Passive (蓄势) artifacts: corner seal, card tag, loadout row, top caption templates and refusals. */
+    equipTitle: string; unequipArt: string; unequipMod: string; bagEmpty: string; runeLabel: string;
     passiveTag: string; passiveKind: string; passiveRow: string;
     /** template {art} {tier} {next} {points} */ passiveNext: string;
     /** template {art} {tier} */ passiveTop: string;
@@ -99,7 +105,12 @@ export interface Copy {
   lots: Record<LotId, NamedDesc & { grade: string }>;
   enemies: Record<EnemyId, { name: string; line?: string }>;
   bossSkills: Record<BossSkillId, { name: string; short: string }>;
-  statuses: { erode: string; sealPulse: string; fury: string; bossFrenzy: string; breakReward: string };
+  statuses: {
+    erode: string; sealPulse: string; fury: string; bossFrenzy: string; breakReward: string;
+    invincible: string; timeStop: string; omniCharge: string; swordDomain: string;
+  };
+  /** Copy for the redesigned 5 universal Spirit Runes (灵纹). */
+  runes: Record<'swift' | 'breaker' | 'retain' | 'wellspring' | 'ward', NamedDesc>;
   nodes: Record<NodeId, NodeCopy>;
   choices: Record<ChoiceId, NamedDesc>;
   factions: Record<FactionId, { name: string; bond: string; feud: string }>;
