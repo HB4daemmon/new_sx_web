@@ -307,6 +307,7 @@ test('⑥ 龟甲: gate damage −3 % × E(n), shield every 40 pulses (max 2), re
 
 test('⑦ assembly: forbidden mods and a third passive are refused', () => {
   const run = new Run(77, { profile: migrate({}) });
+  assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
   assert.equal(run.state.phase, 'map');
   run.state.bagArtifacts = ['swordStele', 'thunderBanner', 'riverVase'];
   run.state.bagMods = ['lock', 'burst', 'hover', 'gourd'];
@@ -328,6 +329,7 @@ test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 
   assert.deepEqual([0, 2, 3, 4, 5, 7, 8, 14].map(passiveCarryTier), [0, 0, 1, 1, 3, 3, 5, 5]);
   for (const [peakCharge, carried] of [[140_000, 5], [72_000, 3], [37_000, 1], [30_000, 0]]) {
     const run = new Run(77, { profile: migrate({}) });
+    assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
     run.state.slots[3].art = 'swordStele';
     run.state.slots[3].chargeMilli = 0;
     assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
@@ -343,6 +345,7 @@ test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 
   }
   // The next battle starts above the base tier, marks crossed milestones as paid (no free beads) and keeps the ledger whole.
   const run = new Run(78, { profile: migrate({}) });
+  assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
   run.state.slots[3].art = 'thunderBanner';
   run.state.slots[3].chargeMilli = (passiveCum(5, null) + passiveCum(6, null)) / 2;
   assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
@@ -355,7 +358,9 @@ test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 
   // The carried base survives a save/resume boundary.
   const storage = new Map();
   const saved = new Run(79, { storage, profile: migrate({}) });
+  assert.ok(saved.apply({ op: 'choose_starter', art: 'sword' }));
   saved.state.slots[4].art = 'turtleShell';
+  saved.state.artTiers.turtleShell = 3;
   saved.state.slots[4].chargeMilli = 0;
   assert.ok(saved.apply({ op: 'choose_node', targetNodeId: 'n1_batRaid' }));
   saved.battle.wheel.slots[4].chargeMilli = 140_000;
@@ -381,6 +386,7 @@ test('⑦ passives move up front: three on a new profile, the other two after th
   // The first two drafts of a first run already show a passive and a new-slot artifact.
   for (const id of ['n1_firstFight', 'n1_batRaid']) {
     const run = new Run(5, { profile: createProfile() });
+    assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
     assert.ok(run.apply({ op: 'choose_node', targetNodeId: id }));
     run.battle.spawns.length = run.battle.enemies.length = 0;
     run.step(1);

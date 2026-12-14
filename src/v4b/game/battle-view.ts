@@ -17,6 +17,8 @@ import { cloudRow, contact, corners, image, label, pop, type Art, type Box, type
 import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
 import { batch, WheelView } from './wheel.js';
+import { bossCastBar } from './components/index.js';
+import { enemyOrb } from '../render/effects.js';
 
 const ENEMY_ART = { caveKing: 'caveking', heartDemon: 'heartdemon' };
 const SIZE: Record<Enemy['kind'], number> = {
@@ -33,7 +35,8 @@ const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string
   sword: ['slash', JADE], splitSword: ['slash', JADE],
   thunder: ['lightning', '#d2a5ff'], lightning: ['lightning', '#d2a5ff'], zixiao: ['lightning', '#d2a5ff'],
   arcRing: ['lightning', '#d2a5ff'], thunderArc: ['lightning', '#d2a5ff'], greatsword: ['greatsword', '#ffcf6a'], fire: ['fire', '#ff9c58'],
-  bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], guiyuan: ['ring', '#9affd6'],
+  bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], stamp: ['stamp', '#ffcf6a'],
+  guiyuan: ['ring', '#9affd6'], qinglian: ['qinglian', '#75ffdb'], wanfa: ['wanfa', '#ffe378'],
   swordGleam: ['slash', JADE], swordShard: ['slash', JADE], swordRain: ['slash', '#b8ffd9'],
   dragBolt: ['lightning', '#d2a5ff'], heavenBolt: ['lightning', '#e6c8ff'], thunderPool: ['lightning', '#d2a5ff'],
   sealQuake: ['ring', '#ffcf6a'], turtleRecoil: ['ring', '#84fbff'],
@@ -130,6 +133,8 @@ export class BattleView {
   freeze = 0;
   private lastKillFrame = -1000;
   private readonly passiveBanner: Text;
+  private readonly castTag: Text;
+  private readonly statusPill: Text;
   private bannerAge = 9;
   private apex = 0;
   private readonly graceClock = [0, 0, 0, 0, 0];
@@ -168,6 +173,12 @@ export class BattleView {
     this.passiveBanner = label(this.root, '', 0, 0, { size: 19, kai: true, color: C.gold, outline: 5 });
     this.passiveBanner.anchor.y = .5;
     this.passiveBanner.visible = false;
+    this.castTag = label(this.world, '', 0, 0, { size: 13, kai: true, color: '#fff3ae', outline: 4 });
+    this.castTag.anchor.set(.5, 1);
+    this.castTag.visible = false;
+    this.statusPill = label(this.root, '', 0, 0, { size: 13, kai: true, color: C.gold, outline: 4 });
+    this.statusPill.anchor.set(.5, .5);
+    this.statusPill.visible = false;
     // One final, opaque inset over every world sprite, held victim, damage label, stamp and rain blade.
     this.root.addChild(this.cinematicLayer);
     this.cinematicLayer.addChild(this.bars);
@@ -484,12 +495,25 @@ export class BattleView {
           } else if (art === 'sword') this.play('sword');
           else if (art === 'fire') {
             if (target) this.effects.burst(p, 40 + tier * 8, 'fire', '#ffab32', false, this.simple);
+          } else if (art === 'stamp') {
+            this.effects.burst({ x: L.cx, y: L.lineY - 22 }, 96 + tier * 10, 'stamp', C.gold, true, this.simple);
+            this.stamp(COPY.arts.stamp.verb, 58);
+            this.play('bell', true);
           } else if (art === 'pearl' || manual) {
             const [kind, color] = IMPACT[art] ?? ['ring', C.gold];
             this.effects.burst(p, 76, kind, color, true, this.simple);
           }
           break;
         }
+        case 'interruptReward':
+          this.stamp(COPY.statuses.breakReward, 52);
+          this.shake(.55, .07);
+          this.screen('#ffe575', .16);
+          this.play('greatsword', true, 70);
+          break;
+        case 'bossSkill':
+          this.play('drum', true, 30);
+          break;
         case 'waveAdvance':
           // 清场即拉下波：轻快提示，不停帧。
           this.stamp(event.stones ? `速清！下波来袭 +${event.stones}` : '速清！下波来袭', 44);
@@ -551,6 +575,15 @@ export class BattleView {
               strike = { art: key, point: { x: L.cx, y: L.lineY }, tier: 3, remaining: RAIN_LAND_US, drum: true, contacts: [] };
               this.pending.push(strike);
             } else {
+              if (key === 'qinglian') {
+                this.effects.burst({ x: L.cx, y: L.lineY - 25 }, 135, 'qinglian', '#75ffdb', true, this.simple);
+                this.screen('#a8ffe8', .14);
+              } else if (key === 'wanfa') {
+                this.effects.burst({ x: L.cx, y: L.wheelY - 12 }, 150, 'wanfa', C.gold, true, this.simple);
+                this.screen('#fff09a', .18);
+              } else if (key === 'zixiao') {
+                this.screen('#e3c8ff', .14);
+              }
               this.shake(.55, .08);
               this.play('ultimate', true);
               this.stamp(COPY.ults[key].verb, 85, true);
@@ -677,7 +710,7 @@ export class BattleView {
       for (const child of this.world.children) child.visible = child === this.background;
       this.world.position.set(0, 0);
       this.comboText.visible = this.hint.visible = this.intro.visible = this.subtitle.visible = this.cinematicLayer.visible = false;
-      this.passiveBanner.visible = false;
+      this.passiveBanner.visible = this.castTag.visible = this.statusPill.visible = false;
       this.beadLayer.clear();
       return this.wheel.draw(stage, this.run, this.clock, dt, lift, null, { order, flow: false, simple: this.simple });
     }
@@ -789,6 +822,7 @@ export class BattleView {
     const now = beat?.elapsedMs ?? 0;
     let ghostCount = 0;
     let flashing = 0;
+    this.castTag.visible = false;
     for (const [index, enemy] of foes.entries()) {
       live.add(enemy.uid);
       let vis = this.foes.get(enemy.uid);
@@ -871,7 +905,28 @@ export class BattleView {
       if (hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
         .fill({ color: '#fff1cd', alpha: .5 * fade });
       const open = enemy.breakUntil > now;
-      if (open && enemy.kind === 'banner') {
+      if (enemy.burnUntil > now) {
+        g.ellipse(sx, sy - 4, width * .38, width * .11).stroke({ color: '#ff7a2a', width: 2.2, alpha: .65 * fade });
+      }
+      if (enemy.weakenUntil > now) {
+        g.ellipse(sx, sy - 2, width * .46, width * .14).stroke({ color: '#64ebd0', width: 2, alpha: .75 * fade });
+      }
+      if (enemy.shockUntil > now) {
+        flashMark(g, sx + width * .26, centerY - height * .16, 8, '#d7adff', .9 * fade);
+      }
+      if (enemy.frenzyUntil > now) {
+        g.ellipse(sx, sy, width * .52, width * .15).stroke({ color: '#ff4238', width: 2.6, alpha: .8 * fade });
+      }
+      if (open && enemy.castSkill) {
+        const span = Math.max(1, enemy.breakUntil - enemy.castStartMs);
+        const progress = Math.max(0, Math.min(1, (now - enemy.castStartMs) / span));
+        const barW = Math.max(bar + 20, 96);
+        const bx = sx - barW / 2, by = Math.max(stage.safe.y + 70, top - 18);
+        bossCastBar(g, bx, by, barW, progress, progress > .72);
+        this.castTag.visible = true;
+        this.castTag.text = COPY.bossSkills[enemy.castSkill].name;
+        this.castTag.position.set(sx, by - 3);
+      } else if (open && enemy.kind === 'banner') {
         const charge = 1 - (enemy.breakUntil - now) / BANNER_CAST.windupMs;
         g.roundRect(left - 1, top - 9, bar + 2, 7, 3).fill('#461330');
         if (charge > 0) g.roundRect(left, top - 8, bar * charge, 5, 2).fill('#ff6491');
@@ -916,11 +971,9 @@ export class BattleView {
     let trails = 0;
     this.avatars(fx, glow, stage);
     for (const shot of beat?.enemyProjectiles ?? []) {
-      const t = (now - shot.bornMs) / (shot.arriveMs - shot.bornMs);
+      const t = (now - shot.bornMs) / Math.max(1, shot.arriveMs - shot.bornMs);
       const head = project(L, shot.lane, shot.z);
-      const tail = project(L, shot.lane, Math.max(shot.fromZ, shot.z - .15));
-      tail.y -= 28 * (1 - Math.max(0, t - .19));
-      spiritOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, tail);
+      enemyOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, shot.kind ?? 'normal', this.clock);
     }
     for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
     this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights);
@@ -1067,6 +1120,27 @@ export class BattleView {
     this.hint.visible = this.cutAge >= .84 && !this.seal;
     this.hint.text = this.help;
     this.hint.position.set(L.cx, L.lineY - 29);
+    const pills: string[] = [];
+    let pillColor: string = C.gold;
+    if (beat) {
+      if (beat.buffs.furyUntil > now) pills.push(COPY.statuses.fury);
+      if (beat.debuffs.erodeUntil > now) { pills.push(COPY.statuses.erode); pillColor = '#93ff70'; }
+      if (beat.debuffs.sealedSlot !== null && beat.debuffs.sealedUntil > now) {
+        pills.push(COPY.statuses.sealPulse);
+        pillColor = '#ff809a';
+        const locked = geometry.slots[beat.debuffs.sealedSlot];
+        if (locked) {
+          this.beadLayer.circle(locked.x, locked.y, locked.radius * .95)
+            .fill({ color: '#1b0d1f', alpha: .46 }).stroke({ color: '#ff5278', width: 2.5 });
+        }
+      }
+    }
+    this.statusPill.visible = active && pills.length > 0 && !this.cut.visible;
+    if (this.statusPill.visible) {
+      this.statusPill.text = pills.join('  ·  ');
+      this.statusPill.style.fill = pillColor;
+      this.statusPill.position.set(L.cx, stage.safe.y + 84);
+    }
     return geometry;
   }
 

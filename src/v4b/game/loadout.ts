@@ -12,7 +12,7 @@ import { COPY, currentTier, format, honeEffect, offerFace, passiveShare, passive
 import type { Stage } from './layout.js';
 
 type Section = { title: string; entries: Entry[] };
-type Entry = { name: string; subtitle?: string; flavor?: string; icon?: string; lines: { text: string; tier?: number; current?: boolean }[] };
+export type Entry = { name: string; subtitle?: string; flavor?: string; icon?: string; lines: { text: string; tier?: number; current?: boolean }[] };
 const words = COPY.ui;
 
 export function artEntry(slot: WheelSlot, run: Run, position?: number): Entry {

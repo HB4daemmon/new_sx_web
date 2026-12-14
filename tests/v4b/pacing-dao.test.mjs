@@ -68,6 +68,7 @@ test('dynamic wave pacing: a cleared field pulls the next wave to +800 ms with a
 
 test('a normal fight is won the moment the last wave is cleared, never held by a minimum time', () => {
   const run = new Run(3);
+  assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
   assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
   run.step(.5);
   run.battle.spawns.length = run.battle.enemies.length = 0;

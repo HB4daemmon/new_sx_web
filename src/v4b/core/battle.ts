@@ -35,7 +35,7 @@ const RIGHT_WALL_LANE = 2.35;
 /** 清场后下一波最迟这么久就压上来（动态清波）。 */
 export const PACE_LEAD_MS = 800;
 /** 清场提前拉下波时的小额灵石。 */
-export const PACE_STONES = 3;
+export const PACE_STONES = 8;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
   { op: 'tap_cloud'; cloud: number | null } | { op: 'retreat' } | { op: 'puzzle_stop' };
 
@@ -680,7 +680,7 @@ export class Battle {
     });
     switch (skill) {
       case 'mountainWave':
-        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, 8);
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, 9);
         break;
       case 'rockFortify':
         enemy.armor = Math.max(enemy.armor, 2);
@@ -688,7 +688,7 @@ export class Battle {
         summon('fox', 'crow', 'crow', 'crow', 'crow');
         break;
       case 'venomVolley':
-        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'venom', lane, 10, 'erode');
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'venom', lane, 13, 'erode');
         break;
       case 'demonBanner': {
         summon('banner', 'fox', 'fox');
@@ -698,7 +698,7 @@ export class Battle {
         break;
       }
       case 'soulRend':
-        for (const offset of [1, 2]) this.fireEnemyShot(enemy, 'soulOrb', (enemy.lane + offset) % 3, 12, 'sealPulse');
+        for (const offset of [1, 2]) this.fireEnemyShot(enemy, 'soulOrb', (enemy.lane + offset) % 3, 16, 'sealPulse');
         break;
       case 'tribulationOrb': {
         enemy.hitShield = Math.max(enemy.hitShield, 4);
@@ -906,7 +906,7 @@ export class Battle {
     const tierPower = Math.max(1, tier);
     const mod = this.wheel.slots[slotIdx].mod;
     const scale = art === 'greatsword' ? [.72, 1.05, 1.45][tierPower - 1] :
-      art === 'sword' ? 1 + tier * .15 : art === 'fire' ? 1 : .8 + tierPower * .26;
+      art === 'sword' ? [1.28, 1.15, 1.36][tierPower - 1] : art === 'fire' ? 1 : .8 + tierPower * .26;
     let power = ART[art].power * scale;
     if (this.wheel.slots[slotIdx].honed) power *= 1.25;
     if (castKind === 'projection') power *= 0.65;
@@ -1007,6 +1007,8 @@ export class Battle {
       this.enemies.find(candidate => candidate.z >= (attack.minZ ?? 0) && candidate.breakUntil > this.elapsedMs);
     if (!enemy) return;
     this.completeBreak(enemy, slotIdx, attack.src === 'greatsword' ? 1200 : 750);
+    // 符盾挡下打断的额外破甲伤害，不能让一记重斩拆掉两层。
+    if (!enemy.hitShield) this.hit(enemy, { ...attack, armorBreak: 2, power: 55 });
     return enemy;
   }
 

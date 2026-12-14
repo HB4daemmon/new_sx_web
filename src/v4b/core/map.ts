@@ -50,17 +50,16 @@ const wave = (n: number, seconds: number, kind: EnemyId, count: number, gap: num
 // 第二、三幕每个节点独立配置，血量按幕递进（hpScale），精锐带 3–6 层玄符盾。
 const BATTLES = {
   n1_firstFight: { groups: [
-    wave(1, .1, 'crow', 6, .2), wave(1, .5, 'crow', 4, .25, { lane: 1 }), wave(1, 1.2, 'fox', 1, 0, { lane: 0 }),
-    wave(1, 2.4, 'fox', 1, 0, { lane: 2 }),
-    wave(2, 7, 'golem', 1, 0, { lane: 1, hp: 260 }), wave(2, 7.2, 'crow', 7, .2), wave(2, 8, 'bat', 5, .2),
-    wave(2, 9, 'fox', 1, 0),
-    wave(3, 14, 'crow', 7, .2), wave(3, 14.4, 'bat', 7, .2), wave(3, 15, 'fox', 3, .4),
+    wave(1, .1, 'crow', 5, .24), wave(1, .6, 'crow', 3, .28, { lane: 1 }), wave(1, 1.4, 'fox', 1, 0, { lane: 0 }),
+    wave(2, 7, 'golem', 1, 0, { lane: 1, hp: 260 }), wave(2, 7.3, 'crow', 5, .24), wave(2, 8.2, 'bat', 4, .24),
+    wave(2, 9.2, 'fox', 1, 0),
+    wave(3, 14, 'crow', 6, .24), wave(3, 14.5, 'bat', 5, .24), wave(3, 15.2, 'fox', 2, .45),
   ] },
   n1_batRaid: { groups: [
-    wave(1, .1, 'bat', 8, .2), wave(1, .5, 'crow', 5, .2), wave(1, 1.2, 'fox', 1, 0, { lane: 1 }), wave(1, 2.6, 'fox', 1, 0),
-    wave(2, 7, 'fox', 1, 0, { lane: 0 }), wave(2, 7.2, 'fox', 1, 0, { lane: 2 }), wave(2, 7.4, 'bat', 8, .2),
-    wave(2, 8.4, 'crow', 5, .2),
-    wave(3, 14, 'crow', 7, .2), wave(3, 14.4, 'fox', 3, .4), wave(3, 15, 'bat', 8, .2),
+    wave(1, .1, 'bat', 6, .24), wave(1, .6, 'crow', 4, .24), wave(1, 1.4, 'fox', 1, 0, { lane: 1 }),
+    wave(2, 7, 'fox', 1, 0, { lane: 0 }), wave(2, 7.4, 'fox', 1, 0, { lane: 2 }), wave(2, 7.6, 'bat', 6, .24),
+    wave(2, 8.6, 'crow', 4, .24),
+    wave(3, 14, 'crow', 5, .24), wave(3, 14.5, 'fox', 2, .45), wave(3, 15.2, 'bat', 6, .24),
   ] },
   n2a_crowTide: { hpScale: 1.1, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 1 }), wave(1, .6, 'crow', 10, .2),
@@ -77,64 +76,64 @@ const BATTLES = {
     wave(2, 11, 'golem', 1, 0, { lane: 0 }), wave(2, 11.3, 'fox', 3, .3),
     wave(3, 22, 'bat', 8, .2), wave(3, 22.5, 'fox', 2, .3),
   ] },
-  a2_pass: { hpScale: 1.3, groups: [
+  a2_pass: { hpScale: 1.56, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 1, shield: 3 }), wave(1, .6, 'crow', 9, .22),
     wave(2, 8, 'fox', 4, .35), wave(2, 8.4, 'crow', 6, .25), wave(2, 9, 'bat', 4, .25),
     wave(3, 16, 'golem', 1, 0, { lane: 0, shield: 3 }), wave(3, 16, 'golem', 1, 0, { lane: 2 }),
     wave(3, 16.5, 'fox', 2, .3), wave(3, 17, 'bat', 8, .22),
   ] },
-  a2_patrol: { hpScale: 1.3, groups: [
+  a2_patrol: { hpScale: 1.56, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 1 }), wave(1, .8, 'banner', 1, 0, { lane: 0, shield: 3 }),
     wave(1, 1.2, 'banner', 1, 0, { lane: 2 }), wave(1, 1, 'crow', 4, .3),
     wave(2, 9, 'fox', 4, .35), wave(2, 9.4, 'crow', 6, .25),
     wave(3, 17, 'banner', 1, 0, { lane: 1, shield: 4 }), wave(3, 17.2, 'golem', 1, 0, { lane: 2 }), wave(3, 17.6, 'bat', 7, .25),
   ] },
-  n7_eliteBreak: { hpScale: 1.3, groups: [
+  n7_eliteBreak: { hpScale: 1.56, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 1, hp: 980, shield: 4 }), wave(1, .8, 'crow', 7, .3),
     wave(2, 9, 'golem', 1, 0, { lane: 0, hp: 860, shield: 3 }), wave(2, 9.3, 'fox', 4, .4),
     wave(3, 18, 'golem', 1, 0, { lane: 2, hp: 700, shield: 3 }), wave(3, 18.2, 'banner', 1, 0, { lane: 1, shield: 4 }),
     wave(3, 18.6, 'bat', 8, .25),
   ] },
-  a2_tide: { hpScale: 1.3, groups: [
+  a2_tide: { hpScale: 1.56, groups: [
     wave(1, .1, 'bat', 10, .2), wave(1, 1, 'fox', 2, .5),
     wave(2, 8, 'fox', 5, .35), wave(2, 8.5, 'crow', 6, .25),
     wave(3, 16, 'fox', 3, .4), wave(3, 16.3, 'bat', 10, .2), wave(3, 17, 'golem', 1, 0, { lane: 1, shield: 3 }),
   ] },
-  n8_caveKing: { boss: 'caveKing', bossCall: ['fox', 'crow'], bossCallMs: 9_000, hpScale: 1.3, groups: [
+  n8_caveKing: { boss: 'caveKing', bossCall: ['fox', 'crow'], bossCallMs: 9_000, hpScale: 1.56, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 0, shield: 3 }), wave(1, .6, 'crow', 6, .3),
-    wave(1, 1, 'caveKing', 1, 0, { lane: 1, hp: 3_000 }),
+    wave(1, 1, 'caveKing', 1, 0, { lane: 1, hp: 4_100 }),
     wave(2, 11, 'fox', 5, .35), wave(2, 11.4, 'banner', 1, 0, { lane: 2, shield: 4 }),
     wave(3, 22, 'bat', 10, .25), wave(3, 22.5, 'golem', 1, 0, { lane: 2, shield: 4 }),
   ] },
-  n9_harvest: { hpScale: 1.75, groups: [
+  n9_harvest: { hpScale: 2.38, groups: [
     wave(1, .1, 'crow', 12, .18), wave(1, .8, 'golem', 1, 0, { lane: 1, shield: 4 }),
     wave(2, 8, 'bat', 12, .18), wave(2, 8.5, 'fox', 4, .35),
     wave(3, 16, 'fox', 5, .3), wave(3, 16.3, 'golem', 1, 0, { lane: 0, shield: 4 }),
     wave(3, 16.3, 'golem', 1, 0, { lane: 2, shield: 4 }), wave(3, 16.8, 'banner', 1, 0, { lane: 1, shield: 4 }),
   ] },
-  a3_patrol: { hpScale: 1.75, groups: [
+  a3_patrol: { hpScale: 2.38, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 1, shield: 4 }), wave(1, .8, 'banner', 1, 0, { lane: 0, shield: 5 }),
     wave(1, .8, 'banner', 1, 0, { lane: 2, shield: 5 }), wave(1, 1, 'crow', 6, .25),
     wave(2, 9, 'banner', 1, 0, { lane: 1, shield: 5 }), wave(2, 9.3, 'fox', 5, .35), wave(2, 9.6, 'bat', 6, .22),
     wave(3, 17, 'banner', 1, 0, { lane: 0, shield: 6 }), wave(3, 17, 'golem', 1, 0, { lane: 2, shield: 5 }),
     wave(3, 17.4, 'crow', 8, .22),
   ] },
-  n10_heartDemon: { puzzle: 'heartDemon', hpScale: 1.75, groups: [
-    wave(1, .1, 'heartDemon', 1, 0, { lane: 1, hp: 4_200 }), wave(1, 1, 'crow', 6, .3),
+  n10_heartDemon: { puzzle: 'heartDemon', hpScale: 2.38, groups: [
+    wave(1, .1, 'heartDemon', 1, 0, { lane: 1, hp: 4_900 }), wave(1, 1, 'crow', 6, .3),
     wave(2, 10, 'bat', 10, .22), wave(2, 10.5, 'fox', 3, .4),
     wave(3, 20, 'golem', 1, 0, { lane: 0, shield: 4 }), wave(3, 20, 'golem', 1, 0, { lane: 2, shield: 4 }),
     wave(3, 20.5, 'crow', 8, .22),
   ] },
-  a3_elite: { hpScale: 1.75, groups: [
+  a3_elite: { hpScale: 2.38, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 0, hp: 1_200, shield: 5 }), wave(1, .1, 'golem', 1, 0, { lane: 2, hp: 1_200, shield: 5 }),
     wave(1, 1, 'crow', 6, .25),
     wave(2, 10, 'golem', 1, 0, { lane: 1, hp: 1_500, shield: 6 }), wave(2, 10.3, 'fox', 5, .35),
     wave(3, 19, 'golem', 1, 0, { lane: 0, shield: 5 }), wave(3, 19, 'banner', 1, 0, { lane: 2, shield: 5 }),
     wave(3, 19.4, 'bat', 10, .2),
   ] },
-  n12_tribulation: { boss: 'caveKing', tribulation: true, bossCall: ['fox', 'bat', 'bat', 'crow'], bossCallMs: 7_000, hpScale: 1.75, groups: [
+  n12_tribulation: { boss: 'caveKing', tribulation: true, bossCall: ['fox', 'bat', 'bat', 'crow'], bossCallMs: 6_000, hpScale: 2.38, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 0, shield: 5 }), wave(1, .6, 'crow', 8, .25),
-    wave(1, 1, 'caveKing', 1, 0, { lane: 1, hp: 5_600 }),
+    wave(1, 1, 'caveKing', 1, 0, { lane: 1, hp: 7_500 }),
     wave(2, 12, 'fox', 6, .3), wave(2, 12.4, 'banner', 1, 0, { lane: 2, shield: 6 }),
     wave(3, 24, 'bat', 12, .2), wave(3, 24.5, 'golem', 1, 0, { lane: 2, shield: 5 }),
   ] },

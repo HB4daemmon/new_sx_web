@@ -51,7 +51,8 @@ test('one full seal interrupts and cracks the locked golem without erasing the e
   assert.equal(target.armor, 0);
   assert.ok(target.hp > 0 && target.hp < target.maxHp * .3 && target.z < .4);
   assert.equal(front.armor, 2);
-  assert.ok(front.hp > banner.hp && banner.hp > 0 && front.z < .6 && banner.z < .3);
+  assert.equal(front.hp, front.maxHp);
+  assert.equal(banner.hp, banner.maxHp);
   assert.equal(battle.stats.interrupts, 1);
   battle.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
   battle.step(1.2);
@@ -76,5 +77,5 @@ test('automatic swords reach the back line immediately, fire opens at z = .34 ev
   assert.equal(far.hp, far.maxHp);
   assert.equal(far.slowUntil, 0);
   assert.ok(near.hp < near.maxHp);
-  assert.equal(near.slowUntil, 1100);
+  assert.equal(near.slowUntil, 900);
 });

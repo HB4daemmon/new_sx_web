@@ -603,7 +603,7 @@ test('a pipe bound to an empty slot can tap through the real heart demon first w
   assert.equal(battle.outcome, null);
 
   const untapped = new Battle(heartSpec, setup, createStreams(2));
-  untapped.step(5.35);
+  untapped.step(7.4);
   assert.equal(untapped.wheel.puzzleLockActive, true);
   assert.ok(untapped.gateHp < battle.gateHp);
   untapped.step(90);

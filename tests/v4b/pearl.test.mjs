@@ -126,6 +126,7 @@ test('manual release wins on the last frame, guard fires once at 4000 ms, partit
 test('battle input log reproduces both automatic and manual sword rain without logging a synthetic tap', () => {
   for (const manual of [true, false]) {
     const run = new Run(77);
+    run.apply({ op: 'choose_starter', art: 'sword' });
     run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
     if (manual) {
       for (let frame = 0; frame < 2000 && !run.battle.wheel.canUseUltimate; frame++) run.advanceFrames(1);

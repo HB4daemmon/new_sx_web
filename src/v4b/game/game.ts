@@ -4,9 +4,9 @@ import 'pixi.js/graphics';
 import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { RUN_SAVE_KEY, Run } from '../core/run.js';
-import { ART_IDS, ENEMY_IDS, RELIC_IDS } from '../core/ids.js';
+import { ART_IDS, ENEMY_IDS, RELIC_IDS, type StarterArtId } from '../core/ids.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
-import { SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
+import { createSlots, SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
@@ -14,18 +14,18 @@ import { SLOT_STEP } from '../ui/layout.js';
 import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
-import { MATERIALS, useMaterials, bubble, button, card, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
+import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, pointOnWheel, type Stage } from './layout.js';
 import {
   battleHud, daoBoard, daoHud, daoReport, DAO_TEXT, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop,
-  settlementScreen, titleScene, type Stats,
+  settlementScreen, starterScreen, titleScene, type Stats,
 } from './screens.js';
 import { DaoRun } from '../core/dao-run.js';
 import type { DaoEntry } from '../core/dao.js';
 import { WheelView, type WheelGeometry } from './wheel.js';
 import { TuneDraft } from './tune.js';
-import { artBook, artEntry, offerEntry, showDetail, tuneRows } from './loadout.js';
+import { artBook, artEntry, offerEntry, showDetail, tuneRows, type Entry } from './loadout.js';
 import type { mountWorkbench } from './workbench.js';
 
 extensions.add(TickerPlugin);
@@ -164,6 +164,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let vibrationMs = 0;
   let eventSlot: SlotIndex = 0;
   let selectedCard: number | null = null;
+  let selectedStarter: StarterArtId | null = null;
+  let detailModal: ((offset: number) => void) | null = null;
+  let detailOffset = 0;
   let tune: TuneDraft | undefined;
   let rows: ReturnType<typeof tuneRows> = [];
   let bagPage: number | null = null;
@@ -284,7 +287,22 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   });
 
   function add(id: string, title: string, rect: Box, action: () => void, primary = true) {
-    buttons.push({ id, ...rect, action, face: button(content, rect, title, primary) });
+    const face = title ? button(content, rect, title, primary) : new PressFace(content, rect);
+    buttons.push({ id, ...rect, action, face });
+  }
+
+  function openDetail(entry: Entry) {
+    if (!atlas) return;
+    clear(hover);
+    detailAge = 0;
+    detailOffset = 0;
+    detailModal = showDetail(hover, atlas.textures, stage, entry);
+  }
+
+  function closeDetail() {
+    detailModal = null;
+    detailOffset = 0;
+    clear(hover);
   }
 
   function drawPause() {
@@ -587,6 +605,24 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const extraPause = () => {
       add('pause', COPY.ui.pause, { x, y, w: 62, h: M.btnH }, () => pause(true), false);
     };
+    if (scene === 'starter') {
+      const view = starterScreen(content, art, stage, run, selectedStarter);
+      for (const item of view.items) {
+        add('starter-detail-' + item.art, '', item.detailRect,
+          () => openDetail(artEntry(createSlots([{ art: item.art, maxTier: 1 }])[0], run!)), false);
+        buttons.push({ id: 'starter-' + item.art, ...item.rect, face: item.face, action: () => {
+          if (selectedStarter === item.art) dispatch({ op: 'choose_starter', art: item.art });
+          else { selectedStarter = item.art; refresh(); }
+        } });
+      }
+      if (selectedStarter) {
+        add('starter-confirm', '执' + COPY.arts[selectedStarter].short + '下山',
+          { x: cx - 122, y: view.confirmY, w: 244, h: 50 },
+          () => { if (selectedStarter) dispatch({ op: 'choose_starter', art: selectedStarter }); }, true);
+      }
+      extraPause();
+      return;
+    }
     if (scene === 'lot') {
       updateMotion = lotScreen(content, art, stage, run, add, () => {
         if (safeApply({ op: 'draw_lot' })) {
@@ -595,7 +631,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           revealedAt = age;
           refresh();
         }
-      }, () => { if (age - revealedAt > .35) void show('map'); }, lotRevealed, revealedAt);
+      }, () => { if (age - revealedAt > .35) void show(run!.state.phase); }, lotRevealed, revealedAt);
       extraPause();
       return;
     }
@@ -687,7 +723,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           noticeUntil = age + 1.8;
         }
         if (scene === 'event') { refresh(); animate(0); }
-      }, notice);
+      }, notice, openDetail);
       wheelView = new WheelView(art);
       content.addChild(wheelView.root);
       return;
@@ -705,7 +741,11 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const center = stage.layout.wheelY - rewardLift(stage);
       const head = y + (center - y - 77) / 2;
       const selected = selectedCard === null ? null : run.state.offers[selectedCard];
-      const hint = !selected ? COPY.ui.offerHint : selected.kind === 'relic' ? COPY.ui.relicHint : COPY.ui.equipHint;
+      const directTake = !!selected && (selected.kind === 'relic' || selected.kind === 'ult' ||
+        (selected.kind === 'art' && !!selected.upgrade));
+      const hint = !selected ? COPY.ui.offerHint : selected.kind === 'ult' ? '再点一次卡片，直接换修此丹田' :
+        selected.kind === 'art' && selected.upgrade ? '再点一次卡片，直接升阶强化' :
+        directTake ? COPY.ui.relicHint : COPY.ui.equipHint;
       const name = selected ? offerFace(selected).copy.name : COPY.ui.pickOne;
       label(content, name, cx, head, { size: 28, kai: true, color: C.gold, outline: 6 }).anchor.y = .5;
       image(content, art, 'prize', cx - Math.min(129, name.length * 14 + 33), head, 52, 52);
@@ -750,6 +790,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const version = ++generation;
     pointer = undefined;
     selectedCard = null;
+    selectedStarter = null;
+    closeDetail();
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;
     bagPage = null;
@@ -914,11 +956,11 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   function animate(dt: number) {
     age += dt;
     enter(content, scene === 'battle' ? 1 : age, .035);
-    if (pointer?.held) enter(hover, detailAge += dt, .12);
+    if (pointer?.held || detailModal) enter(hover, detailAge += dt, .12);
     else enter(hover, 1, 0);
     if (!run) { updateMotion?.(age); return; }
-    if (pointer && !pointer.moved && !pointer.held && !paused) inspect(pointer);
-    if (pointer?.held) return;
+    if (pointer && !pointer.moved && !pointer.held && !paused && !detailModal) inspect(pointer);
+    if (pointer?.held || detailModal) return;
     const drag = pointer?.moved && pointer.drag.kind === 'wheel' ? pointer.drag.angle : null;
     if (scene === 'battle' || scene === 'offer') {
       const target = scene === 'offer' ? rewardLift(stage) : 0;
@@ -1003,6 +1045,10 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       // (the clock stops while paused, so a grace window there could never expire).
       if (!paused && scene !== 'battle' && age < SCENE_GRACE) return;
       platform.audio.unlock();
+      if (detailModal) {
+        pointer = { id: p.id, start: p, at: p, started: performance.now(), moved: false, drag: { kind: 'tap' }, generation };
+        return;
+      }
       const slot = scene === 'tune' ? tuneSlotAt(p) : slotAt(p)?.index;
       let drag: Drag = { kind: 'tap' };
       const buttonHits = paused ? pauseButtons : buttons;
@@ -1012,13 +1058,15 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       if (paused && !overButton && book && contains(book.area, p)) drag = { kind: 'book', offset: bookOffset };
       if (!paused && !overButton && bagPage === null) {
         const index = cards.findIndex(r => contains(r, p));
-        if (index >= 0) drag = { kind: 'card', index };
-        else if (slot !== undefined && (scene === 'offer' || scene === 'tune')) drag = { kind: 'slot', index: slot };
+        const overCardDetail = index >= 0 && contains(cardDetailRect(cards[index]), p);
+        const overRowDetail = scene === 'tune' && rows.some(row => contains(row.detailRect, p));
+        if (index >= 0 && !overCardDetail) drag = { kind: 'card', index };
+        else if (slot !== undefined && (scene === 'offer' || scene === 'tune') && !overRowDetail) drag = { kind: 'slot', index: slot };
         else if (scene === 'battle' && wheel && (slot !== undefined || within(p, wheel.center, stage.layout.ringR + stage.layout.slotR))) {
           drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started);
         }
         if (drag.kind === 'card') face = cardFaces[drag.index];
-        else if (slot !== undefined) {
+        else if (slot !== undefined && !overRowDetail) {
           face = rows.find(row => contains(row, p))?.face ??
             (wheelView ?? battleView?.wheel)?.slotFace(slot);
         }
@@ -1039,6 +1087,18 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       press.releasing = true;
       press.age = 0;
       if (paused) app.start();
+    }
+    if (detailModal) {
+      if (p.phase === 'cancel') { pointer = undefined; return; }
+      gesture.at = p;
+      if (!within(gesture.start, p, maxDistance)) gesture.moved = true;
+      if (gesture.moved) detailModal(detailOffset + gesture.start.y - p.y);
+      if (p.phase === 'up') {
+        if (gesture.moved) detailOffset = Math.max(0, detailOffset + gesture.start.y - p.y);
+        else closeDetail();
+        pointer = undefined;
+      }
+      return;
     }
     if (p.phase === 'cancel') {
       pointer = undefined;
@@ -1175,6 +1235,12 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       return;
     }
     if (scene === 'offer') {
+      const detailIdx = cards.findIndex(r => contains(cardDetailRect(r), p) && contains(cardDetailRect(r), gesture.start));
+      if (detailIdx >= 0) {
+        const offer = run.state.offers[detailIdx];
+        if (offer) { play('tap'); openDetail(offerEntry(offer, run)); }
+        return;
+      }
       if (slot && selectedCard !== null) completeReward({ op: 'choose_offer', index: selectedCard, slotIdx: slot.index });
       else {
         const index = cards.findIndex(r => contains(r, p));
@@ -1186,6 +1252,12 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       return;
     }
     if (scene === 'tune') {
+      const detailRow = rows.find(row => contains(row.detailRect, p) && contains(row.detailRect, gesture.start));
+      if (detailRow && tune) {
+        play('tap');
+        openDetail(artEntry(tune.slots[detailRow.index], run));
+        return;
+      }
       const index = tuneSlotAt(p);
       if (index !== undefined) tuneItem(index);
       return;

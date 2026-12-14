@@ -1,14 +1,18 @@
 import { Container } from 'pixi.js';
 import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
 import { isPassiveArt, LOT_GROUP } from '../core/content.js';
-import type { ChoiceId } from '../core/ids.js';
+import type { ChoiceId, StarterArtId } from '../core/ids.js';
 import { STEPS_PER_ACT, type NodeKind, type RunNode } from '../core/map.js';
 import { PRICES } from '../core/offers.js';
 import type { SlotIndex } from '../core/slots.js';
 import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
-import { bambooCup, bambooSlip, ceramic, pop, image, label, PressFace, panel, rule, sealStamp, type Art, type Box, ink } from './components/index.js';
-import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect } from './copy.js';
+import {
+  bambooCup, bambooSlip, card, cardDetailRect, ceramic, detailButton, pop, image, label, PressFace, panel, rule,
+  sealStamp, type Art, type Box, ink,
+} from './components/index.js';
+import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect, starterFace } from './copy.js';
+import { offerEntry, ultEntry, type Entry } from './loadout.js';
 import type { Stage } from './layout.js';
 import { DAO_MS, daoRank, type DaoEntry } from '../core/dao.js';
 
@@ -245,7 +249,7 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
 
 type Decision = Extract<RunCommand, { op: 'choose_event' | 'buy' }>;
 export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slotIdx: SlotIndex,
-  add: AddButton, choose: (command: Decision) => void, notice: string | null) {
+  add: AddButton, choose: (command: Decision) => void, notice: string | null, onDetail?: (entry: Entry) => void) {
   const { x, y, w, h } = s.safe;
   const state = run.state, node = run.currentNode!, slot = state.slots[slotIdx];
   const cx = x + w / 2;
@@ -262,22 +266,23 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   }
   const ruins = state.ruins;
   const hints: Partial<Record<NodeKind, string>> = {
-    market: '先点槽位，再买入法宝或拓窍',
-    forge: '点下方槽位选宝，只能锻造一次',
-    spring: '选一项恢复，立即生效',
+    market: '先点槽位再购宝，点「详」看细则',
+    forge: '点下方槽位选宝，未满3阶先升阶',
+    spring: '选一项机缘，立即生效',
     ruins: '已得 ' + RUINS_STONES + ' 灵石和' + (ruins ? COPY.mods[ruins.mod].name : ''),
   };
   fit(label(root, notice || hints[node.kind] || '', x + 61, body - 32,
     { size: 13, align: 'left', color: notice ? C.warn : C.mistText }), w - 74);
 
   const row = (i: number, count: number, icon: string, title: string, sub: string, action: string,
-    id: string, command: Decision, primary: boolean, reserved = 0) => {
+    id: string, command: Decision, primary: boolean, reserved = 0, detailEntry?: Entry) => {
     const gap = 5, step = Math.min(94, (space - reserved + gap) / count);
     const top = body + i * step + Math.max(0, (space - reserved - count * step) / 2);
     const height = step - gap, center = top + height / 2;
     ceramic(root, { x, y: top, w, h: height }, 'ivory');
     image(root, atlas, icon, x + 28, center, 39, Math.min(47, height - 4));
-    const width = w - 182;
+    const hasDetail = !!detailEntry && !!onDetail;
+    const width = w - (hasDetail ? 216 : 182);
     const small = height < 54;
     const heading = fit(label(root, title, x + 52, center,
       { size: small ? 14 : 16, kai: true, color: C.ink, align: 'left' }), width);
@@ -288,6 +293,11 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
     if (detail.height > available) detail.scale.set(available / detail.height);
     heading.y = center - (heading.height + detail.height) / 2;
     detail.y = heading.y + heading.height;
+    if (hasDetail) {
+      const hit = { x: x + w - 156, y: center - 16, w: 32, h: 32 };
+      detailButton(root, hit);
+      add(id + '-detail', '', hit, () => onDetail!(detailEntry!), false);
+    }
     add(id, action, { x: x + w - 120, y: center - 22, w: 114, h: 44 }, () => choose(command), primary);
   };
   const act = (optionId: ChoiceId): Decision => ({ op: 'choose_event', optionId, slotIdx });
@@ -295,7 +305,7 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
     state.offers.forEach((offer, i) => {
       const face = offerFace(offer), price = run.price(offer);
       row(i, 3, face.icon ?? 'ui-tier', face.copy.name, face.copy.desc, '购入 ' + price + '石',
-        'buy-' + i, { op: 'buy', index: i, slotIdx }, state.spiritStones >= price, 51);
+        'buy-' + i, { op: 'buy', index: i, slotIdx }, state.spiritStones >= price, 51, offerEntry(offer, run));
     });
     if (!state.offers.length) label(root, '货架已空，可换一架', cx, body + space / 3, { size: 17, outline: true });
     const width = (w - 6) / 2;
@@ -333,25 +343,53 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
     const full = state.gateHp >= state.gateMaxHp;
     const primary = node.kind === 'forge' ? 'hone' : full ? 'restFill' : 'heal';
     const socket = node.kind === 'forge' ? offerFace(state.offers[0]).copy : null;
-    const choices: Partial<Record<ChoiceId, [string, string, string?]>> = {
-      hone: [slot.art ? 'ic-' + slot.art : 'ic-sword', slot.art ? COPY.arts[slot.art].name : '选择法宝', honeEffect(slot.art)],
-      reforge: ['ui-tier', socket?.name ?? '', socket?.desc],
+    const springUlt = state.springUlt;
+    const choices: Partial<Record<ChoiceId, [string, string, string?, Entry?]>> = {
+      hone: [slot.art ? 'ic-' + slot.art : 'ic-sword', slot.art ? COPY.arts[slot.art].name : '选择法宝', honeEffect(slot.art, slot.maxTier)],
+      reforge: ['ui-tier', socket?.name ?? '', socket?.desc, state.offers[0] ? offerEntry(state.offers[0], run) : undefined],
       salvage: ['ui-ingot', '得' + SALVAGE_STONES + '灵石'],
       heal: ['ic-ladle', full ? '山门气血已满' : '山门回血 35%'],
       restFill: ['ic-dantian', '丹田与红封'],
-      swapUlt: ['ic-dantian', COPY.ults[state.springUlt ?? state.ultId].name],
+      swapUlt: ['ic-dantian', springUlt ? COPY.ults[springUlt].name : COPY.ults[state.ultId].name,
+        springUlt ? `${COPY.ults[springUlt].role} · ${COPY.ults[springUlt].desc}` : undefined,
+        springUlt ? ultEntry(springUlt) : undefined],
       restTune: ['fx-cloud', '劫云 −1'],
     };
     run.eventChoices.forEach((id, i) => {
       const option = COPY.choices[id];
-      const [icon, title, detail] = choices[id]!;
-      row(i, run.eventChoices.length, icon, title, detail ?? option.desc, option.name, id, act(id), id === primary);
+      const [icon, title, detail, entry] = choices[id]!;
+      const actionLabel = id === 'hone' && slot.art && !isPassiveArt(slot.art) && slot.maxTier < 3 ? `升至${slot.maxTier + 1}阶` : option.name;
+      row(i, run.eventChoices.length, icon, title, detail ?? option.desc, actionLabel, id, act(id), id === primary, 0, entry);
     });
   }
   ceramic(root, { x: x + 7, y: wheelTop - 26, w: w - 14, h: 25 }, 'gilt');
-  const equipped = slot.art ? COPY.arts[slot.art].name + (slot.honed ? '·锋' : '') : '空槽';
+  const tierTag = slot.art && !isPassiveArt(slot.art) ? `·${slot.maxTier}阶` : '';
+  const equipped = slot.art ? COPY.arts[slot.art].name + tierTag + (slot.honed ? '·锋' : '') : '空槽';
   label(root, '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod),
     cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
+}
+
+export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, selected: StarterArtId | null) {
+  const { x, y, w, h } = s.safe;
+  const cx = x + w / 2;
+  screenBackdrop(root, atlas, s, 'bg-map', .42);
+  label(root, COPY.ui.starterTitle, cx, y + 18, { size: 34, kai: true, color: C.gold, outline: 6 });
+  fit(label(root, COPY.ui.starterHint, cx, y + 62, { size: 14, kai: true, color: C.paperHi, outline: 3 }), w - 16);
+  const options = run.starterOptions;
+  const gap = 8;
+  const cardW = Math.min(124, (w - (options.length - 1) * gap) / options.length);
+  const cardH = Math.min(300, Math.max(200, h - 220));
+  const cardY = y + Math.max(96, (h - 76 - cardH) / 2 + 22);
+  const items = options.map((art, i) => {
+    const rx = cx + (i - (options.length - 1) / 2) * (cardW + gap) - cardW / 2;
+    const rect: Box = { x: rx, y: cardY, w: cardW, h: cardH };
+    const faceData = starterFace(art);
+    const face = card(root, atlas, rect, faceData.copy, faceData.form, faceData.icon, selected === art);
+    return { art, rect, detailRect: cardDetailRect(rect), face };
+  });
+  const foot = selected ? `已选【${COPY.arts[selected].name}】· 附赠破岳重剑（1阶）` : '轻点选定本命法宝，点右上「详」看各阶详情';
+  fit(label(root, foot, cx, cardY + cardH + 14, { size: 14, kai: true, color: C.gold, outline: 3 }), w - 16);
+  return { items, confirmY: Math.min(s.bottom - 58, cardY + cardH + 46) };
 }
 
 /** The same gold rays and stars tie the draw and realm celebrations together. */

@@ -371,6 +371,7 @@ test('clay interpolates live charge and entrance without changing combat or repl
   const stage = makeStage({ width: 393, height: 659, safeArea: { left: 0, right: 393, top: 0, bottom: 659 }, capsule: null });
   try {
     const run = new Run(5);
+    run.apply({ op: 'choose_starter', art: 'sword' });
     run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
     const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
     const draw = dt => view.draw(stage, dt, 0, null, true);

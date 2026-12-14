@@ -26,9 +26,9 @@ function audit(b) {
 }
 
 for (const [kind, stop, first, windup, projectile, count, damage, next, windup2, summons] of [
-  ['boss', .42, 'mountainWave', 2200, 'bossWave', 3, 8, 'rockFortify', 2000, ['fox', 'crow', 'crow', 'crow', 'crow']],
-  ['caveKing', .36, 'venomVolley', 2100, 'venom', 3, 10, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
-  ['heartDemon', .32, 'soulRend', 2000, 'soulOrb', 2, 12, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
+  ['boss', .42, 'mountainWave', 2200, 'bossWave', 3, 9, 'rockFortify', 2000, ['fox', 'crow', 'crow', 'crow', 'crow']],
+  ['caveKing', .36, 'venomVolley', 2100, 'venom', 3, 13, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
+  ['heartDemon', .32, 'soulRend', 2000, 'soulOrb', 2, 16, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
 ]) {
   test(kind + ' stops, fires after the windup, returns after knockback and alternates skills', () => {
     const b = field([{}, full('greatsword')], { gateHp: 500, gateMaxHp: 500 });
@@ -449,7 +449,7 @@ test('heart demon puzzle tap prevents the first volley, which otherwise lands at
     b.step(1.09);
     assert.equal(b.gateHp, 100);
     b.advanceFrame();
-    assert.equal(b.gateHp, tapped ? 100 : 76);
+    assert.equal(b.gateHp, tapped ? 100 : 68);
     audit(b);
   }
 });

@@ -38,7 +38,7 @@ export interface ArtDef {
 }
 
 export const ART: Record<ArtId, ArtDef> = {
-  sword: { kind: 'auto', engine: 'sword', power: 20 },
+  sword: { kind: 'auto', engine: 'sword', power: 21 },
   fire: { kind: 'auto', engine: 'overflow', power: 22 },
   bell: { kind: 'auto', engine: 'blood', power: 21 },
   greatsword: { kind: 'manual', engine: 'seal', power: 145 },
