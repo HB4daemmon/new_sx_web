@@ -413,6 +413,7 @@ const LOCK_TONES = {
 
 export interface LockClamp {
   minY: number;
+  maxY: number;
   avoidRightX: number;
   avoidBottomY: number;
 }
@@ -426,7 +427,9 @@ export function lockReticle(g: Graphics, x: number, foot: number, centerY: numbe
   const tone = LOCK_TONES[urgent && pulse > 0 ? 'flare' : mode];
   const { main, accent, core, ink } = tone;
   const radius = Math.max(22, Math.min(w, h) * .52);
-  const rx = Math.max(24, w * .56), ry = rx * .3;
+  const rx = Math.max(24, w * .56);
+  const maxY = clamp ? clamp.maxY : Infinity;
+  const ry = Math.min(rx * .3, clamp ? Math.max(6, maxY - foot - 10) : Infinity);
   const cornerScale = 1 + .52 * (1 - snap) ** 3;
   const pad = 5 + pulse * 1.8;
   const halfW = (w / 2 + pad) * cornerScale, halfH = (h / 2 + pad) * cornerScale;
@@ -435,38 +438,42 @@ export function lockReticle(g: Graphics, x: number, foot: number, centerY: numbe
   const minY = clamp ? (rightOverlap ? Math.max(clamp.minY, clamp.avoidBottomY) : clamp.minY) : -Infinity;
 
   const ringMargin = simple ? 8 : 11;
-  let r = radius * (1 + .52 * (1 - snap) ** 3);
-  if (clamp) r = Math.min(r, Math.max(16, centerY - minY - ringMargin));
+  const maxSpanR = clamp ? Math.max(12, (maxY - minY) / 2 - ringMargin) : Infinity;
+  const r = Math.min(radius * (1 + .52 * (1 - snap) ** 3), maxSpanR);
+  const ringY = clamp ? Math.max(minY + r + ringMargin, Math.min(maxY - r - ringMargin, centerY)) : centerY;
+  const sealFoot = clamp ? Math.min(foot, maxY - ry - 10) : foot;
 
   if (!simple) {
     for (const width of [16, 10]) {
-      g.circle(x, centerY, r).ellipse(x, foot, rx, ry)
+      g.circle(x, ringY, r).ellipse(x, sealFoot, rx, ry)
         .stroke({ color: accent, width, alpha: .15 + .05 * pulse });
     }
   }
   if (snap < 1) {
     let wave = radius * (1 + snap * .85);
-    if (clamp) wave = Math.min(wave, Math.max(16, centerY - minY - 8));
-    shockwave(g, x, centerY, wave, 1, main, 1 - snap, 6);
+    if (clamp) {
+      wave = Math.min(wave, Math.max(12, ringY - minY - 8), Math.max(12, maxY - ringY - 8));
+    }
+    shockwave(g, x, ringY, wave, 1, main, 1 - snap, 6);
   }
 
   // Perspective seal and four outward wedges, counter-rotating against the sight.
-  g.ellipse(x, foot, rx, ry).stroke({ color: ink, width: 6 })
-    .ellipse(x, foot, rx, ry).stroke({ color: main, width: 3 })
-    .ellipse(x, foot, rx - 5, ry - 3).stroke({ color: core, width: 1.5 });
+  g.ellipse(x, sealFoot, rx, ry).stroke({ color: ink, width: 6 })
+    .ellipse(x, sealFoot, rx, ry).stroke({ color: main, width: 3 })
+    .ellipse(x, sealFoot, rx - 5, Math.max(3, ry - 3)).stroke({ color: core, width: 1.5 });
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 - time * 1.6, dx = Math.cos(a), dy = Math.sin(a);
-    const px = x + rx * dx, py = foot + ry * dy;
+    const px = x + rx * dx, py = sealFoot + ry * dy;
     g.poly([px - dy * 5, py + dx * 3, px + dx * 10, py + dy * 7, px + dy * 5, py - dx * 3], true)
       .fill(accent).stroke({ color: ink, width: 1.5 });
   }
 
-  g.circle(x, centerY, r).stroke({ color: ink, width: 6.5 })
-    .circle(x, centerY, r).stroke({ color: main, width: 3 });
+  g.circle(x, ringY, r).stroke({ color: ink, width: 6.5 })
+    .circle(x, ringY, r).stroke({ color: main, width: 3 });
   const depth = Math.min(13, radius * .4);
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 + time * 1.25, dx = Math.cos(a), dy = Math.sin(a);
-    const px = x + (r + 4) * dx, py = centerY + (r + 4) * dy;
+    const px = x + (r + 4) * dx, py = ringY + (r + 4) * dy;
     g.poly([px - dy * 6, py + dx * 6, px - dx * depth, py - dy * depth, px + dy * 6, py - dx * 6], true)
       .fill(main).stroke({ color: ink, width: 2 })
       .poly([px - dy * 3, py + dx * 3, px - dx * (depth - 3), py - dy * (depth - 3),
@@ -476,7 +483,7 @@ export function lockReticle(g: Graphics, x: number, foot: number, centerY: numbe
   const arm = Math.min(16, Math.max(12, w * .18));
   const x0 = x - halfW, x1 = x + halfW;
   const y0 = clamp ? Math.max(minY + 4, foot - h / 2 - halfH) : foot - h / 2 - halfH;
-  const y1 = foot - h / 2 + halfH;
+  const y1 = clamp ? Math.min(maxY - 4, foot - h / 2 + halfH) : foot - h / 2 + halfH;
   for (const [color, width] of [[ink, 7], [main, 3.2], [core, 1]] as const) {
     for (const [px, dx] of [[x0, -1], [x1, 1]] as const) for (const [py, dy] of [[y0, -1], [y1, 1]] as const) {
       g.moveTo(px - dx * arm, py).lineTo(px, py).lineTo(px, py - dy * arm);

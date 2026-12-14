@@ -638,25 +638,30 @@ test('both detail levels snap on auto, manual upgrade, retap and target change, 
   } finally { DOMAdapter.set(adapter); }
 });
 
-test('393×659 boss markers clear the HUD, silhouettes, HP, windup and skill name throughout the bounce', () => {
+test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name and statusPill on flat and notched screens', () => {
   const adapter = mockTextMetrics();
   try {
-    for (const simple of [false, true]) for (const kind of ['boss', 'caveKing', 'heartDemon']) {
-      const { battle, view, draw } = lockScene(simple, kind === 'heartDemon');
+    const stages = [
+      portrait,
+      makeStage({ width: 393, height: 659, safeArea: { left: 0, right: 393, top: 47, bottom: 659 }, capsule: null }),
+    ];
+    const overlaps = (box, rect) =>
+      box.maxX > rect.x && box.minX < rect.x + rect.w && box.maxY > rect.y && box.minY < rect.y + rect.h;
+    for (const stage of stages) for (const simple of [false, true]) for (const kind of ['boss', 'caveKing', 'heartDemon']) {
+      const { battle, view } = lockScene(simple, kind === 'heartDemon');
       const boss = battle.spawn(kind, 1);
       boss.nextActionMs = 10;
       battle.advanceFrame();
       assert.ok(boss.castSkill);
       assert.ok(view.world.getChildIndex(view.reticle) < view.world.getChildIndex(view.vitals));
-      const hudSecondRowBottom = portrait.safe.y + 78;
-      const speedBtn = { x: portrait.safe.x + portrait.safe.w - 64, y: portrait.safe.y + 81, w: 64, h: 36 };
-      const overlaps = (box, rect) =>
-        box.maxX > rect.x && box.minX < rect.x + rect.w && box.maxY > rect.y && box.minY < rect.y + rect.h;
+      const hudSecondRowBottom = stage.safe.y + 79;
+      const speedBtn = { x: stage.safe.x + stage.safe.w - 64, y: stage.safe.y + 81, w: 64, h: 36 };
+      const statusTop = stage.layout.lineY - 56;
       for (const z of [0, .36, .43]) for (const lane of [0, 1, 2]) {
         Object.assign(boss, { z, lane });
         view.snapLock();
         for (const dt of [0, .11, .25]) {
-          draw(dt);
+          view.draw(stage, dt, 0, null, true);
           assert.ok(view.lockBadge.visible && view.castTag.visible);
           assert.equal(view.lockText.text, COPY.ui.lockBreak);
           assert.equal(view.castTag.text, COPY.bossSkills[boss.castSkill].name);
@@ -664,12 +669,13 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup and skill nam
           const reticle = view.reticle.getBounds();
           const hp = view.vitals.getBounds().minY + 1;
           const castY = view.castTag.y - 14;
-          assert.ok(badge.minX >= portrait.safe.x && badge.maxX <= portrait.safe.x + portrait.safe.w);
+          assert.ok(badge.minX >= stage.safe.x && badge.maxX <= stage.safe.x + stage.safe.w);
           assert.ok(badge.minY >= hudSecondRowBottom, `badge ${badge.minY} cleared second HUD row ${hudSecondRowBottom}`);
           assert.ok(reticle.minY >= hudSecondRowBottom, `reticle ${reticle.minY} cleared second HUD row ${hudSecondRowBottom}`);
+          assert.ok(reticle.maxY <= statusTop, `reticle ${reticle.maxY} cleared statusPill ${statusTop} (safe.y=${stage.safe.y}, ${kind}, z=${z})`);
           assert.ok(!overlaps(badge, speedBtn), `badge clears speed button on lane ${lane} z ${z}`);
           assert.ok(!overlaps(reticle, speedBtn), `reticle clears speed button on lane ${lane} z ${z} dt ${dt}`);
-          assert.ok(badge.maxY < hp - 1 && Math.abs(view.lockBadge.y - hp + 16) <= 2.01);
+          assert.ok(badge.maxY < hp - .5, `badge ${badge.maxY} clears hp ${hp}`);
           assert.ok(Math.abs(castY - hp - 9) < .01);
           assert.ok(badge.maxY < castY && badge.maxY < view.castTag.getBounds().minY);
           if (kind === 'heartDemon') {

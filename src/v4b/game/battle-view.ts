@@ -232,13 +232,14 @@ export class BattleView {
     const urgent = open && BOSS_KINDS.includes(enemy.kind);
     const safe = stage.safe;
     const minY = (this.shades.children.length ? safe.y + 131 : safe.y + 80) - this.world.y;
+    const maxY = stage.layout.lineY - 57 - this.world.y;
     const avoidRightX = safe.x + safe.w - 66 - this.world.x;
     const avoidBottomY = safe.y + 119 - this.world.y;
     const tone = lockReticle(this.reticle, x, foot, centerY, w, h, urgent ? 'urgent' : source,
-      this.clock, this.lockSnapAge / LOCK_SNAP_SECONDS, this.simple, { minY, avoidRightX, avoidBottomY });
+      this.clock, this.lockSnapAge / LOCK_SNAP_SECONDS, this.simple, { minY, maxY, avoidRightX, avoidBottomY });
     const manual = source === 'manual';
     const half = urgent ? 33 : manual ? 23 : 28;
-    const by = Math.max(minY + 11, top - 16 + 2 * Math.sin(this.clock * 6));
+    const by = Math.min(top - 13.5, Math.max(minY + 11, top - 15 + 1.5 * Math.sin(this.clock * 6)));
     const maxRight = by - 11 < avoidBottomY ? safe.x + safe.w - 66 - half - 2 : safe.x + safe.w - half - 2;
     const bx = Math.min(maxRight, Math.max(safe.x + half + 2, x + this.world.x));
     this.lockBadge.position.set(bx - this.world.x, by);
@@ -918,8 +919,8 @@ export class BattleView {
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
       const rise = flying ? (22 + animate * 6) * p.s : animate * 2;
-      // Keep markers below the HUD header, stones/passive row (safe.y + 77), speed button (safe.y + 117), mirror icons and clouds.
-      const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 132;
+      // Keep markers below the HUD second row (safe.y + 79), mirror icons and clouds while clearing statusPill on notched 393×659.
+      const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 113;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
@@ -969,7 +970,7 @@ export class BattleView {
       if (enemy.hitShield > 0) runeShield(g, sx, centerY, width * .5, enemy.hitShield, this.clock, fade);
       const bar = Math.max(26, Math.min(width * .74, 94));
       const hp = Math.max(0, enemy.hp / enemy.maxHp);
-      const left = sx - bar / 2, top = Math.max(stage.safe.y + 108 - this.world.y, sy - height - 10);
+      const left = sx - bar / 2, top = Math.max(stage.safe.y + 105 - this.world.y, sy - height - 8);
       const open = enemy.breakUntil > now;
       if (lockId === enemy.uid && source) {
         this.drawLock(stage, enemy, source, open, sx, sy, centerY, width, height, top);
