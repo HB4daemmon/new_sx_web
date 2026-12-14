@@ -179,6 +179,7 @@ test('training respawns beyond the normal timeout, lock blocks lethal damage and
   assert.equal(battle.enemies.length, 0);
   assert.equal(battle.enemyProjectiles.length, 0);
   assert.equal(battle.lockId, null);
+  assert.equal(battle.lockSource, null);
   battle.gateLocked = false;
   battle.spawn('crow', 1, 1, 500);
   run.advanceFrames(1);

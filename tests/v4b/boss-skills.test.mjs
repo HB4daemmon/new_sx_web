@@ -279,11 +279,14 @@ test('manual scaling: single heavy strike, cross-lane bolts, pearl freeze and di
     const b = field([full('greatsword', tier), full('thunder', tier), full('pearl', tier)]);
     const target = b.spawn('golem', 0, .6, 5000);
     const banner = b.spawn('banner', 1, 0, 5000);
+    // Exercise both arts' unlocked targeting even though the banner now attracts a lock on spawn.
+    b.apply({ op: 'tap_enemy', enemyUid: null });
     tap(b);
     assert.equal(hits(b, 'greatsword').length, 1);
     near(5000 - target.hp, 145 * [.72, 1.05, 1.45][tier - 1]);
     near(target.z, .44);
     assert.equal(target.armor, 0);
+    b.apply({ op: 'tap_enemy', enemyUid: null });
     tap(b, 1);
     assert.equal(hits(b, 'thunder').length, tier * 3);
     assert.ok(hits(b, 'thunder').every(hit => hit.uid === banner.uid));

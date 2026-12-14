@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Container, DOMAdapter, Graphics, Texture } from 'pixi.js';
 import { ART_IDS, MOD_IDS } from '../../build/v4b/core/ids.js';
+import { Battle } from '../../build/v4b/core/battle.js';
+import { createStreams } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
@@ -552,6 +554,121 @@ test('dantian fields and reflected orbs render and expire without advancing comb
       assert.ok(g.width > 16 && g.height > 16);
       assert.equal(view.bladeCount, 0);
       g.destroy();
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+function lockScene(simple, mirror = false) {
+  const run = new Run(5);
+  run.apply({ op: 'choose_starter', art: 'sword' });
+  if (mirror) run.state.currentNodeId = 'n10_heartDemon';
+  const battle = run.battle = new Battle({ groups: [], puzzle: mirror ? 'heartDemon' : undefined },
+    { slots: run.state.slots }, createStreams(5));
+  const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+  view.setEffects(simple);
+  const draw = (dt, active = true) => {
+    const hash = run.hash();
+    view.draw(portrait, dt, 0, null, active);
+    assert.equal(run.hash(), hash);
+  };
+  return { run, battle, view, draw };
+}
+
+test('both detail levels snap on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const simple of [false, true]) {
+      const { run, battle, view, draw } = lockScene(simple);
+      const { reticle, lockBadge, lockText } = view;
+      const auto = battle.spawn('banner', 1, .25);
+      const colors = () => reticle.context.instructions.map(i => i.data.style.color);
+      const hidden = () => {
+        assert.equal(lockBadge.visible, false);
+        assert.equal(reticle.context.instructions.length, 0);
+        assert.equal(view.lockPlate.context.instructions.length, 0);
+      };
+      draw(0);
+      assert.equal(lockBadge.visible, true);
+      assert.equal(lockText.text, COPY.ui.lockAuto);
+      assert.ok(colors().includes(0xffaa22));
+      const start = reticle.context.bounds.width;
+      const snapCount = colors().length;
+      draw(.11);
+      assert.ok(view.lockSnapAge > 0 && view.lockSnapAge < .22);
+      draw(.11);
+      assert.ok(start > reticle.context.bounds.width * 1.25);
+      assert.ok(colors().length < snapCount, 'impact ring expired');
+      battle.apply({ op: 'tap_enemy', enemyUid: auto.uid });
+      draw(.016);
+      assert.equal(view.lockSnapAge, 0);
+      assert.equal(lockText.text, COPY.ui.lockManual);
+      assert.ok(colors().includes(0xff2e2e));
+      draw(.25);
+      view.snapLock();
+      draw(.01);
+      assert.equal(view.lockSnapAge, 0);
+      battle.apply({ op: 'tap_enemy', enemyUid: null });
+      draw(.016);
+      hidden();
+      battle.advanceFrame();
+      draw(.016);
+      draw(.25);
+      const boss = battle.spawn('boss', 0);
+      boss.nextActionMs = battle.elapsedMs + 10;
+      battle.advanceFrame();
+      draw(.016);
+      assert.equal(view.lockSnapAge, 0);
+      assert.equal(lockText.text, COPY.ui.lockBreak);
+      const main = () => reticle.context.instructions.find(i => i.data.style.width === 3).data.style.color;
+      const tint = main();
+      draw(Math.PI / 18);
+      assert.deepEqual(new Set([tint, main()]), new Set([0xff2e2e, 0xffd54a]));
+      run.battle = null;
+      draw(.016);
+      hidden();
+      run.battle = battle;
+      draw(.016);
+      assert.ok(lockBadge.visible);
+      draw(.016, false);
+      hidden();
+      view.destroy();
+      assert.ok(reticle.destroyed && lockBadge.destroyed && lockText.destroyed);
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('393×659 boss markers clear the HUD, silhouettes, HP, windup and skill name throughout the bounce', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const simple of [false, true]) for (const kind of ['boss', 'caveKing', 'heartDemon']) {
+      const { battle, view, draw } = lockScene(simple, kind === 'heartDemon');
+      const boss = battle.spawn(kind, 1);
+      boss.nextActionMs = 10;
+      battle.advanceFrame();
+      assert.ok(boss.castSkill);
+      assert.ok(view.world.getChildIndex(view.reticle) < view.world.getChildIndex(view.vitals));
+      for (const z of [0, .36]) for (const lane of [0, 1, 2]) {
+        Object.assign(boss, { z, lane });
+        for (const dt of [0, Math.PI / 12, Math.PI / 6]) {
+          draw(dt);
+          assert.ok(view.lockBadge.visible && view.castTag.visible);
+          assert.equal(view.lockText.text, COPY.ui.lockBreak);
+          assert.equal(view.castTag.text, COPY.bossSkills[boss.castSkill].name);
+          const badge = view.lockBadge.getBounds();
+          const hp = view.vitals.getBounds().minY + 1;
+          const castY = view.castTag.y - 14;
+          assert.ok(badge.minX >= portrait.safe.x && badge.maxX <= portrait.safe.x + portrait.safe.w);
+          assert.ok(view.lockBadge.y >= portrait.safe.y + 62 && badge.minY > portrait.safe.y + 42);
+          assert.ok(badge.maxY < hp - 1 && Math.abs(view.lockBadge.y - hp + 16) <= 2.01);
+          assert.ok(Math.abs(castY - hp - 9) < .01);
+          assert.ok(badge.maxY < castY && badge.maxY < view.castTag.getBounds().minY);
+          if (kind === 'heartDemon') {
+            assert.ok(view.shades.children.some(icon => icon.visible));
+            assert.ok(view.shades.getBounds().maxY < badge.minY);
+          }
+        }
+      }
       view.destroy();
     }
   } finally { DOMAdapter.set(adapter); }

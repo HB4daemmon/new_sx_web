@@ -1,5 +1,5 @@
 import { Container, Sprite, Text } from 'pixi.js';
-import type { Battle, Enemy, Projectile } from '../core/battle.js';
+import { BOSS_KINDS, type Battle, type Enemy, type Projectile } from '../core/battle.js';
 import { BANNER_CAST, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
@@ -8,7 +8,7 @@ import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import {
   blade, fireLane, flashMark, greatsword, ImpactField, ParticleBudget, lightning, runeShield, shockwave, spiritOrb,
-  enemyOrb, lotusGuard, reflectedOrb, remainingMs, spriteEffect, timeCompass, type ImpactKind,
+  enemyOrb, lockReticle, lotusGuard, reflectedOrb, remainingMs, spriteEffect, timeCompass, type ImpactKind,
 } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { project } from '../ui/layout.js';
@@ -29,6 +29,7 @@ const RAIN_LAND_US = 390_000;
 const RAIN_DRUM_LEFT_US = RAIN_LAND_US - 80_000;
 const SWORD_LAND_US = 260_000;
 const ORB_SECONDS = .42;
+const LOCK_SNAP_SECONDS = .22;
 const JADE = '#70edbc';
 const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string]>> = {
   sword: ['slash', JADE], splitSword: ['slash', JADE],
@@ -66,6 +67,14 @@ export class BattleView {
   private readonly ink = batch();
   private readonly effectsLayer = new Container();
   private readonly magic = batch();
+  private readonly reticle = batch();
+  private readonly vitals = batch();
+  private readonly lockBadge = new Container();
+  private readonly lockPlate = this.lockBadge.addChild(batch());
+  private readonly lockText = label(this.lockBadge, '', 0, 0, { size: 12, outline: 3 });
+  private lastLockId: number | null = null;
+  private lastLockSource: Battle['lockSource'] = null;
+  private lockSnapAge = 0;
   private readonly swords: Sprite[] = [];
   private bladeCount = 0;
   private readonly glow = batch();
@@ -149,7 +158,7 @@ export class BattleView {
     this.lights = new Lights(atlas, 24);
     this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shades, this.shade, this.domains, this.lights.root, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shade, this.domains, this.lights.root, this.glow, this.magic);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 25, kai: true, color: C.gold, outline: 5 });
       text.anchor.y = .5;
@@ -173,6 +182,11 @@ export class BattleView {
     this.passiveBanner = label(this.root, '', 0, 0, { size: 19, kai: true, color: C.gold, outline: 5 });
     this.passiveBanner.anchor.y = .5;
     this.passiveBanner.visible = false;
+    // Draw the sight above combat effects, then protect the silhouette, health and cast strips.
+    this.world.addChild(this.reticle, this.shades, this.vitals, this.lockBadge);
+    this.lockBadge.visible = false;
+    this.lockText.anchor.set(.5);
+    this.lockText.style.fontWeight = 'bold';
     this.castTag = label(this.world, '', 0, 0, { size: 13, kai: true, color: '#fff3ae', outline: 4 });
     this.castTag.anchor.set(.5, 0);
     this.castTag.visible = false;
@@ -209,6 +223,29 @@ export class BattleView {
   }
 
   setEffects(simple: boolean) { this.simple = simple; }
+
+  // Repeat taps still give visual feedback without changing the authoritative lock.
+  snapLock() { this.lastLockId = null; }
+
+  private drawLock(stage: Stage, enemy: Enemy, source: NonNullable<Battle['lockSource']>, open: boolean,
+    x: number, foot: number, centerY: number, w: number, h: number, top: number) {
+    const urgent = open && BOSS_KINDS.includes(enemy.kind);
+    const tone = lockReticle(this.reticle, x, foot, centerY, w, h, urgent ? 'urgent' : source,
+      this.clock, this.lockSnapAge / LOCK_SNAP_SECONDS, this.simple);
+    const manual = source === 'manual';
+    const half = urgent ? 33 : manual ? 23 : 28;
+    const safe = stage.safe;
+    const bx = Math.min(safe.x + safe.w - half - 2, Math.max(safe.x + half + 2, x + this.world.x));
+    const by = Math.max(safe.y + 62 - this.world.y, top - 16 + 2 * Math.sin(this.clock * 6));
+    this.lockBadge.position.set(bx - this.world.x, by);
+    this.lockBadge.visible = true;
+    this.lockText.text = urgent ? COPY.ui.lockBreak : manual ? COPY.ui.lockManual : COPY.ui.lockAuto;
+    this.lockText.style.fill = tone.core;
+    this.lockPlate.roundRect(-half, -9, half * 2, 18, 9).fill(tone.ink).stroke({ color: tone.ink, width: 4 })
+      .roundRect(-half, -9, half * 2, 18, 9).stroke({ color: tone.main, width: 2 })
+      .poly([-6, 8, 0, 12, 6, 8], true).fill(tone.main).stroke({ color: tone.ink, width: 1 })
+      .poly([-3, 8, 0, 10.5, 3, 8], true).fill(tone.core);
+  }
 
   private stamp(value: string, size: number, ultimate = false) {
     if (!ultimate && this.seal?.ultimate && this.cutAge < .7) return;
@@ -696,6 +733,16 @@ export class BattleView {
     if (!this.comboClock) this.combo = 0;
     const L = stage.layout;
     const beat = this.run.battle;
+    this.reticle.clear();
+    this.lockPlate.clear();
+    this.vitals.clear();
+    this.lockBadge.visible = false;
+    const lockId = active && beat === this.original ? beat?.lockId ?? null : null;
+    const source = lockId !== null ? beat?.lockSource ?? null : null;
+    if (lockId !== this.lastLockId || source !== this.lastLockSource) this.lockSnapAge = 0;
+    else this.lockSnapAge = Math.min(LOCK_SNAP_SECONDS, this.lockSnapAge + raw);
+    this.lastLockId = lockId;
+    this.lastLockSource = source;
     this.background.tint = active ? '#ffffff' : '#b5dcd9';
     // Crop the extra sky while keeping enough overscan below the wheel for camera shake.
     const gate = .25;
@@ -836,6 +883,7 @@ export class BattleView {
       if (beat?.cloudLock === cloud.index) corners(g, x, y, Math.min(width, 58), 42, C.cinnabar);
       this.cloudTargets.push({ x: x - Math.min(width, 64) / 2 + this.world.x, y: y - 23 + this.world.y, w: Math.min(width, 64), h: 46, index: cloud.index });
     });
+    const vitals = this.vitals;
     const live = new Set<number>();
     const foes = [...(beat?.enemies ?? [])].sort((a, b) => a.z - b.z);
     const now = beat?.elapsedMs ?? 0;
@@ -866,7 +914,8 @@ export class BattleView {
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
       const rise = flying ? (22 + animate * 6) * p.s : animate * 2;
-      const headroom = this.shades.children.length || clouds.length ? 151 : 96;
+      // Keep the badge below the 42px mirror icons (centred at safe.y + 109) and cloud row.
+      const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 96;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
@@ -916,14 +965,17 @@ export class BattleView {
       if (enemy.hitShield > 0) runeShield(g, sx, centerY, width * .5, enemy.hitShield, this.clock, fade);
       const bar = Math.max(26, Math.min(width * .74, 94));
       const hp = Math.max(0, enemy.hp / enemy.maxHp);
-      const left = sx - bar / 2, top = Math.max(stage.safe.y + 82, sy - height - 10);
-      vis.trailingHp = Math.max(hp, vis.trailingHp - (vis.flash > 0 ? 0 : dt * 1.9));
-      g.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });
-      if (vis.trailingHp > hp) g.roundRect(left, top, bar * vis.trailingHp, 5, 2).fill({ color: C.paperHi, alpha: fade });
-      if (hp) g.roundRect(left, top, bar * hp, 5, 2).fill({ color: enemy.armor ? C.goldBtn : '#ed493b', alpha: fade });
-      if (hp > .06) g.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
-        .fill({ color: '#fff1cd', alpha: .5 * fade });
+      const left = sx - bar / 2, top = Math.max(stage.safe.y + 82 - this.world.y, sy - height - 10);
       const open = enemy.breakUntil > now;
+      if (lockId === enemy.uid && source) {
+        this.drawLock(stage, enemy, source, open, sx, sy, centerY, width, height, top);
+      } else if (open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, 13);
+      vis.trailingHp = Math.max(hp, vis.trailingHp - (vis.flash > 0 ? 0 : dt * 1.9));
+      vitals.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });
+      if (vis.trailingHp > hp) vitals.roundRect(left, top, bar * vis.trailingHp, 5, 2).fill({ color: C.paperHi, alpha: fade });
+      if (hp) vitals.roundRect(left, top, bar * hp, 5, 2).fill({ color: enemy.armor ? C.goldBtn : '#ed493b', alpha: fade });
+      if (hp > .06) vitals.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
+        .fill({ color: '#fff1cd', alpha: .5 * fade });
       if (enemy.burnUntil > now) {
         g.ellipse(sx, sy - 4, width * .38, width * .11).stroke({ color: '#ff7a2a', width: 2.2, alpha: .65 * fade });
       }
@@ -941,14 +993,14 @@ export class BattleView {
         const progress = Math.max(0, Math.min(1, (now - enemy.castStartMs) / span));
         const barW = Math.max(bar + 20, 96);
         const bx = sx - barW / 2, by = top + 9;
-        bossCastBar(g, bx, by, barW, progress, progress > .72);
+        bossCastBar(vitals, bx, by, barW, progress, progress > .72);
         this.castTag.visible = true;
         this.castTag.text = COPY.bossSkills[enemy.castSkill].name;
         this.castTag.position.set(sx, by + 14);
       } else if (open && enemy.kind === 'banner') {
         const charge = 1 - (enemy.breakUntil - now) / BANNER_CAST.windupMs;
-        g.roundRect(left - 1, top - 9, bar + 2, 7, 3).fill('#461330');
-        if (charge > 0) g.roundRect(left, top - 8, bar * charge, 5, 2).fill('#ff6491');
+        vitals.roundRect(left - 1, top + 8, bar + 2, 7, 3).fill('#461330');
+        if (charge > 0) vitals.roundRect(left, top + 9, bar * charge, 5, 2).fill('#ff6491');
         spiritOrb(g, sx, centerY, 4 + charge * 7);
       }
       if (enemy.vulnerableUntil > now) {
@@ -956,7 +1008,6 @@ export class BattleView {
         g.poly([x - 6, y - 5, x, y - 2, x + 6, y - 5, x, y + 7], true)
           .fill('#ea2859').stroke({ color: '#bdffff', width: 1.6 });
       }
-      if (beat?.lockId === enemy.uid || open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, open ? 13 : 8);
       const w = Math.max(44, sprite.width);
       const h = Math.max(44, sprite.height);
       this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (sprite.height + h) / 2 + this.world.y, w, h });

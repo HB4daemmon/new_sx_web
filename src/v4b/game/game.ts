@@ -912,6 +912,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     // Once the battle has ended (slow-motion outro), gestures from the battle scene must not reach the map.
     if (scene === 'battle' && !run?.battle) return false;
     if (!safeApply(command)) return false;
+    if (command.op === 'tap_enemy' && command.enemyUid !== null) battleView?.snapLock();
     afterWork();
     return true;
   }
@@ -1456,7 +1457,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         nodeKind: run.currentNode?.kind, ruins: s.ruins, world: s.worldState, guardMs: b?.guardRemainingMs,
         top: b?.wheel.top ?? s.activeSlotIndex, pipePending: b?.wheel.pipePending,
         puzzleLock: b?.wheel.puzzleLockActive, ultimate: b?.wheel.canUseUltimate, flow: b?.wheel.dantianTotalMilli,
-        time: b?.elapsedMs, lock: b?.lockId, cloudLock: b?.cloudLock, breakWindow: b?.breakWindow,
+        time: b?.elapsedMs, lock: b?.lockId, lockSource: b?.lockSource, cloudLock: b?.cloudLock, breakWindow: b?.breakWindow,
         enemies: b?.enemies, clouds: b?.clouds,
         lastCommand: s.commandLog[s.commandLog.length - 1]?.command, commandCount: s.commandLog.length, offerIds: s.offers.map(offer => offer.id),
         won: s.settlement?.won, diagnoses: sheet?.diagnoses, unlocks: sheet?.unlocks, lot: lotRevealed ? s.omenId : null,

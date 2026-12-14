@@ -343,3 +343,143 @@ test('headless battle feedback draws both detail levels without changing simulat
     DOMAdapter.set(adapter);
   }
 });
+
+function expectLock(battle, enemy, source = enemy ? 'auto' : null) {
+  assert.equal(battle.lockId, enemy?.uid ?? null);
+  assert.equal(battle.lockSource, source);
+}
+
+test('auto lock follows wounded banners through kills, then bosses, then releases for nearby melee', () => {
+  const b = field([full('greatsword'), full('greatsword'), full('greatsword')]);
+  const front = b.spawn('fox', 0, .7);
+  const boss = b.spawn('boss', 1, .4, 60);
+  expectLock(b, boss);
+  const near = b.spawn('banner', 0, .3, 75, undefined, 0);
+  const far = b.spawn('banner', 2, 0, 90, undefined, 0);
+  near.breakUntil = 1500;
+  far.hp = 30;
+  b.advanceFrame();
+  expectLock(b, far);
+  assert.equal(b.stats.missedLockMs, 0);
+  near.breakUntil = 0;
+  for (const [i, victim, next] of [[0, far, near], [1, near, boss], [2, boss, null]]) {
+    cast(b, i);
+    assert.ok(!b.enemies.includes(victim));
+    expectLock(b, next);
+  }
+  assert.equal(b.primary(), front);
+});
+
+test('threat ties use banner windup, depth and uid, and boss deadline, hp and uid in order', () => {
+  const b = field();
+  const first = b.spawn('boss', 0, 0, 200);
+  const second = b.spawn('caveKing', 1, 0, 100);
+  expectLock(b, second);
+  first.hp = 100;
+  b.advanceFrame();
+  expectLock(b, first);
+  const far = b.spawn('banner', 1, 0, 300);
+  const near = b.spawn('banner', 2, .25, 300);
+  expectLock(b, near);
+  far.breakUntil = 1500;
+  b.advanceFrame();
+  expectLock(b, far);
+  near.breakUntil = 1300;
+  far.z = near.z;
+  b.advanceFrame();
+  expectLock(b, far);
+  first.breakUntil = second.breakUntil = 1800;
+  b.advanceFrame();
+  expectLock(b, first);
+  second.hp = 90;
+  b.advanceFrame();
+  expectLock(b, second);
+  first.breakUntil = 1700;
+  b.advanceFrame();
+  expectLock(b, first);
+  assert.equal(b.stats.missedLockMs, 0);
+});
+
+test('only the start of a boss cast takes ordinary melee focus, and a new tap owns the window', () => {
+  for (const prior of [null, 'crow', 'banner', 'boss', 'golem']) {
+    const b = field();
+    const boss = b.spawn('caveKing', 1);
+    const crow = b.spawn('crow', 0);
+    const banner = b.spawn('banner', 2);
+    const target = prior === 'crow' ? crow : prior === 'banner' ? banner : prior && b.spawn(prior, 1);
+    if (prior === 'golem') target.breakUntil = 1000;
+    if (target) lock(b, target);
+    else b.apply({ op: 'tap_enemy', enemyUid: null });
+    boss.nextActionMs = 10;
+    b.advanceFrame();
+    assert.ok(boss.castSkill);
+    if (target && target !== crow) expectLock(b, target, 'manual');
+    else expectLock(b, boss);
+    lock(b, crow);
+    lock(b, crow);
+    b.step(.3);
+    expectLock(b, crow, 'manual');
+    assert.ok(b.stats.missedLockMs >= 300);
+    crow.z = 1;
+    b.advanceFrame();
+    expectLock(b, boss);
+    b.step(2);
+    expectLock(b, banner);
+  }
+});
+
+test('auto lock cannot tap a puzzle or steal a manual puzzle target at cast start', () => {
+  const b = new Battle({ groups: [], puzzle: 'heartDemon' }, { slots: [] }, createStreams(9));
+  const demon = b.spawn('heartDemon', 1);
+  b.step(4.1);
+  expectLock(b, demon);
+  assert.ok(demon.castSkill && b.wheel.puzzleLockActive);
+  assert.equal(hits(b, 'puzzleTap').length, 0);
+  lock(b, demon);
+  expectLock(b, demon, 'manual');
+  assert.equal(b.wheel.puzzleLockActive, false);
+  assert.equal(hits(b, 'puzzleTap').length, 1);
+  for (const puzzle of ['stone', 'treasure']) {
+    const trial = new Battle({ groups: [], puzzle }, { slots: [] }, createStreams(9));
+    const target = trial.spawn('golem', 0);
+    const boss = trial.spawn('boss', 1);
+    assert.ok(trial.wheel.puzzleLockActive);
+    lock(trial, target);
+    boss.nextActionMs = 10;
+    trial.advanceFrame();
+    expectLock(trial, target, 'manual');
+  }
+});
+
+test('cloud focus survives spawns and casts, release waits a frame and snapshots distinguish manual focus', () => {
+  function replay() {
+    const b = new Battle({ groups: [], clouds: 1 }, { slots: [] }, createStreams(11));
+    const boss = b.spawn('boss', 0);
+    lock(b, boss);
+    b.apply({ op: 'tap_cloud', cloud: 0 });
+    b.spawn('banner', 2);
+    boss.nextActionMs = 10;
+    b.advanceFrame();
+    expectLock(b, null);
+    assert.equal(b.cloudLock, 0);
+    b.apply({ op: 'tap_cloud', cloud: null });
+    b.advanceFrame();
+    expectLock(b, boss);
+    const auto = b.snapshot();
+    assert.equal(auto.lockId, boss.uid);
+    assert.equal(auto.lockSource, 'auto');
+    lock(b, boss);
+    const manual = b.snapshot();
+    assert.equal(manual.lockId, boss.uid);
+    assert.equal(manual.lockSource, 'manual');
+    assert.notEqual(stateHash(auto), stateHash(manual));
+    assert.equal(b.apply({ op: 'tap_enemy', enemyUid: -1 }), false);
+    expectLock(b, boss, 'manual');
+    b.apply({ op: 'tap_enemy', enemyUid: null });
+    expectLock(b, null);
+    b.advanceFrame();
+    expectLock(b, boss);
+    return [auto, manual, b.snapshot()].map(s => stateHash(s));
+  }
+  assert.deepEqual(replay(), replay());
+});

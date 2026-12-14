@@ -254,6 +254,7 @@ export class Battle {
   private activeBuffs: (typeof NO_FURY)[] = [];
   debuffs = { erodeUntil: 0, sealedSlot: null as SlotIndex | null, sealedUntil: 0 };
   lockId: number | null = null;
+  lockSource: 'manual' | 'auto' | null = null;
   cloudLock: number | null = null;
   outcome: Exit | null = null;
   enemies: Enemy[] = [];
@@ -383,7 +384,7 @@ export class Battle {
     // derives this action from its frame count, never from the input log.
     this.wheel.breakWindow = this.breakWindow;
     this.consumeWheelEvents(this.wheel.apply({ op: 'tap_dantian' }, this.elapsedMs));
-    this.syncBreakWindow();
+    this.syncTargeting();
   }
 
   drainEvents() {
@@ -405,14 +406,18 @@ export class Battle {
         const target = this.enemies.find(enemy => enemy.uid === command.enemyUid);
         if (command.enemyUid !== null && !target) return false;
         this.lockId = command.enemyUid;
-        this.cloudLock = null;
-        if (target) this.tapPuzzleTarget(target);
+        this.lockSource = target ? 'manual' : null;
+        if (target) {
+          this.cloudLock = null;
+          this.tapPuzzleTarget(target);
+        }
         return true;
       }
       case 'tap_cloud':
         if (command.cloud !== null && this.clouds[command.cloud]?.status !== 'gathering') return false;
         this.cloudLock = command.cloud;
         this.lockId = null;
+        this.lockSource = null;
         return true;
       case 'retreat':
         this.finish('retreat');
@@ -424,7 +429,7 @@ export class Battle {
       default: {
         this.wheel.breakWindow = this.breakWindow;
         this.consumeWheelEvents(this.wheel.apply(command, this.elapsedMs));
-        this.syncBreakWindow();
+        this.syncTargeting();
         this.checkExit();
         return true;
       }
@@ -440,7 +445,7 @@ export class Battle {
       this.completeBreak(enemy);
     } else this.unlockPuzzle();
     this.hit(enemy, { ...this.wheel.cause(), src: 'puzzleTap', power: PUZZLE_TAP_POWER, armorBreak: 2 });
-    this.syncBreakWindow();
+    this.syncTargeting();
     this.checkExit();
   }
 
@@ -469,6 +474,8 @@ export class Battle {
     if (!this.enemies.length) this.stats.idleMs += FRAME_MS;
     this.guardGate();
     this.advanceEnemies(stopped);
+    // Resolve simultaneous windups before a projectile can retarget in this frame.
+    this.syncAutoLock();
     if (stopped) {
       for (const shot of this.enemyProjectiles) {
         shot.bornMs += FRAME_MS;
@@ -482,11 +489,13 @@ export class Battle {
     this.advanceProjectiles();
     this.advanceZones();
     const pulseDue = this.elapsedMs % P.PULSE_INTERVAL_MS === 0;
-    if (!pulseDue) this.syncBreakWindow();
+    this.syncTargeting();
     this.checkExit();
     if (this.outcome) return;
     if (this.wheel.canUseUltimate && !this.wheel.usesMomentum) this.stats.timeFullDantianMs += FRAME_MS;
-    if (this.enemies.some(enemy => enemy.kind === 'banner' && enemy.uid !== this.lockId)) this.stats.missedLockMs += FRAME_MS;
+    // Only diagnose a player skipping the back line, never a second banner or an automatic boss interrupt.
+    if (this.lockSource === 'manual' && this.enemies.some(enemy => enemy.kind === 'banner') &&
+        !this.enemies.some(enemy => enemy.uid === this.lockId && enemy.kind === 'banner')) this.stats.missedLockMs += FRAME_MS;
     if (pulseDue) this.pulse();
     this.guardGate();
     this.checkExit();
@@ -602,12 +611,41 @@ export class Battle {
       this.stats.passiveTierTotal += passive;
     }
     this.consumeWheelEvents(ledger);
-    this.syncBreakWindow();
+    this.syncTargeting();
     return ledger;
   }
 
-  protected syncBreakWindow() {
+  protected syncTargeting() {
     this.wheel.breakWindow = this.breakWindow;
+    this.syncAutoLock();
+  }
+
+  /** One pass in simulation order. Never reorder the enemy array or synthesize a puzzle tap. */
+  private autoLockTarget() {
+    let casting: Enemy | null = null, banner: Enemy | null = null, boss: Enemy | null = null;
+    for (const enemy of this.enemies) {
+      if (enemy.hp <= 0) continue;
+      const open = enemy.breakUntil > this.elapsedMs;
+      if (enemy.kind === 'banner') {
+        if (!banner || (enemy.hp - banner.hp ||
+            Number(banner.breakUntil > this.elapsedMs) - Number(open) ||
+            banner.z - enemy.z || enemy.uid - banner.uid) < 0) banner = enemy;
+      } else if (isBoss(enemy.kind)) {
+        if (open) {
+          if (!casting || (enemy.breakUntil - casting.breakUntil || enemy.hp - casting.hp ||
+              enemy.uid - casting.uid) < 0) casting = enemy;
+        } else if (!boss || (enemy.hp - boss.hp || enemy.uid - boss.uid) < 0) boss = enemy;
+      }
+    }
+    return casting ?? banner ?? boss;
+  }
+
+  private syncAutoLock() {
+    if (this.cloudLock !== null) return;
+    if (this.lockSource === 'manual' && this.enemies.some(e => e.uid === this.lockId && e.hp > 0)) return;
+    const target = this.autoLockTarget();
+    this.lockId = target?.uid ?? null;
+    this.lockSource = target ? 'auto' : null;
   }
 
   spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0): Enemy {
@@ -628,6 +666,7 @@ export class Battle {
     const puzzle = this.puzzleProgress;
     const puzzleTargetKind = this.spec.puzzle === 'heartDemon' ? 'heartDemon' : this.spec.puzzleTargetKind;
     if (puzzle && puzzle.targetUid === null && (!puzzleTargetKind || kind === puzzleTargetKind)) puzzle.targetUid = enemy.uid;
+    this.syncAutoLock();
     this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane });
     return enemy;
   }
@@ -774,6 +813,16 @@ export class Battle {
     }
     enemy.castStartMs = this.elapsedMs;
     enemy.breakUntil = this.elapsedMs + duration;
+    // Only the start of a boss cast may take a manual lock off ordinary melee.
+    // A tap during the window stays manual on all subsequent frame refreshes.
+    if (isBoss(kind) && this.cloudLock === null) {
+      const manual = this.lockSource === 'manual' && this.enemies.find(e => e.uid === this.lockId);
+      if (!manual || (!isBoss(manual.kind) && manual.kind !== 'banner' &&
+          manual.breakUntil <= this.elapsedMs && manual.uid !== this.puzzleProgress?.targetUid)) {
+        this.lockId = enemy.uid;
+        this.lockSource = 'auto';
+      }
+    }
     enemy.nextActionMs = this.elapsedMs + (kind === 'banner' ? BANNER_CAST.intervalMs : 7000);
     this.events.push({ type: 'telegraph', uid: enemy.uid, art: enemy.telegraphedArt, untilMs: enemy.breakUntil });
   }
@@ -1462,7 +1511,7 @@ export class Battle {
     const index = this.enemies.indexOf(enemy);
     if (index < 0) return;
     this.enemies.splice(index, 1);
-    if (this.lockId === enemy.uid) this.lockId = null;
+    this.syncAutoLock();
   }
 
   protected unlockPuzzle() {
@@ -1490,13 +1539,14 @@ export class Battle {
     const cleared = this.enemies.length;
     this.enemies.length = this.enemyProjectiles.length = this.zones.length = this.spawns.length = 0;
     this.lockId = this.cloudLock = null;
+    this.lockSource = null;
     for (const cloud of this.clouds) {
       if (cloud.status !== 'gathering') continue;
       cloud.status = 'severed';
       this.events.push({ type: 'cloud', index: cloud.index, status: cloud.status });
     }
     this.events.push({ type: 'bossRout', uid: this.bossSlain!, cleared });
-    this.syncBreakWindow();
+    this.syncTargeting();
     this.finish('won');
   }
 

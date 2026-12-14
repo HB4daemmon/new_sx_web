@@ -404,6 +404,68 @@ export function fireLane(g: Graphics, layout: Layout, lane: number, age: number,
   }
 }
 
+const LOCK_TONES = {
+  manual: { main: '#ff2e2e', accent: '#ff6248', core: '#ffeaa8', ink: '#1e090a' },
+  auto: { main: '#ffaa22', accent: '#ff6e26', core: '#fff5cc', ink: '#261306' },
+  urgent: { main: '#ff2e2e', accent: '#ffd54a', core: '#fff5cc', ink: '#1e090a' },
+  flare: { main: '#ffd54a', accent: '#ff2e2e', core: '#fff5cc', ink: '#1e090a' },
+};
+
+/** Draw below the health and cast bars. The returned colors also drive the floating pointer. */
+export function lockReticle(g: Graphics, x: number, foot: number, centerY: number, w: number, h: number,
+  mode: 'manual' | 'auto' | 'urgent', time: number, snap: number, simple: boolean) {
+  const urgent = mode === 'urgent';
+  const pulse = Math.sin(time * (urgent ? 18 : 5));
+  const tone = LOCK_TONES[urgent && pulse > 0 ? 'flare' : mode];
+  const { main, accent, core, ink } = tone;
+  const scale = 1 + .62 * (1 - snap) ** 3;
+  const radius = Math.max(22, Math.min(w, h) * .52);
+  const r = radius * scale;
+  const rx = Math.max(24, w * .56), ry = rx * .3;
+
+  if (!simple) {
+    for (const width of [16, 10]) {
+      g.circle(x, centerY, r).ellipse(x, foot, rx, ry)
+        .stroke({ color: accent, width, alpha: .15 + .05 * pulse });
+    }
+  }
+  if (snap < 1) shockwave(g, x, centerY, radius * (1 + snap), 1, main, 1 - snap, 6);
+
+  // Perspective seal and four outward wedges, counter-rotating against the sight.
+  g.ellipse(x, foot, rx, ry).stroke({ color: ink, width: 6 })
+    .ellipse(x, foot, rx, ry).stroke({ color: main, width: 3 })
+    .ellipse(x, foot, rx - 5, ry - 3).stroke({ color: core, width: 1.5 });
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 - time * 1.6, dx = Math.cos(a), dy = Math.sin(a);
+    const px = x + rx * dx, py = foot + ry * dy;
+    g.poly([px - dy * 5, py + dx * 3, px + dx * 10, py + dy * 7, px + dy * 5, py - dx * 3], true)
+      .fill(accent).stroke({ color: ink, width: 1.5 });
+  }
+
+  g.circle(x, centerY, r).stroke({ color: ink, width: 6.5 })
+    .circle(x, centerY, r).stroke({ color: main, width: 3 });
+  const depth = Math.min(13, radius * .4);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + time * 1.25, dx = Math.cos(a), dy = Math.sin(a);
+    const px = x + (r + 4) * dx, py = centerY + (r + 4) * dy;
+    g.poly([px - dy * 6, py + dx * 6, px - dx * depth, py - dy * depth, px + dy * 6, py - dx * 6], true)
+      .fill(main).stroke({ color: ink, width: 2 })
+      .poly([px - dy * 3, py + dx * 3, px - dx * (depth - 3), py - dy * (depth - 3),
+        px + dy * 3, py - dx * 3], true).fill(core);
+  }
+
+  const pad = 5 + pulse * 1.8;
+  const arm = Math.min(16, Math.max(12, w * .18));
+  for (const [color, width] of [[ink, 7], [main, 3.2], [core, 1]] as const) {
+    for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+      const px = x + dx * (w / 2 + pad) * scale, py = foot - h / 2 + dy * (h / 2 + pad) * scale;
+      g.moveTo(px - dx * arm, py).lineTo(px, py).lineTo(px, py - dy * arm);
+    }
+    g.stroke({ color, width, join: 'round', cap: 'round' });
+  }
+  return tone;
+}
+
 export function runeShield(g: Graphics, x: number, y: number, r: number, layers: number, time: number, alpha: number) {
   g.circle(x, y, r).stroke({ color: '#064e61', width: 5, alpha: alpha * .75 })
     .circle(x, y, r).stroke({ color: '#68ffdf', width: 2, alpha });

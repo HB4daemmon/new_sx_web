@@ -120,7 +120,7 @@ export class TrialBattle extends Battle {
     }
     // Pointer events run between synchronous frames. Rebase the ledger and update the pearl guard.
     this.consumeWheelEvents(wheel.rebaseCharges());
-    this.syncBreakWindow();
+    this.syncTargeting();
   }
 
   healGate() { this.gateHp = this.gateMaxHp; }
@@ -129,7 +129,8 @@ export class TrialBattle extends Battle {
     if (this.enemies.some(enemy => enemy.kind === 'heartDemon')) this.unlockPuzzle();
     this.enemies.length = this.projectiles.length = this.enemyProjectiles.length = this.zones.length = 0;
     this.cloudLock = this.lockId = null;
-    this.syncBreakWindow();
+    this.lockSource = null;
+    this.syncTargeting();
   }
 
   summon(kind: typeof SPAWNS[number]) {
