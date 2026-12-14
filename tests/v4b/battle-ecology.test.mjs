@@ -23,14 +23,15 @@ const auto = battle => { battle.pulse(); battle.pulse(); };
 test('a lock focuses all three blades on a new caster, leaving the entire front line untouched', () => {
   const battle = field([full('sword')]);
   const front = [0, 1, 2].map(lane => battle.spawn('fox', lane, .45));
-  const caster = battle.spawn('banner', 1);
+  const caster = battle.spawn('banner', 1, 0, 260);
   lock(battle, caster);
   auto(battle);
   assert.equal(caster.z, 0);
   assert.deepEqual(battle.projectiles.map(p => p.targetUid), Array(3).fill(caster.uid));
   battle.step(.18);
   assert.deepEqual(hits(battle, 'sword').map(e => e.shieldRemaining), [2, 1, 0]);
-  battle.step(1);
+  battle.step(.75);
+  assert.ok(hits(battle, 'sword').length >= 12);
   assert.ok(!battle.enemies.includes(caster));
   assert.ok(front.every(enemy => enemy.hp === enemy.maxHp));
   assert.equal(battle.enemyProjectiles.length, 0);
@@ -73,7 +74,7 @@ test('fox pauses, bursts and repeats, while fire slows a rush and cancels an ong
   const fire = field([full('fire')]);
   const rushing = fire.spawn('fox', 1, .34, 5000);
   fire.step(.5);
-  assert.equal(rushing.slowUntil, 1600);
+  assert.equal(rushing.slowUntil, 1400);
   const slowedZ = rushing.z;
   fire.step(2.1);
   assert.ok(rushing.z - slowedZ < .12);
@@ -96,8 +97,9 @@ test('fire clears dense flocks on three lanes, but neither its embers nor a bell
   for (const lane of [1, 0, 2]) for (const kind of ['crow', 'bat', 'crow']) battle.spawn(kind, lane, .6);
   auto(battle);
   assert.deepEqual(battle.events.find(e => e.type === 'fireField').lanes, [0, 1, 2]);
-  assert.deepEqual(battle.enemies, [banner]);
+  assert.ok(battle.enemies.slice(1).every(enemy => enemy.burnUntil === 2500));
   battle.step(.5);
+  assert.deepEqual(battle.enemies, [banner]);
   assert.equal(banner.hp, banner.maxHp);
   assert.equal(banner.slowUntil, 0);
 
@@ -109,6 +111,8 @@ test('fire clears dense flocks on three lanes, but neither its embers nor a bell
     auto(bell);
     assert.equal(far.hp, far.maxHp);
     assert.ok(near.z <= edge - .1 && near.hp < near.maxHp);
+    assert.equal(bell.shield, 0);
+    auto(bell);
     assert.equal(bell.shield, 1);
   }
 });
@@ -241,18 +245,18 @@ test('veteran golems carry runes in live waves and an explicit group setting ove
   assert.deepEqual(battle.enemies.map(e => e.hitShield), [0, 3, 0, 1]);
 });
 
-test('pearl freezes all lanes and amplifies follow-up damage by 35% through three seconds after thaw', () => {
+test('pearl freezes all lanes and amplifies follow-up damage by 35% for three seconds from impact', () => {
   const battle = field([full('pearl'), full('greatsword'), full('greatsword'), full('greatsword')]);
   const foes = [0, 1, 2].map(lane => battle.spawn('crow', lane, .05 + lane * .15, 5000));
   const focus = foes[0];
   lock(battle, focus);
   cast(battle);
   const depths = foes.map(e => e.z);
-  assert.ok(foes.every(e => e.controlledUntil === 1500 && e.vulnerableUntil === 4500));
+  assert.ok(foes.every(e => e.controlledUntil === 1500 && e.vulnerableUntil === 3000));
   battle.step(1.49);
   assert.deepEqual(foes.map(e => e.z), depths);
   cast(battle, 1);
-  battle.step(3);
+  battle.step(1.5);
   assert.ok(foes[2].z > depths[2]);
   cast(battle, 2);
   battle.step(.01);

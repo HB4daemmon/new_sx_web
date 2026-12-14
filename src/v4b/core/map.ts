@@ -132,7 +132,7 @@ const BATTLES = {
     wave(3, 19, 'golem', 1, 0, { lane: 0, shield: 5 }), wave(3, 19, 'banner', 1, 0, { lane: 2, shield: 5 }),
     wave(3, 19.4, 'bat', 10, .2),
   ] },
-  n12_tribulation: { boss: 'caveKing', bossCall: ['fox', 'bat', 'bat', 'crow'], bossCallMs: 7_000, hpScale: 1.75, groups: [
+  n12_tribulation: { boss: 'caveKing', tribulation: true, bossCall: ['fox', 'bat', 'bat', 'crow'], bossCallMs: 7_000, hpScale: 1.75, groups: [
     wave(1, .1, 'golem', 1, 0, { lane: 0, shield: 5 }), wave(1, .6, 'crow', 8, .25),
     wave(1, 1, 'caveKing', 1, 0, { lane: 1, hp: 5_600 }),
     wave(2, 12, 'fox', 6, .3), wave(2, 12.4, 'banner', 1, 0, { lane: 2, shield: 6 }),

@@ -207,11 +207,11 @@ export function tierStep(slot: Pick<WheelSlot, 'mod'>): number {
   return WHEEL_PHYSICS.DEFAULT_TIER_STEP;
 }
 
-type CapView = Pick<WheelSlot, 'mod'> & Partial<Pick<WheelSlot, 'art' | 'chargeMilli'>>;
-/** 普通槽为满 3 阶；被动槽为外来灵承接上限（坐顶纳灵另用 passiveHardCap）。 */
+type CapView = Pick<WheelSlot, 'mod'> & Partial<Pick<WheelSlot, 'art' | 'chargeMilli' | 'maxTier'>>;
+/** 普通槽按已解锁品阶封顶；被动槽为外来灵承接上限（坐顶纳灵另用 passiveHardCap）。 */
 export const slotCap = (slot: CapView) => slot.art && ART[slot.art].kind === 'passive' ?
   passiveIntakeCeil(slot, vaseFloorActive({ art: slot.art, mod: slot.mod, chargeMilli: slot.chargeMilli ?? 0 })) :
-  3 * tierStep(slot);
+  (slot.maxTier ?? 3) * tierStep(slot);
 /** 存档与结构校验用的灵能上限。 */
 export const chargeCap = (slot: CapView) => slot.art && ART[slot.art].kind === 'passive' ? passiveHardCap(slot) : slotCap(slot);
 /** 被动槽返回色阶（0–3），三色共鸣和连环玉扣比较不用改。 */
