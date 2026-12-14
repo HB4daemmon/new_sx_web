@@ -1,6 +1,6 @@
-import { ART, isPassiveArt, PASSIVE_FORBIDDEN_MODS, RELIC } from '../core/content.js';
-import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, type ArtId, type ModId } from '../core/ids.js';
-import { SLOT_INDICES } from '../core/slots.js';
+import { ART, BODY, isPassiveArt, PASSIVE_FORBIDDEN_MODS, RELIC } from '../core/content.js';
+import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, ULT_IDS, type ArtId, type BodyId, type ModId, type UltId } from '../core/ids.js';
+import { SLOT_INDICES, type MaxTier } from '../core/slots.js';
 import type { LaunchQuery } from '../platform/types.js';
 import { COPY } from './copy.js';
 import { daoRank } from '../core/dao.js';
@@ -35,11 +35,12 @@ function checkbox(label: string, text: string) {
 
 export function mountWorkbench(host: Host) {
   const launch = button('launch'), drawer = el<HTMLDialogElement>('drawer'), tools = el('tools');
-  const body = select('body'), realm = select('realm'), scene = select('scene'), enemy = select('enemy');
+  const body = select('body'), ult = select('ult'), realm = select('realm'), scene = select('scene'), enemy = select('enemy');
   const warm = el<HTMLInputElement>('warm');
   let trial: TrialRun | null = null;
   let pausedBeforeOpen = false;
   for (const id of BODY_IDS) body.add(new Option(COPY.bodies[id].name, id));
+  for (const id of ULT_IDS) ult.add(new Option(COPY.ults[id].name, id));
   for (const id of REALM_IDS) realm.add(new Option(COPY.realms[id], id));
   scene.add(new Option('自由木桩 · 持续刷怪', 'training'));
   scene.add(new Option('问道试剑 · 60秒打榜（试剑台成绩不入正式榜）', 'dao'));
@@ -67,8 +68,11 @@ export function mountWorkbench(host: Host) {
     }
     mod.add(new Option('无拓窍', ''));
     for (const id of MOD_IDS) mod.add(new Option(COPY.mods[id].name, id));
+    const tier = document.createElement('select');
+    tier.setAttribute('aria-label', name + ' 品阶上限');
+    for (const n of [1, 2, 3]) tier.add(new Option(n + '阶', String(n)));
     const honed = checkbox(name + ' 已开锋', '开锋');
-    row.append(String(i + 1), art, mod, honed.wrap);
+    row.append(String(i + 1), art, mod, tier, honed.wrap);
     el('slots').append(row);
     art.onchange = () => {
       // Moving a unique passive to a new slot takes one selection, even with a preset equipped.
@@ -79,14 +83,16 @@ export function mountWorkbench(host: Host) {
       }
       syncSlots();
     };
-    return { art, mod, honed: honed.input };
+    return { art, mod, tier, honed: honed.input };
   });
 
   function syncSlots() {
-    for (const { art, mod, honed } of slots) {
+    for (const { art, mod, tier, honed } of slots) {
       const passive = isPassiveArt(art.value as ArtId);
       for (const opt of mod.options) opt.disabled = passive && PASSIVE_FORBIDDEN_MODS.includes(opt.value as ModId);
       if (mod.selectedOptions[0]?.disabled) mod.value = '';
+      tier.disabled = passive || !art.value;
+      if (tier.disabled) tier.value = '3';
       honed.disabled = !art.value;
       if (honed.disabled) honed.checked = false;
     }
@@ -126,10 +132,12 @@ export function mountWorkbench(host: Host) {
   function applyPreset(preset: typeof PRESETS[number]) {
     body.value = preset.bodyId;
     realm.value = preset.realm;
-    slots.forEach(({ art, mod, honed }, i) => {
+    ult.value = preset.ultId ?? BODY[preset.bodyId];
+    slots.forEach(({ art, mod, tier, honed }, i) => {
       const s = preset.slots[i];
       art.value = s.art ?? '';
       mod.value = s.mod ?? '';
+      tier.value = String(s.maxTier);
       honed.checked = s.honed;
     });
     syncSlots();
@@ -145,7 +153,11 @@ export function mountWorkbench(host: Host) {
     presetButtons.forEach(btn => btn.setAttribute('aria-pressed', 'false'));
     el('hint').textContent = '自选配装 · 点选预设可重新套用';
   }
-  body.onchange = realm.onchange = el('slots').onchange = customized;
+  body.onchange = () => {
+    ult.value = BODY[body.value as BodyId];
+    customized();
+  };
+  ult.onchange = realm.onchange = el('slots').onchange = customized;
 
   const toggle = button('toggle'), lock = button('lock');
   function expand(value: boolean) {
@@ -206,14 +218,15 @@ export function mountWorkbench(host: Host) {
   button('exit').onclick = exit;
   button('start').onclick = () => {
     trial = new TrialRun({
-      bodyId: body.value as typeof BODY_IDS[number], realm: realm.value as typeof REALM_IDS[number],
-      slots: slots.map(s => trialSlot(s.art.value as ArtId || null, s.mod.value as ModId || null, s.honed.checked)),
+      bodyId: body.value as BodyId, ultId: ult.value as UltId, realm: realm.value as typeof REALM_IDS[number],
+      slots: slots.map(s => trialSlot(s.art.value as ArtId || null, s.mod.value as ModId || null, s.honed.checked,
+        Number(s.tier.value) as MaxTier)),
       relics: Object.fromEntries(relics.map(r => [r.id, r.count])),
     }, scene.value as Scenario, warm.checked);
     drawer.close();
     syncLock();
     expand(true);
-    button('dantian').textContent = trial.state.bodyId === 'leigu' ? '满雷势' : '满丹田';
+    button('dantian').textContent = trial.state.bodyId === 'leigu' && trial.state.ultId === 'zixiao' ? '满雷势' : '满丹田';
     button('seals').disabled = !trial.battle?.stats.redSealSlots;
     const hasPassive = trial.state.slots.some(s => isPassiveArt(s.art));
     for (const btn of el('tiers').querySelectorAll('button')) btn.disabled = !hasPassive;

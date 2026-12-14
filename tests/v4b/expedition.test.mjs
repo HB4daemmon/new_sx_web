@@ -9,9 +9,9 @@ import { Battle } from '../../build/v4b/core/battle.js';
 import { Wheel } from '../../build/v4b/core/bus.js';
 import { HIGH_RELICS, PRICES, marketShelf } from '../../build/v4b/core/offers.js';
 import { migrate } from '../../build/v4b/core/profile.js';
-import { slotCap } from '../../build/v4b/core/slots.js';
 import { fight, playFirstRun } from './bot-p1.mjs';
 
+const start = run => assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
 const enter = (run, node) => assert.ok(run.apply({ op: 'choose_node', targetNodeId: node.id }), node.id);
 const choose = (run, optionId, slotIdx) => assert.ok(run.apply({ op: 'choose_event', optionId, slotIdx }), optionId);
 const skip = run => assert.ok(run.apply({ op: 'skip' }));
@@ -25,6 +25,7 @@ const win = run => {
 // Use the same path as a player, including both real fights on the way to the third step.
 function venue(kind, seed = 1, storage) {
   const run = new Run(seed, { storage });
+  start(run);
   for (;;) {
     const target = run.availableNodes.find(node => node.kind === kind);
     if (target) {
@@ -33,7 +34,7 @@ function venue(kind, seed = 1, storage) {
     }
     enter(run, run.availableNodes[0]);
     win(run);
-    if (run.currentNode.step === 1) assert.ok(run.apply({ op: 'choose_offer', index: 0 }));
+    if (run.currentNode.step === 1) assert.ok(run.apply({ op: 'choose_offer', index: 1, slotIdx: 2 }));
     else skip(run);
   }
 }
@@ -68,21 +69,22 @@ test('three four-step acts show only the next hand and always end in a single bo
   }
 });
 
-test('the first tap starts the advertised fight and its draft includes the promised relic', () => {
+test('both opening fights draft a starter upgrade, a new auto artifact and a route passive', () => {
   // 被动首局前移：首战大卡即给一件新槽法宝与一件路线被动。
   for (const [id, passive] of [['n1_firstFight', 'swordStele'], ['n1_batRaid', 'thunderBanner']]) {
     const run = new Run(42);
+    start(run);
     assert.equal(run.apply({ op: 'choose_node', targetNodeId: 'n4_mountainLord' }), false);
     enter(run, run.availableNodes.find(n => n.id === id));
     assert.equal(run.state.phase, 'battle');
-    assert.equal(run.state.commandLog.length, 1);
+    assert.equal(run.state.commandLog.length, 2);
     win(run);
-    assert.deepEqual(run.state.offers.map(o => o.id), ['splitSword', 'bell', passive]);
+    assert.deepEqual(run.state.offers.map(o => o.id), ['sword', 'fire', passive]);
     snapshot(run);
   }
 });
 
-test('elite always pays the extra bounty and drafts only superior relics or rare socket mods', () => {
+test('elite pays its bounty and offers high relics, rare mods, upgrades or an ultimate', () => {
   const run = venue('elite');
   const before = run.state.spiritStones;
   win(run);
@@ -90,7 +92,8 @@ test('elite always pays the extra bounty and drafts only superior relics or rare
   // 前两步的精英战利品另给一件法宝（被动优先），让五槽尽早填满。
   const early = run.currentNode.step <= 2;
   assert.ok(run.state.offers.every((o, i) => o.kind === 'mod' ? ['abyss', 'gourd', 'hover'].includes(o.id) :
-    o.kind === 'art' ? early && i === 2 : o.kind === 'relic' && HIGH_RELICS.includes(o.id)));
+    o.kind === 'art' ? o.upgrade || (early && i === 2) :
+    o.kind === 'ult' ? o.id !== run.state.ultId : o.kind === 'relic' && HIGH_RELICS.includes(o.id)));
   snapshot(run);
 });
 
@@ -100,7 +103,8 @@ test('market charges upfront, rerolls all three goods and never accepts credit',
   const s = run.state;
   assert.deepEqual(run.eventChoices, ['refresh', 'leave']);
   const initial = s.spiritStones, original = s.offers.map(o => o.id);
-  assert.deepEqual(s.offers.map(o => o.kind), ['relic', 'art', 'mod']);
+  assert.deepEqual(s.offers.slice(0, 2).map(o => o.kind), ['relic', 'art']);
+  assert.ok(['mod', 'ult', 'art'].includes(s.offers[2].kind));
   choose(run, 'refresh');
   assert.ok(s.offers.every((o, i) => o.id !== original[i]));
   assert.equal(s.spiritStones, initial - PRICES.refresh);
@@ -125,22 +129,25 @@ test('market charges upfront, rerolls all three goods and never accepts credit',
     assert.ok(other.apply({ op: 'buy', index, slotIdx: 0 }));
     assert.equal(other.state.spiritStones, stones - PRICES[offer.kind]);
     if (offer.kind === 'mod') assert.equal(other.state.slots[0].mod, offer.id);
+    else if (offer.kind === 'ult') assert.equal(other.state.ultId, offer.id);
+    else if (offer.kind === 'art') assert.equal(other.state.artTiers[offer.id], offer.nextTier);
     else assert.equal(other.state.relics[offer.id], 1);
   }
 });
 
-test('forge operations use the selected slot, preserve displaced mods and never transfer honing to a replacement', () => {
+test('forge operations use the selected slot, preserve displaced mods and preserve artifact tiers across replacements', () => {
   const hone = venue('forge');
   assert.equal(hone.apply({ op: 'choose_event', optionId: 'hone', slotIdx: 4 }), false);
   choose(hone, 'hone', 2);
-  assert.ok(hone.state.slots[2].honed);
+  assert.equal(hone.state.slots[2].maxTier, 2);
+  assert.equal(hone.state.slots[2].honed, false);
   snapshot(hone);
   hone.state.bagArtifacts.push('stamp');
   const equip = () => assert.ok(hone.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 2 }));
   equip();
   assert.equal(hone.state.slots[2].honed, false);
   equip();
-  assert.equal(hone.state.slots[2].honed, true);
+  assert.equal(hone.state.slots[2].maxTier, 2);
   const reforge = venue('forge');
   const next = reforge.state.offers[0].id;
   const old = next === 'abyss' ? 'shallow' : 'abyss';
@@ -161,6 +168,7 @@ test('passives are offered after unlock and count toward the limit both equipped
   const profile = migrate({ runs: 4, unlockedArtifacts: ['swordStele', 'thunderBanner'] });
   const run = new Run(13, { profile, storage });
   assert.ok(run.apply({ op: 'draw_lot' }));
+  start(run);
   enter(run, run.availableNodes[1]);
   win(run);
   const passive = run.state.offers.find(o => o.kind === 'art' && isPassiveArt(o.id));
@@ -189,7 +197,7 @@ test('passives are offered after unlock and count toward the limit both equipped
   assert.equal(Run.resume(storage).hash(), run.hash());
   snapshot(run);
 
-  const ctx = { slots: [], body: 'sanxiu', relics: {}, bagArtifacts: [], unlockedArtifacts: [] };
+  const ctx = { slots: [], body: 'sanxiu', ultId: 'guiyuan', relics: {}, bagArtifacts: [], unlockedArtifacts: [] };
   const seen = new Set();
   for (let seed = 0; seed < 100; seed++) {
     const art = unlockedArtifacts => marketShelf({ ...ctx, unlockedArtifacts }, createStreams(seed))[1].id;
@@ -213,11 +221,12 @@ test('forbidden socket mods never leak into the bag and spring filling never sea
     }
   }
   const spring = venue('spring');
-  spring.state.slots[2].art = 'swordStele';
-  choose(spring, 'restFill', 2);
-  assert.equal(spring.state.slots[2].mod, null);
-  assert.equal(spring.state.slots[2].chargeMilli, 0);
-  assert.ok(spring.state.slots.some(slot => slot.mod === 'lock' && slot.chargeMilli === slotCap(slot)));
+  spring.state.bagArtifacts.push('swordStele');
+  assert.ok(spring.apply({ op: 'equip', kind: 'art', index: 0, slotIdx: 1 }));
+  choose(spring, 'restFill', 1);
+  assert.equal(spring.state.slots[1].mod, null);
+  assert.equal(spring.state.slots[1].chargeMilli, 0);
+  assert.ok(spring.state.slots.some(slot => slot.mod === 'lock' && slot.chargeMilli === 12_000));
   assert.equal(spring.state.carryOver.dantianChargeMilli, 36_000);
 });
 
@@ -286,15 +295,15 @@ test('spring choices are exclusive and either restore 35%, precharge a real seal
   assert.equal(heal.state.gateHp, 77);
   assert.equal(heal.apply({ op: 'choose_event', optionId: 'restFill' }), false);
   const fill = venue('spring');
-  fill.state.slots[2].mod = 'abyss';
-  choose(fill, 'restFill', 2);
+  fill.state.slots[1].mod = 'abyss';
+  choose(fill, 'restFill', 1);
   enter(fill, fill.availableNodes[0]);
   assert.equal(fill.battle.wheel.dantianTotalMilli, 36_000);
-  assert.equal(fill.battle.wheel.slots[2].chargeMilli, slotCap({ mod: 'abyss' }));
+  assert.equal(fill.battle.wheel.slots[1].chargeMilli, 18_000);
   const clear = venue('spring');
   assert.ok(clear.apply({ op: 'swap_slots', left: 0, right: 1 }));
   choose(clear, 'restTune');
-  assert.equal(clear.state.slots[0].art, 'fire');
+  assert.equal(clear.state.slots[0].art, 'greatsword');
   assert.equal(clear.state.worldState.tribulationClouds, 2);
   snapshot(clear);
 });
@@ -318,7 +327,7 @@ test('expedition 2 checkpoints expire without losing permanent unlocks or settin
   const storage = new Map();
   const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
   const run = new Run(27, { storage, profile });
-  assert.equal(run.state.contentVersion, 'v4b-expedition-4');
+  assert.equal(run.state.contentVersion, 'v4b-expedition-5');
   const old = JSON.parse(storage.get(RUN_SAVE_KEY));
   old.run.contentVersion = 'v4b-expedition-2';
   storage.set(RUN_SAVE_KEY, JSON.stringify(old));
@@ -403,6 +412,7 @@ test('the clay map and decision cards fit above the live wheel on a short portra
       const stage = makeStage({ width: 393, height, safeArea: { left: 0, right: 393, top: 0, bottom: height },
         capsule: { bottom: 42 } });
       const run = new Run(7);
+      start(run);
       for (let step = 1; step <= 12; step++) {
         const root = new Container();
         run.state.visibleNodeIds = run.state.actGraph.filter(n => n.step === step).map(n => n.id);

@@ -12,6 +12,7 @@ export interface Storage {
 }
 
 export const PROFILE_SCHEMA_VERSION = 1;
+export const EXPEDITION_ULTS = ['guiyuan', 'qinglian', 'wanfa', 'zixiao'] as const satisfies readonly UltId[];
 
 export interface ProfileState {
   schemaVersion: number;
@@ -54,7 +55,7 @@ export function createProfile(): ProfileState {
   return {
     schemaVersion: PROFILE_SCHEMA_VERSION, totalRuns: 0, clearedAct3Count: 0, bestEndlessFloor: 0,
     unlockedBodies: ['sanxiu'], unlockedArtifacts: ['sword', 'fire', 'greatsword', 'bell', ...PASSIVE_STARTERS],
-    unlockedMods: [], unlockedRelics: [], unlockedDantians: ['guiyuan'], unlockedOmens: [],
+    unlockedMods: [], unlockedRelics: [], unlockedDantians: [...EXPEDITION_ULTS], unlockedOmens: [],
     unlockedActs: [1, 2, 3], shortShareUnlocked: false, enlightenments: [],
     veinContract: { mode: 'none', bannedEngine: null, preferredEngine: null },
     season: { activeSeasonId: 's1', seasonPoints: 0, claimedSeasonMilestones: [] },

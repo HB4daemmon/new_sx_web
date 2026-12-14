@@ -1,7 +1,8 @@
 import { ART_IDS, MOD_IDS, RELIC_IDS } from './ids.js';
 import type { RelicStacks } from './bus.js';
 import { ART, isPassiveArt, LOT_GROUP, PASSIVE_FORBIDDEN_MODS, PASSIVE_LAUNCH_OFFER_LIMIT, RELIC, type RelicEngine } from './content.js';
-import type { ArtId, BodyId, LotId, ModId, RelicId, ResonanceId } from './ids.js';
+import type { ArtId, BodyId, LotId, ModId, RelicId, ResonanceId, UltId } from './ids.js';
+import { EXPEDITION_ULTS } from './profile.js';
 import { pick, random, type RngStreams } from './rng.js';
 import type { WheelSlot } from './slots.js';
 
@@ -11,7 +12,8 @@ export type Resonance =
   | { id: Extract<ResonanceId, 'bridge'>; from: RelicEngine; to: RelicEngine };
 
 export type Offer = (
-  | { kind: 'art'; id: ArtId }
+  | { kind: 'art'; id: ArtId; upgrade?: boolean; nextTier?: 2 | 3 }
+  | { kind: 'ult'; id: UltId }
   | { kind: 'mod'; id: ModId }
   | { kind: 'relic'; id: RelicId }
 ) & { resonance: Resonance[] };
@@ -81,16 +83,32 @@ export function modOffer(id: ModId, context: OfferContext): Offer {
   return { kind: 'mod', id, resonance: art ? [{ id: 'withArt', art }] : [] };
 }
 
-export function artOffer(id: ArtId, context: OfferContext): Offer {
+export function artOffer(id: ArtId, context: OfferContext): Extract<Offer, { kind: 'art' }> {
   const { engine } = ART[id];
   const art = context.slots.find(slot => slot.art && ART[slot.art].engine === engine)?.art;
   return { kind: 'art', id, resonance: art ? [{ id: 'withArt', art }] : [] };
 }
 
+export function upgradeableArts(ctx: OfferContext) {
+  return ctx.slots.filter((slot): slot is WheelSlot & { art: ArtId; maxTier: 1 | 2 } =>
+    !!slot.art && !isPassiveArt(slot.art) && slot.maxTier < 3);
+}
+
+export function upgradeOffer(id: ArtId, nextTier: 2 | 3, ctx: OfferContext): Offer {
+  return { ...artOffer(id, ctx), upgrade: true, nextTier };
+}
+
+export function drawUlt(current: UltId, rng: RngStreams, previous: readonly Offer[] = []): UltId {
+  const pool = EXPEDITION_ULTS.filter(id => id !== current);
+  const fresh = pool.filter(id => !previous.some(o => o.id === id));
+  return pick(fresh.length ? fresh : pool, rng, 'lootStream')!;
+}
+
 export const HIGH_RELICS = ['swordManual', 'prism', 'thunderCore', 'arcRing', 'bridge', 'triBell', 'volley', 'quakeDrum'] as const;
-export const PRICES = { relic: 120, art: 90, mod: 45, refresh: 15 } as const;
+export const PRICES = { relic: 120, art: 90, ult: 100, mod: 45, refresh: 15 } as const;
 
 interface Inventory extends OfferContext {
+  ultId: UltId;
   bagArtifacts: readonly ArtId[];
   unlockedArtifacts: readonly ArtId[];
 }
@@ -108,10 +126,19 @@ export function marketShelf(ctx: Inventory, rng: RngStreams, previous: readonly 
     const unseen = pool.filter(id => !previous.some(item => item.id === id));
     return unseen.length ? unseen : pool;
   };
-  // The market also sells active artifacts outside the normal post-battle pool.
-  const art = pick(fresh(availableArts(ctx, ART_IDS)), rng, 'lootStream');
-  const mod = pick(fresh(MOD_IDS), rng, 'lootStream')!;
   const relic = relicOffers(fresh(HIGH_RELICS), ctx, rng, 1)[0];
-  return [relic, art ? artOffer(art, ctx) : relicOffers(RELIC_IDS.filter(id => id !== relic.id), ctx, rng, 1)[0],
-    modOffer(mod, ctx)];
+  const art = pick(fresh(availableArts(ctx, ART_IDS)), rng, 'lootStream');
+  const upgrades = upgradeableArts(ctx);
+  const unseen = upgrades.filter(slot => !previous.some(o => o.id === slot.art));
+  const upgrade = pick(unseen.length ? unseen : upgrades, rng, 'lootStream');
+  const mod = pick(fresh(MOD_IDS), rng, 'lootStream')!;
+  const shelf: Offer[] = [relic, art ? artOffer(art, ctx) : relicOffers(RELIC_IDS.filter(id => id !== relic.id), ctx, rng, 1)[0]];
+  if (upgrade && random(rng, 'lootStream') < .75) {
+    shelf.push(upgradeOffer(upgrade.art, upgrade.maxTier === 1 ? 2 : 3, ctx));
+  } else shelf.push(modOffer(mod, ctx));
+  if (random(rng, 'lootStream') < .45) {
+    const index = shelf[2].kind === 'art' ? 1 : 2;
+    shelf[index] = { kind: 'ult', id: drawUlt(ctx.ultId, rng, previous), resonance: [] };
+  }
+  return shelf;
 }

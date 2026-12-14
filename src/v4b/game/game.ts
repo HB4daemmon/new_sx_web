@@ -69,6 +69,7 @@ const BATTLE_ART = [
   'bg-dusk', 'bg-cave', 'bg-peak', 'hero', 'hero-cut', 'fx-cloud', 'prize', 'realm-jade', 'realm-gold',
 ];
 const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
+  starter: ['bg-map', ...WHEEL_ART],
   title: ['bg-cover', 'title-ink'], lot: ['bg-map', ...WHEEL_ART, ...RELIC_ART], map: ['bg-map', 'fx-cloud', ...WHEEL_ART, ...RELIC_ART, ...ENEMY_ART],
   battle: BATTLE_ART, offer: BATTLE_ART, realm: BATTLE_ART,
   event: ['bg-map', 'fx-cloud', 'ui-ingot', ...WHEEL_ART, ...RELIC_ART],

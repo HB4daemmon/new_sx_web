@@ -1,31 +1,34 @@
 import { Battle, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
 import type { RelicStacks, TickLedger } from './bus.js';
 import { FrameClock } from './clock.js';
-import { ART, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
+import { ART, BODY, isPassiveArt, PASSIVE_FORBIDDEN_MODS, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
 import { diagnose, settlementHint, type BattleReport, type Diagnosis } from './diagnostics.js';
 import {
-  ART_IDS, BODY_IDS, CHOICE_IDS, DIAG_IDS, LOT_IDS, MOD_IDS, NODE_IDS, REALM_IDS, RELIC_IDS,
-  type ArtId, type BodyId, type ChoiceId, type LotId, type ModId, type NodeId, type RealmId, type RelicId,
+  ART_IDS, BODY_IDS, CHOICE_IDS, DIAG_IDS, LOT_IDS, MOD_IDS, NODE_IDS, REALM_IDS, RELIC_IDS, STARTER_ARTS, ULT_IDS,
+  type ArtId, type BodyId, type ChoiceId, type LotId, type ModId, type NodeId, type RealmId, type RelicId, type StarterArtId, type UltId,
 } from './ids.js';
 import { battleSpec, createMap, decisions, isFight, type ActMapGraph, type RunNode } from './map.js';
-import { artOffer, availableArts, drawLot, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffer, relicOffers, type Offer } from './offers.js';
 import {
-  createProfile, isFutureProfile, migrate, recordDao, settleProfile, type ProfileState, type Storage, type UnlockBatch,
+  artOffer, availableArts, drawLot, drawUlt, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffers,
+  upgradeableArts, upgradeOffer, type Offer,
+} from './offers.js';
+import {
+  createProfile, EXPEDITION_ULTS, isFutureProfile, migrate, recordDao, settleProfile, type ProfileState, type Storage, type UnlockBatch,
 } from './profile.js';
 import type { DaoEntry } from './dao.js';
 import { createStreams, pick, random, stateHash, type RngStreams } from './rng.js';
 import {
-  chargeCap, createSlots, isFar, isSlot, passiveMaxTier, PASSIVE_PHYSICS, PASSIVE_SLOT_DEFAULTS, passiveCum, passiveGracePulses,
-  SLOT_INDICES, slotCap, WHEEL_PHYSICS, wrapSlot, type SlotIndex, type Slots, type WheelSlot,
+  chargeCap, createSlots, isFar, isSlot, passiveMaxTier, PASSIVE_SLOT_DEFAULTS, passiveCum, passiveGracePulses,
+  SLOT_INDICES, tierStep, WHEEL_PHYSICS, wrapSlot, type MaxTier, type SlotIndex, type Slots, type WheelSlot,
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-const CONTENT_VERSION = 'v4b-expedition-4';
+const CONTENT_VERSION = 'v4b-expedition-5';
 /** 行囊 holds at most this many spare artifacts. */
 export const BAG_ART_MAX = 3;
 export const RUN_SAVE_KEY = 'v4b.expedition';
-/** 2: passive (蓄势) slot fields. Version 1 saves migrate by filling them with their defaults. */
-const RUN_SCHEMA_VERSION = 2;
+// Earlier expeditions lack a starter command and use a different loot stream.
+const RUN_SCHEMA_VERSION = 3;
 const SKIP_STONES = 15;
 /** 战后白送的回血：普通 / 精英战与首领战。 */
 export const BATTLE_HEAL = { fight: 4, boss: 16 } as const;
@@ -34,9 +37,11 @@ export const PASSIVE_CARRY: readonly (readonly [number, number])[] = [[8, 5], [5
 export function passiveCarryTier(peak: number) {
   return PASSIVE_CARRY.find(([reached]) => peak >= reached)?.[1] ?? 0;
 }
-const DEFAULT_ARTS = ['sword', 'fire', 'greatsword'] as const;
+const SPRING_CHOICES = ['heal', 'restFill', 'swapUlt', 'restTune'] as const;
+export const runChargeCap = (slot: Pick<WheelSlot, 'art' | 'mod' | 'maxTier'>) =>
+  isPassiveArt(slot.art) ? chargeCap(slot) : Math.min(chargeCap(slot), slot.maxTier * tierStep(slot));
 
-type Phase = 'lot' | 'map' | 'battle' | 'event' | 'offer' | 'settlement';
+type Phase = 'starter' | 'lot' | 'map' | 'battle' | 'event' | 'offer' | 'settlement';
 
 const RISKS = ['safe', 'wound'] as const;
 type Risk = typeof RISKS[number];
@@ -61,6 +66,9 @@ export interface RunState {
   phase: Phase;
   isFirstRunCurated: boolean;
   bodyId: BodyId;
+  ultId: UltId;
+  springUlt: UltId | null;
+  artTiers: Partial<Record<ArtId, MaxTier>>;
   realm: RealmId;
   actIndex: 1 | 2 | 3;
   actGraph: ActMapGraph;
@@ -105,6 +113,7 @@ export interface RunState {
 
 export type RunCommand = BattleCommand
   | { op: 'draw_lot' }
+  | { op: 'choose_starter'; art: StarterArtId }
   | { op: 'choose_node'; targetNodeId: NodeId }
   | { op: 'choose_event'; optionId: ChoiceId; slotIdx?: SlotIndex }
   | { op: 'buy'; index: number; slotIdx?: SlotIndex }
@@ -134,6 +143,7 @@ export type RunEvent = BattleEvent
   | { type: 'node'; id: NodeId }
   | { type: 'realm'; id: RealmId }
   | { type: 'lot'; id: LotId }
+  | { type: 'starter'; art: StarterArtId }
   | { type: 'relic'; id: RelicId; stacks: number }
   | { type: 'offers'; offers: readonly Offer[] }
   | { type: 'settlement'; result: Settlement };
@@ -192,7 +202,8 @@ function validSlot(value: unknown, index: number): value is WheelSlot {
       !(value.art === null || oneOf(value.art, ART_IDS)) || !(value.mod === null || oneOf(value.mod, MOD_IDS))) return false;
   const passive = value.art !== null && ART[value.art].kind === 'passive';
   if (passive && value.mod !== null && PASSIVE_FORBIDDEN_MODS.includes(value.mod)) return false;
-  return integer(value.chargeMilli, 0, chargeCap({ art: value.art, mod: value.mod })) &&
+  if (!oneOf(value.maxTier, [1, 2, 3] as const) || (passive && value.maxTier !== 3)) return false;
+  return integer(value.chargeMilli, 0, runChargeCap({ art: value.art, mod: value.mod, maxTier: value.maxTier })) &&
     integer(value.passiveGraceTicks, 0, passiveGracePulses(value.mod)) && integer(value.passiveGraceArmed, 0, 7) &&
     integer(value.passiveMilestonesHit, 0, 7) && integer(value.passiveProcWindow, 0, 4) &&
     integer(value.passiveTimer) && integer(value.passiveProcCount) &&
@@ -217,9 +228,15 @@ function validResonance(tag: unknown): tag is Record<string, unknown> {
   return tag.id === 'bridge' && ENGINES.includes(tag.from) && ENGINES.includes(tag.to);
 }
 
-function validOffer(value: unknown) {
+function validOffer(value: unknown, slots: WheelSlot[], bag: ArtId[], ultId: UltId) {
   if (!isRecord(value) || !arrayOf(value.resonance, validResonance)) return false;
-  if (value.kind === 'art') return oneOf(value.id, ART_IDS);
+  if (value.kind === 'art' && value.upgrade === true) {
+    const slot = slots.find(s => s.art === value.id);
+    return !!slot?.art && !isPassiveArt(slot.art) && slot.maxTier < 3 && value.nextTier === slot.maxTier + 1;
+  }
+  if (value.nextTier !== undefined || (value.upgrade !== undefined && (value.kind !== 'art' || value.upgrade !== false))) return false;
+  if (value.kind === 'ult') return oneOf(value.id, EXPEDITION_ULTS) && value.id !== ultId;
+  if (value.kind === 'art') return oneOf(value.id, ART_IDS) && !bag.includes(value.id) && !slots.some(s => s.art === value.id);
   if (value.kind === 'mod') return oneOf(value.id, MOD_IDS);
   return value.kind === 'relic' && oneOf(value.id, RELIC_IDS);
 }
@@ -242,6 +259,7 @@ function validCommand(command: unknown): command is RunCommand {
   switch (command.op) {
     case 'draw_lot': case 'tap_dantian': case 'skip': case 'retreat': case 'puzzle_stop':
       return true;
+    case 'choose_starter': return oneOf(command.art, STARTER_ARTS);
     case 'choose_node': return oneOf(command.targetNodeId, NODE_IDS);
     case 'choose_event': return oneOf(command.optionId, CHOICE_IDS) &&
       (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
@@ -262,14 +280,11 @@ function validCommand(command: unknown): command is RunCommand {
 }
 
 function migrateRun(value: unknown): RunState | undefined {
-  if (isRecord(value) && value.schemaVersion === 1 && Array.isArray(value.slots)) {
-    value = { ...value, schemaVersion: RUN_SCHEMA_VERSION,
-      slots: value.slots.map(slot => isRecord(slot) ? { ...PASSIVE_SLOT_DEFAULTS, ...slot } : slot) };
-  }
   if (!isRecord(value) || value.schemaVersion !== RUN_SCHEMA_VERSION || value.contentVersion !== CONTENT_VERSION ||
       !integer(value.seed, 0, 0xffff_ffff) || typeof value.isFirstRunCurated !== 'boolean' ||
       typeof value.runId !== 'string' || value.mode !== 'expedition' || value.seasonId !== 's1' ||
-      !oneOf(value.phase, ['lot', 'map', 'battle', 'event', 'offer', 'settlement'] as const) ||
+      !oneOf(value.ultId, ULT_IDS) ||
+      !oneOf(value.phase, ['starter', 'lot', 'map', 'battle', 'event', 'offer', 'settlement'] as const) ||
       !oneOf(value.bodyId, BODY_IDS) || !oneOf(value.realm, REALM_IDS) || !integer(value.actIndex, 1, 3)) return;
   const expected = createMap(value.isFirstRunCurated, createStreams(value.seed));
   if (!validGraph(value.actGraph, expected) ||
@@ -286,7 +301,10 @@ function migrateRun(value: unknown): RunState | undefined {
     successors = current.next;
   }
   if (value.currentNodeId !== (current?.id ?? null) || value.actIndex !== (current?.act ?? 1)) return;
-  if (!current && !oneOf(value.phase, ['lot', 'map'])) return;
+  const opening = value.phase === 'lot' || value.phase === 'starter';
+  if ((opening && current) || (!opening && !current && value.phase !== 'map')) return;
+  const needsLot = !value.isFirstRunCurated && value.phase !== 'lot';
+  if ((value.phase === 'lot' && value.isFirstRunCurated) || needsLot !== (value.omenId !== null)) return;
   if (value.phase === 'map' && !successors.length) return;
   // The incoming frontier is retained while a node is active, then openMap publishes its successors.
   const visible = value.phase === 'map' ? successors : value.phase === 'settlement' ? [] : entryNodes;
@@ -295,7 +313,6 @@ function migrateRun(value: unknown): RunState | undefined {
   if (!Array.isArray(value.worldState.unfinishedAffairs) || value.worldState.unfinishedAffairs.length) return;
   if (value.phase === 'battle' && (!current || !isFight(current))) return;
   if (value.phase === 'event' && (!current || isFight(current))) return;
-  if (value.phase === 'lot' && current) return;
   if (value.phase === 'offer' && (!current || !isFight(current) || current.id === 'n12_tribulation')) return;
   const ruins = value.ruins;
   if (value.phase === 'event' && current?.kind === 'ruins') {
@@ -317,20 +334,29 @@ function migrateRun(value: unknown): RunState | undefined {
   const slots = value.slots;
   const bag = value.bagArtifacts;
   if (!Array.isArray(slots) || slots.length !== SLOT_INDICES.length || !slots.every(validSlot) ||
-      !slots.some(slot => slot.art) || !ids(bag, ART_IDS) || bag.length > BAG_ART_MAX || !ids(value.bagMods, MOD_IDS) ||
+      slots.every(slot => !slot.art) !== opening || !ids(bag, ART_IDS) || bag.length > BAG_ART_MAX || !ids(value.bagMods, MOD_IDS) ||
       !ids(value.honedBag, bag) || new Set(value.honedBag).size !== value.honedBag.length ||
       !isRecord(value.relics) || !Object.entries(value.relics).every(([id, stacks]) =>
         oneOf(id, RELIC_IDS) && integer(stacks, 1, RELIC[id].max))) return;
+  const tiers = value.artTiers;
+  const owned = [...slots.flatMap(slot => slot.art ? [slot.art] : []), ...bag];
+  if (!isRecord(tiers) || new Set(owned).size !== owned.length || (opening && bag.length) ||
+      Object.keys(tiers).length !== owned.length ||
+      !owned.every(id => integer(tiers[id], 1, 3) && (!isPassiveArt(id) || tiers[id] === 3)) ||
+      slots.some(slot => slot.art && tiers[slot.art] !== slot.maxTier)) return;
   const carry = value.carryOver;
   if (!isRecord(carry) || !integer(carry.dantianChargeMilli, 0, P.DANTIAN_CAP) ||
       !integer(carry.pipeMilli, 0, P.DANTIAN_CAP - carry.dantianChargeMilli) ||
       !Array.isArray(carry.manualSealedChargeMilli) || carry.manualSealedChargeMilli.length !== SLOT_INDICES.length ||
-      !carry.manualSealedChargeMilli.every((charge, index) => integer(charge, 0, chargeCap(slots[index]))) ||
+      !carry.manualSealedChargeMilli.every((charge, index) => integer(charge, 0, runChargeCap(slots[index]))) ||
       !(carry.preStakedSlotIdx === null || integer(carry.preStakedSlotIdx, 0, 4)) ||
       !oneOf(carry.preStakedStones, [0, 25]) || typeof carry.puzzleLockActive !== 'boolean' ||
       !ids(carry.lastBattleUsedArtifacts, ART_IDS) || carry.lastBattleUsedArtifacts.length > 3) return;
-  if (!Array.isArray(value.offers) || value.offers.length > 3 || !value.offers.every(validOffer)) return;
+  const ultId = value.ultId;
+  if (!Array.isArray(value.offers) || value.offers.length > 3 ||
+      !value.offers.every(o => validOffer(o, slots, bag, ultId))) return;
   const event = value.phase === 'event' ? current?.kind : null;
+  if (event === 'spring' ? !oneOf(value.springUlt, EXPEDITION_ULTS) || value.springUlt === ultId : value.springUlt !== null) return;
   if (event !== 'market' && value.offers.length !== (value.phase === 'offer' ? 3 : event === 'forge' ? 1 : 0)) return;
   if (event === 'forge' && value.offers[0].kind !== 'mod') return;
   if (value.phase === 'settlement' ? !validSettlement(value.settlement) ||
@@ -347,17 +373,24 @@ function migrateRun(value: unknown): RunState | undefined {
   let depth = 1;
   let clouds: number = P.CLOUDS_BASE;
   const resolvedEvents = new Set<NodeId>();
-  if (!Array.isArray(value.commandLog) || !value.commandLog.every((entry, seq) => {
+  const startOps = [...(needsLot ? ['draw_lot'] : []), ...(opening ? [] : ['choose_starter'])];
+  if (!Array.isArray(value.commandLog) || value.commandLog.length < startOps.length ||
+      (opening && value.commandLog.length !== startOps.length)) return;
+  if (!value.commandLog.every((entry, seq) => {
     const active = visited[entered - 1] ?? null;
     if (!isRecord(entry) || entry.seq !== seq || !integer(entry.frame, lastFrame, frame) ||
         !integer(entry.simTick) || entry.nodeId !== active || !validCommand(entry.command)) return false;
+    const op = entry.command.op;
+    if (seq < startOps.length) return op === startOps[seq] && entry.frame === 0 && entry.simTick === 0;
+    if (op === 'draw_lot' || op === 'choose_starter') return false;
     lastFrame = entry.frame;
     if (entry.command.op === 'choose_event' || entry.command.op === 'buy') {
       const node = expected.find(n => n.id === active);
       if (!node || resolvedEvents.has(node.id)) return false;
       if (entry.command.op === 'buy') return node.kind === 'market';
       const option = entry.command.optionId;
-      if (!decisions[node.kind].includes(option)) return false;
+      const choices: readonly ChoiceId[] = node.kind === 'spring' ? SPRING_CHOICES : decisions[node.kind];
+      if (!choices.includes(option)) return false;
       if (option === 'explore') return ++depth <= 3;
       if (option === 'pact') {
         if (depth !== 3) return false;
@@ -465,15 +498,16 @@ export class Run {
       : migrate(profile);
     this.initialProfile = clone(this.profile);
     const isFirstRunCurated = this.profile.totalRuns === 0;
+    const bodyId = options.bodyId ?? 'sanxiu';
     const rngStreams = createStreams(canonicalSeed);
     const actGraph = createMap(isFirstRunCurated, rngStreams);
     this.state = {
       schemaVersion: RUN_SCHEMA_VERSION, runId: `${canonicalSeed}-${this.profile.totalRuns + 1}`,
       contentVersion: CONTENT_VERSION, seed: canonicalSeed, mode: 'expedition', seasonId: 's1',
-      phase: isFirstRunCurated ? 'map' : 'lot', bodyId: options.bodyId ?? 'sanxiu',
+      phase: isFirstRunCurated ? 'starter' : 'lot', bodyId, ultId: BODY[bodyId], springUlt: null, artTiers: {},
       isFirstRunCurated, realm: 'lianqi', actIndex: 1, actGraph, currentNodeId: null,
       visibleNodeIds: openingHand(actGraph), visitedNodeIds: [], rngStreams,
-      slots: createSlots(DEFAULT_ARTS.map(art => ({ art }))),
+      slots: createSlots(),
       activeSlotIndex: 0, lastPlayerDir: 0, gateHp: 100, gateMaxHp: 100, spiritStones: 0, emberPoolMilli: 0,
       omenId: null, relics: {}, bagArtifacts: [], bagMods: [], honedBag: [], ruins: null,
       carryOver: {
@@ -534,7 +568,7 @@ export class Run {
       if (!Number.isSafeInteger(entry.frame) || entry.frame < run.state.frame) throw new Error('Invalid replay time');
       run.advanceFrames(entry.frame - run.state.frame);
       if (entry.frame !== run.state.frame || entry.seq !== run.state.commandLog.length || entry.nodeId !== run.state.currentNodeId ||
-          entry.simTick !== (run.battle?.wheel.tick ?? 0) || !run.apply(entry.command)) {
+          entry.simTick !== (run.battle?.wheel.tick ?? 0) || !validCommand(entry.command) || !run.apply(entry.command)) {
         throw new Error(`Invalid replay command ${entry.seq}`);
       }
     }
@@ -547,11 +581,13 @@ export class Run {
   get currentNode() { return this.state.actGraph.find(node => node.id === this.state.currentNodeId); }
   get availableNodes() { return this.state.actGraph.filter(node => this.state.visibleNodeIds.includes(node.id))
     .sort((a, b) => this.state.visibleNodeIds.indexOf(a.id) - this.state.visibleNodeIds.indexOf(b.id)); }
+  get starterOptions() { return STARTER_ARTS; }
   get skipStones() { return SKIP_STONES; }
 
   get eventChoices(): readonly ChoiceId[] {
     if (this.state.phase !== 'event' || !this.currentNode) return [];
     if (this.state.ruins) return this.state.ruins.depth < 3 ? ['explore', 'withdraw'] : ['pact', 'withdraw'];
+    if (this.currentNode.kind === 'spring' && this.state.springUlt) return SPRING_CHOICES;
     return decisions[this.currentNode.kind];
   }
 
@@ -567,8 +603,8 @@ export class Run {
   price(offer: Offer) { return PRICES[offer.kind]; }
 
   private get inventory() {
-    const { slots, bodyId, relics, bagArtifacts } = this.state;
-    return { slots, body: bodyId, relics, bagArtifacts, unlockedArtifacts: this.profile.unlockedArtifacts };
+    const { slots, bodyId, relics, bagArtifacts, ultId } = this.state;
+    return { slots, body: bodyId, relics, bagArtifacts, ultId, unlockedArtifacts: this.profile.unlockedArtifacts };
   }
 
   get heartDemonSilhouettes() {
@@ -624,6 +660,8 @@ export class Run {
     switch (command.op) {
       case 'draw_lot':
         return this.selectLot();
+      case 'choose_starter':
+        return this.chooseStarter(command.art);
       case 'choose_node':
         return this.enterNode(command.targetNodeId);
       case 'choose_event':
@@ -681,6 +719,7 @@ export class Run {
     if (isFight(node)) return this.startBattle(node);
     s.phase = 'event';
     switch (node.kind) {
+      case 'spring': s.springUlt = drawUlt(s.ultId, s.rngStreams); break;
       case 'market': s.offers = marketShelf(this.inventory, s.rngStreams); break;
       case 'forge': {
         const mod = pick(MOD_IDS.filter(id => !s.slots.some(slot => slot.mod === id)), s.rngStreams, 'lootStream')!;
@@ -713,7 +752,7 @@ export class Run {
       }
     }
     this.battle = this.createBattle(spec, {
-      slots: s.slots, bodyId: s.bodyId, realm: s.realm, top: s.activeSlotIndex, lastPlayerDir: s.lastPlayerDir,
+      slots: s.slots, bodyId: s.bodyId, ultId: s.ultId, realm: s.realm, top: s.activeSlotIndex, lastPlayerDir: s.lastPlayerDir,
       relics: s.relics, bridgeTarget: s.bridgeTarget, dantianMilli: s.carryOver.dantianChargeMilli,
       pipeMilli: s.carryOver.pipeMilli, emberPoolMilli: s.emberPoolMilli,
       lastBattleUsedArtifacts: s.carryOver.lastBattleUsedArtifacts,
@@ -737,6 +776,10 @@ export class Run {
     if (s.spiritStones < price || !this.earnOffer(offer, slotIdx)) return false;
     this.changeStones(-price);
     s.offers.splice(index, 1);
+    // A new purchase may have displaced the target of another upgrade on this shelf.
+    if (offer.kind === 'art' && !offer.upgrade && slotIdx !== undefined) {
+      s.offers = s.offers.filter(item => item.kind !== 'art' || !item.upgrade || !s.bagArtifacts.includes(item.id));
+    }
     this.checkpointPending = true;
     return true;
   }
@@ -778,7 +821,9 @@ export class Run {
         return true;
       case 'leave': break;
       case 'hone':
-        if (!slot.art || slot.honed) return false;
+        if (!slot.art) return false;
+        if (this.upgrade(slot)) break;
+        if (slot.honed) return false;
         slot.honed = true;
         break;
       case 'reforge': {
@@ -788,7 +833,9 @@ export class Run {
       }
       case 'salvage':
         if (!this.canSalvage(slotIdx)) return false;
+        if (slot.art) delete s.artTiers[slot.art];
         slot.art = null;
+        slot.maxTier = 3;
         slot.honed = false;
         slot.chargeMilli = s.carryOver.manualSealedChargeMilli[slotIdx] = 0;
         this.changeStones(SALVAGE_STONES);
@@ -806,6 +853,12 @@ export class Run {
         if (s.gateHp >= s.gateMaxHp) return false;
         this.heal(Math.ceil(s.gateMaxHp * .35));
         break;
+      case 'swapUlt':
+        if (!s.springUlt) return false;
+        s.ultId = s.springUlt;
+        s.carryOver.pipeMilli = 0;
+        s.carryOver.dantianChargeMilli = P.DANTIAN_CAP;
+        break;
       case 'restFill': {
         s.carryOver.pipeMilli = 0;
         s.carryOver.dantianChargeMilli = P.DANTIAN_CAP;
@@ -817,7 +870,7 @@ export class Run {
             if (red.mod) s.bagMods.push(red.mod);
             red.mod = 'lock';
           }
-          red.chargeMilli = s.carryOver.manualSealedChargeMilli[red.index] = slotCap(red);
+          red.chargeMilli = s.carryOver.manualSealedChargeMilli[red.index] = runChargeCap(red);
         }
         break;
       }
@@ -865,8 +918,8 @@ export class Run {
     for (const index of SLOT_INDICES) {
       const slot = s.slots[index];
       const played = battle.wheel.slots[index];
-      slot.chargeMilli = battle.wheel.kindOf(index) === 'manual' && played.chargeMilli === slotCap(played) ?
-        played.chargeMilli : 0;
+      slot.chargeMilli = battle.wheel.kindOf(index) === 'manual' && played.chargeMilli >= runChargeCap(played) ?
+        runChargeCap(played) : 0;
       Object.assign(slot, PASSIVE_SLOT_DEFAULTS);
       // 战间保留底势：从本战最高阶折算的起势阶数，落在该阶中段，不重复溅珠（开场即记为已过里程碑）。
       const base = isPassiveArt(slot.art) ? Math.min(passiveCarryTier(battle.passivePeak[index]), passiveMaxTier(slot.mod)) : 0;
@@ -886,6 +939,9 @@ export class Run {
     }
     if (node.kind === 'boss') {
       s.realm = node.act === 1 ? 'zhuji' : 'jindan';
+      const priority = (slot: WheelSlot) => slot.index === 0 ? 0 : slot.art && ART[slot.art].kind === 'auto' ? 1 : 2;
+      const [lowest] = upgradeableArts(this.inventory).sort((a, b) => a.maxTier - b.maxTier || priority(a) - priority(b));
+      if (lowest) this.upgrade(lowest);
       this.events.push({ type: 'realm', id: s.realm });
       this.heal(BATTLE_HEAL.boss);
     } else this.heal(BATTLE_HEAL.fight);
@@ -900,40 +956,67 @@ export class Run {
       ['splitSword', 'thunderBell', 'pierceFeather', 'stoneLion', 'twinChannel', 'quakeDrum'] as const :
       this.profile.unlockedRelics;
     s.offers = relicOffers(pool, context, s.rngStreams);
-    const mod = pick(elite ? ['abyss', 'gourd', 'hover'] as const : this.profile.unlockedMods,
-      s.rngStreams, 'lootStream');
-    if (mod) s.offers[1] = modOffer(mod, context);
-    // 前两步的战利品稳定出被动法宝与新槽法宝，开局两分钟就能把五槽填到四五件。
     const early = node.step <= 2;
     const arts = availableArts(context, this.profile.unlockedArtifacts);
     const passives = arts.filter(isPassiveArt);
-    const actives = arts.filter(id => !isPassiveArt(id));
-    if (!elite || early) {
-      const art = pick(early && passives.length ? passives : arts, s.rngStreams, 'lootStream');
-      if (art) s.offers[2] = artOffer(art, context);
-      if (!elite && early && passives.includes(art!) && actives.length) {
-        s.offers[1] = artOffer(pick(actives, s.rngStreams, 'lootStream')!, context);
+    const actives = arts.filter(id => ART[id].kind !== 'passive');
+    const upgrades = upgradeableArts(context);
+    const upgrade = early ? upgrades[0] : pick(upgrades, s.rngStreams, 'lootStream');
+    const upgradeCard = upgrade && upgradeOffer(upgrade.art, upgrade.maxTier === 1 ? 2 : 3, context);
+    if (node.step === 1) {
+      // 首战在主武器升阶、补位和被动之间选一。按路线保留首局被动教学。
+      const route = node.id === 'n1_batRaid' ? 'thunderBanner' : 'swordStele';
+      const passive = s.isFirstRunCurated ? route : pick(passives, s.rngStreams, 'lootStream');
+      const active = s.isFirstRunCurated ? (actives.includes('fire') ? 'fire' : 'sword') :
+        pick(actives, s.rngStreams, 'lootStream');
+      if (upgradeCard) s.offers[0] = upgradeCard;
+      if (active) s.offers[1] = artOffer(active, context);
+      if (passive) s.offers[2] = artOffer(passive, context);
+    } else {
+      const mod = pick(elite ? ['abyss', 'gourd', 'hover'] as const : this.profile.unlockedMods, s.rngStreams, 'lootStream');
+      if (mod) s.offers[1] = modOffer(mod, context);
+      if (upgradeCard && (early || random(s.rngStreams, 'lootStream') < .8)) s.offers[1] = upgradeCard;
+      if (!elite || early) {
+        const art = pick(early && passives.length ? passives : arts, s.rngStreams, 'lootStream');
+        if (art) s.offers[2] = artOffer(art, context);
       }
-    }
-    if (s.isFirstRunCurated && node.step === 1) {
-      const routePassive = node.id === 'n1_batRaid' ? 'thunderBanner' : 'swordStele';
-      s.offers = [relicOffer('splitSword', context), artOffer('bell', context),
-        artOffer(passives.includes(routePassive) ? routePassive : 'bell', context)];
-      if (s.offers[2].id === 'bell') s.offers[2] = relicOffer(node.id === 'n1_batRaid' ? 'thunderBell' : 'stoneLion', context);
+      if (node.id === 'n4_mountainLord' || ((elite || node.kind === 'boss') && random(s.rngStreams, 'lootStream') < .45)) {
+        s.offers[2] = { kind: 'ult', id: drawUlt(s.ultId, s.rngStreams), resonance: [] };
+      }
     }
     s.phase = 'offer';
     this.events.push({ type: 'offers', offers: s.offers });
   }
 
+  private upgrade(slot: WheelSlot) {
+    if (!slot.art || ART[slot.art].kind === 'passive' || slot.maxTier === 3) return false;
+    slot.maxTier = slot.maxTier === 1 ? 2 : 3;
+    this.state.artTiers[slot.art] = slot.maxTier;
+    return true;
+  }
+
   private earnOffer(offer: Offer | undefined, index?: SlotIndex) {
     if (!offer || (index !== undefined && !isSlot(index))) return false;
     if (offer.kind === 'relic') return this.addRelic(offer.id);
+    if (offer.kind === 'ult') {
+      if (offer.id === this.state.ultId || !oneOf(offer.id, EXPEDITION_ULTS)) return false;
+      this.state.ultId = offer.id;
+      const carry = this.state.carryOver;
+      carry.dantianChargeMilli = Math.max(carry.dantianChargeMilli, P.DANTIAN_CAP / 2);
+      carry.pipeMilli = Math.min(carry.pipeMilli, P.DANTIAN_CAP - carry.dantianChargeMilli);
+      return true;
+    }
     if (offer.kind === 'art') {
-      if (isPassiveArt(offer.id) && !availableArts(this.inventory, [offer.id]).length) return false;
+      if (offer.upgrade) {
+        const slot = this.state.slots.find(s => s.art === offer.id);
+        return !!slot && (offer.nextTier === undefined || offer.nextTier === slot.maxTier + 1) && this.upgrade(slot);
+      }
+      if (!availableArts(this.inventory, [offer.id]).length) return false;
       const bag = this.state.bagArtifacts;
       // Never drop an artifact: a full bag refuses both banking the offer and displacing an equipped one.
       if (bag.length >= BAG_ART_MAX && (index === undefined || this.state.slots[index].art)) return false;
       if (index !== undefined && !this.canEquipArt(offer.id, index)) return false;
+      this.state.artTiers[offer.id] = isPassiveArt(offer.id) ? 3 : 1;
       bag.push(offer.id);
       return index === undefined || this.equip('art', bag.length - 1, index);
     }
@@ -969,12 +1052,17 @@ export class Run {
       const art = this.state.bagArtifacts[bagIndex];
       if (!art || !this.canEquipArt(art, slotIdx)) return false;
       this.state.bagArtifacts.splice(bagIndex, 1);
-      if (slot.art) this.state.bagArtifacts.push(slot.art); // the splice above always frees room for it
+      if (slot.art) {
+        this.state.artTiers[slot.art] = slot.maxTier;
+        this.state.bagArtifacts.push(slot.art); // the splice above always frees room for it
+      }
       const honed = this.state.honedBag;
       if (slot.honed && slot.art) honed.push(slot.art);
       slot.honed = honed.includes(art);
       if (slot.honed) honed.splice(honed.indexOf(art), 1);
       slot.art = art;
+      slot.maxTier = this.state.artTiers[art] ?? (isPassiveArt(art) ? 3 : 1);
+      this.state.artTiers[art] = slot.maxTier;
       slot.chargeMilli = 0;
     } else {
       const mod = this.state.bagMods[bagIndex];
@@ -982,9 +1070,7 @@ export class Run {
       this.state.bagMods.splice(bagIndex, 1);
       if (slot.mod) this.state.bagMods.push(slot.mod);
       slot.mod = mod;
-      // 浅口装上时已超过 6 阶的被动钳到 cum_shallow(6)（战间保留的底势最高 5 阶，通常不触发）。
-      slot.chargeMilli = Math.min(slot.chargeMilli, isPassiveArt(slot.art) ?
-        passiveCum(mod === 'shallow' ? PASSIVE_PHYSICS.SHALLOW_MAX_TIER : PASSIVE_PHYSICS.HARD_MAX_TIER, mod) : slotCap(slot));
+      slot.chargeMilli = Math.min(slot.chargeMilli, runChargeCap(slot));
     }
     this.state.carryOver.manualSealedChargeMilli[slotIdx] = slot.chargeMilli;
     this.checkpointPending = true;
@@ -1017,11 +1103,22 @@ export class Run {
       const mod = pick(this.profile.unlockedMods, s.rngStreams, 'lootStream');
       if (mod) s.bagMods.push(mod);
     }
-    if (lot === 'shunfeng') {
-      for (const slot of s.slots) if (slot.art) slot.chargeMilli = 12_000;
-    }
     if (lot === 'jianming') this.addRelic('splitSword');
     if (lot === 'xiangchi') this.addRelic('thunderBell');
+    s.phase = 'starter';
+    this.checkpointPending = true;
+    return true;
+  }
+
+  private chooseStarter(art: StarterArtId) {
+    const s = this.state;
+    if (s.phase !== 'starter' || !oneOf(art, STARTER_ARTS)) return false;
+    const chargeMilli = s.omenId === 'shunfeng' ? P.DEFAULT_TIER_STEP : 0;
+    s.activeSlotIndex = 0;
+    s.slots = createSlots([{ art, maxTier: 1, chargeMilli }, { art: 'greatsword', maxTier: 1, chargeMilli }]);
+    s.artTiers = { [art]: 1, greatsword: 1 };
+    s.carryOver.manualSealedChargeMilli[1] = chargeMilli;
+    this.events.push({ type: 'starter', art });
     s.phase = 'map';
     this.checkpointPending = true;
     return true;
@@ -1030,6 +1127,7 @@ export class Run {
   private openMap() {
     this.state.phase = 'map';
     this.state.ruins = null;
+    this.state.springUlt = null;
     this.state.offers = [];
     this.state.visibleNodeIds = [...(this.currentNode?.next ?? [])];
     this.checkpointPending = true;

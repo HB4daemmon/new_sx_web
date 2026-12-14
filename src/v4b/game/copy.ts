@@ -61,7 +61,7 @@ export function passiveCaption(slot: WheelSlot, warning = false) {
 
 // The picker can also supply a dantian or mark a duplicate art with its target tier.
 export type DisplayOffer = Offer | { kind: 'ult'; id: UltId; resonance?: Resonance[] }
-  | { kind: 'art'; id: ArtId; upgrade?: boolean | MaxTier; resonance?: Resonance[] };
+  | { kind: 'art'; id: ArtId; upgrade?: boolean | MaxTier; nextTier?: 2 | 3; resonance?: Resonance[] };
 
 function artFace(id: ArtId, tag?: string) {
   const { name, flavor: desc, role } = COPY.arts[id];
@@ -83,7 +83,8 @@ export function offerFace(offer: DisplayOffer) {
   let tag = match && resonance(match);
   if (offer.kind === 'art') {
     if ('upgrade' in offer && offer.upgrade) {
-      tag = typeof offer.upgrade === 'number' ? format(COPY.ui.upgradeTag, { tier: offer.upgrade }) : '升阶';
+      const next = ('nextTier' in offer && offer.nextTier) ? offer.nextTier : typeof offer.upgrade === 'number' ? offer.upgrade : undefined;
+      tag = next ? format(COPY.ui.upgradeTag, { tier: next }) : '升阶';
     }
     return artFace(offer.id, tag);
   }

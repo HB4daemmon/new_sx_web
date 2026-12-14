@@ -22,7 +22,11 @@ const memory = () => {
     remove(key) { data.delete(key); },
   };
 };
-const choose = (run, targetNodeId) => run.apply({ op: 'choose_node', targetNodeId });
+const start = run => assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
+const choose = (run, targetNodeId) => {
+  if (run.state.phase === 'starter') start(run);
+  return run.apply({ op: 'choose_node', targetNodeId });
+};
 const charges = wheel => wheel.slots.map(slot => slot.chargeMilli);
 
 for (const [realm, cap, base] of [['lianqi', 18_000, 3000], ['zhuji', 21_000, 3500], ['jindan', 27_000, 4500]]) {
@@ -262,15 +266,15 @@ test('node checkpoints reload atomically and profile migration reveals first-set
   const run = new Run(47, { storage });
   assert.equal(storage.writes, 1);
   assert.ok(choose(run, 'n1_firstFight'));
-  assert.equal(storage.writes, 2);
+  assert.equal(storage.writes, 3);
   const boundaryHash = run.hash();
   run.step(2);
-  assert.equal(storage.writes, 2);
+  assert.equal(storage.writes, 3);
   const resumed = Run.resume(storage);
   assert.equal(resumed.hash(), boundaryHash);
-  assert.equal(storage.writes, 2);
-  resumed.apply({ op: 'retreat' });
   assert.equal(storage.writes, 3);
+  resumed.apply({ op: 'retreat' });
+  assert.equal(storage.writes, 4);
   assert.deepEqual(resumed.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
   assert.equal(resumed.profile.totalRuns, 1);
   const saved = Run.resume(storage);
@@ -311,7 +315,8 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
   }
   const run = new Run(3, { profile: createProfile() });
   assert.equal(run.state.bodyId, 'sanxiu');
-  assert.deepEqual(run.state.slots.map(slot => slot.art), ['sword', 'fire', 'greatsword', null, null]);
+  start(run);
+  assert.deepEqual(run.state.slots.map(slot => slot.art), ['sword', 'greatsword', null, null, null]);
 });
 
 test('same replay has the same hash; same elapsed time with different frame cadence also agrees', () => {
@@ -359,7 +364,7 @@ test('storage retry writes the preserved boundary after live combat has advanced
   const set = storage.set;
   let failed = false;
   storage.set = function (key, value) {
-    if (this.writes === 1 && !failed) {
+    if (this.writes === 2 && !failed) {
       failed = true;
       throw new Error('storage temporarily full');
     }
@@ -491,15 +496,18 @@ test('malformed and incompatible run saves are dropped while the profile survive
 test('normal node exit and next entry carry a full seal and earned embers, clearing partial seals', () => {
   const storage = memory();
   const run = new Run(19, { storage });
+  start(run);
   run.state.relics.arcRing = 1;
-  run.state.slots[2].chargeMilli = 36_000;
+  Object.assign(run.state.artTiers, { greatsword: 3, stamp: 3, thunder: 3 });
+  run.state.slots[1].maxTier = 3;
+  run.state.slots[1].chargeMilli = 36_000;
   run.state.slots[3].art = 'stamp';
   run.state.slots[3].mod = 'hover';
   run.state.slots[3].chargeMilli = 24_000;
   run.state.slots[4].art = 'thunder';
   run.state.slots[4].chargeMilli = 36_000;
   assert.ok(choose(run, 'n1_firstFight'));
-  assert.equal(run.battle.wheel.slots[2].chargeMilli, 36_000);
+  assert.equal(run.battle.wheel.slots[1].chargeMilli, 36_000);
   assert.equal(run.battle.wheel.slots[3].chargeMilli, 24_000);
   run.battle.spawn('crow', 1, 0, 1);
   assert.equal(run.apply({ op: 'tap_slot', slotIdx: 4 }), true);
@@ -514,14 +522,14 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
   assert.equal(run.state.phase, 'offer');
   assert.ok(run.apply({ op: 'skip' }));
   assert.equal(run.state.phase, 'map');
-  // 雷印已出手且战斗清场即结束，来不及蓄满：只有未动的满封（槽 2）带入下一战。
-  assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 0, 36_000, 0, 0]);
+  // 雷印已出手且战斗清场即结束，来不及蓄满：只有未动的满封（槽 1）带入下一战。
+  assert.deepEqual(run.state.carryOver.manualSealedChargeMilli, [0, 36_000, 0, 0, 0]);
   assert.equal(run.state.emberPoolMilli, 4000);
   assert.equal(run.drainLedgers().at(-1).tick, Math.floor(run.state.battleReports[0].elapsedMs / 250));
   const resumed = Run.resume(storage);
   assert.equal(resumed.hash(), run.hash());
   assert.ok(choose(resumed, 'n2a_crowTide'));
-  assert.equal(resumed.battle.wheel.slots[2].chargeMilli, 36_000);
+  assert.equal(resumed.battle.wheel.slots[1].chargeMilli, 36_000);
   assert.equal(resumed.battle.wheel.slots[3].chargeMilli, 0);
   assert.equal(resumed.battle.wheel.emberPoolMilli, 4000);
   assert.equal(Run.resume(storage).hash(), resumed.hash());
@@ -546,6 +554,7 @@ test('diagnoses exclude zero damage and unreachable sets, with a factual settlem
 
 test('siphon and twin-channel bindings retain fixed indices after swapping and rotating', () => {
   const run = new Run(900);
+  start(run);
   const slot = run.state.slots[0];
   slot.art = 'pipe';
   slot.honed = true;
@@ -705,6 +714,7 @@ test('with a read-only future profile, in-session progress still carries into th
 test('a full artifact bag never drops an artifact: occupied-slot and bank offers are refused, empty slots still work', () => {
   const fresh = () => {
     const run = new Run(5);
+    start(run);
     run.state.phase = 'offer';
     run.state.offers = [{ kind: 'art', id: 'pearl' }];
     run.state.bagArtifacts = ['thunder', 'stamp', 'pipe'];
@@ -738,7 +748,7 @@ test('random save mutations cannot throw or resume an unreachable frontier', () 
     set(key, raw);
   } };
   playFirstRun(19, { storage: recording });
-  assert.deepEqual([...originals.keys()].sort(), ['battle', 'event', 'map', 'offer', 'settlement']);
+  assert.deepEqual([...originals.keys()].sort(), ['battle', 'event', 'map', 'offer', 'settlement', 'starter']);
 
   const skippedEvent = JSON.parse(originals.get('event'));
   skippedEvent.run.phase = 'map';
@@ -839,7 +849,7 @@ test('the opening checkpoint tolerates a failing storage write and retries it la
     set(key, value) { if (full) throw new Error('QuotaExceededError'); storage.set(key, value); } };
   const run = new Run(31, { storage: flaky });
   assert.equal(storage.get(RUN_SAVE_KEY), null);
-  assert.equal(run.state.phase, 'map');
+  assert.equal(run.state.phase, 'starter');
   full = false;
   run.persistBoundary();
   assert.equal(JSON.parse(storage.get(RUN_SAVE_KEY)).run.runId, run.state.runId);
@@ -872,7 +882,7 @@ test('a corrupt save whose cleanup write fails still starts a fresh in-memory ru
   const corrupt = storage.get(RUN_SAVE_KEY);
   const full = { get: key => storage.get(key), remove: key => storage.remove(key), set() { throw new Error('QuotaExceededError'); } };
   const run = new Run(42, { storage: full });
-  assert.equal(run.state.phase, 'map');
+  assert.equal(run.state.phase, 'starter');
   assert.equal(run.savePending, true);
   assert.equal(storage.get(RUN_SAVE_KEY), corrupt);
 });
@@ -926,7 +936,7 @@ test('an unreadable storage at start still begins a run, and presentation data i
   const flaky = { get: key => { if (!readable) throw new Error('SecurityError'); return storage.get(key); },
     set: (key, value) => storage.set(key, value), remove: key => storage.remove(key) };
   const run = new Run(54, { storage: flaky });
-  assert.equal(run.state.phase, 'map');
+  assert.equal(run.state.phase, 'starter');
   readable = true;
   const stats = { kills: 0 };
   run.presentation = stats;
@@ -946,6 +956,7 @@ test('a failed disk check keeps the snapshot pending; a same-progress change on 
   // Verification read fails once: nothing is written, the snapshot stays pending.
   const storage = memory();
   const run = new Run(61, { storage });
+  start(run);
   const get = storage.get;
   storage.get = () => { throw new Error('SecurityError'); };
   assert.ok(choose(run, 'n1_firstFight'));

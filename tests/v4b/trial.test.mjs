@@ -32,11 +32,12 @@ test('all trial presets use real map fights and leave the expedition and profile
   const store = new Map();
   const normal = new Run(7, { storage: store });
   assert.deepEqual(new Set(FIGHTS.map(n => n.id)), new Set(normal.state.actGraph.filter(isFight).map(n => n.id)));
-  normal.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+  assert.ok(normal.apply({ op: 'choose_starter', art: 'sword' }));
+  assert.ok(normal.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
   normal.advanceFrames(150);
   const save = store.get(RUN_SAVE_KEY), hash = normal.hash();
   assert.ok(save);
-  assert.ok(PRESETS.length >= 5);
+  assert.ok(PRESETS.length >= 7);
   for (const node of FIGHTS) {
     const preset = PRESETS[node.step % PRESETS.length];
     const run = new TrialRun(preset, node.id, true);
@@ -47,7 +48,7 @@ test('all trial presets use real map fights and leave the expedition and profile
     assert.equal(run.battle.wheel.bodyId, preset.bodyId);
     assert.equal(run.battle.wheel.realm, preset.realm);
     assert.deepEqual(run.battle.wheel.relics, preset.relics);
-    assert.deepEqual(run.battle.wheel.slots.map(s => slot(s.art, s.mod, s.honed)), preset.slots);
+    assert.deepEqual(run.battle.wheel.slots.map(s => slot(s.art, s.mod, s.honed, s.maxTier)), preset.slots);
     run.advanceFrames(100);
     // A precharged build can already have killed the first spawn.
     assert.ok(run.drainEvents().some(e => e.type === 'spawn'), node.id);

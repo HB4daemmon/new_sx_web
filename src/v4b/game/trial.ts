@@ -2,13 +2,13 @@
 import { Battle, type BattleSetup, type BattleSpec, type Enemy } from '../core/battle.js';
 import type { RelicStacks } from '../core/bus.js';
 import { isPassiveArt, PASSIVE_FORBIDDEN_MODS, RELIC } from '../core/content.js';
-import { RELIC_IDS, type ArtId, type BodyId, type ModId, type NodeId, type RealmId, type RelicId } from '../core/ids.js';
+import { RELIC_IDS, type ArtId, type BodyId, type ModId, type NodeId, type RealmId, type RelicId, type UltId } from '../core/ids.js';
 import { createMap, isFight } from '../core/map.js';
 import { createStreams } from '../core/rng.js';
-import { Run } from '../core/run.js';
+import { Run, runChargeCap } from '../core/run.js';
 import { DAO_SPEC, daoSetup } from '../core/dao-run.js';
 import {
-  ALL_GRACE_ARMED, createSlots, isPassiveSlot, passiveCum, passiveMaxTier, slotCap, WHEEL_PHYSICS as P,
+  ALL_GRACE_ARMED, createSlots, isPassiveSlot, passiveCum, passiveMaxTier, type MaxTier, WHEEL_PHYSICS as P,
 } from '../core/slots.js';
 
 export const FIGHTS = createMap(true, createStreams(0)).filter(isFight);
@@ -16,9 +16,10 @@ export type Scenario = NodeId | 'training' | 'dao';
 export const TRIAL_TIERS = [3, 5, 8, 10] as const;
 export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'boss'] as const;
 
-export function trialSlot(art: ArtId | null, mod: ModId | null = null, honed = false) {
+export function trialSlot(art: ArtId | null, mod: ModId | null = null, honed = false, maxTier: MaxTier = 3) {
   if (isPassiveArt(art) && mod && PASSIVE_FORBIDDEN_MODS.includes(mod)) mod = null;
-  return { art, mod, honed: !!art && honed };
+  if (!art || isPassiveArt(art)) maxTier = 3;
+  return { art, mod, honed: !!art && honed, maxTier };
 }
 
 export function relicCount(id: RelicId, count: number) {
@@ -27,6 +28,7 @@ export function relicCount(id: RelicId, count: number) {
 
 export interface Loadout {
   bodyId: BodyId;
+  ultId?: UltId;
   realm: RealmId;
   slots: readonly ReturnType<typeof trialSlot>[];
   relics: RelicStacks;
@@ -64,6 +66,20 @@ export const PRESETS: (Loadout & { name: string; hint: string })[] = [
       slot('sword', 'twin'), slot('stamp', 'abyss', true)],
     relics: { volley: 1, quakeDrum: 2, thunderCore: 2, arcRing: 1, bridge: 1 },
   },
+  {
+    name: '青莲铜印·稳抗首领远攻', hint: '铜印打断读条，弹幕逼近时用青莲护盾清弹回血。',
+    bodyId: 'sanxiu', ultId: 'qinglian', realm: 'zhuji',
+    slots: [slot('bell', 'twin', true), slot('stamp', 'hover', true), slot('turtleShell', 'gourd'),
+      slot('sword'), slot('greatsword', 'backflow')],
+    relics: { stoneLion: 2, quakeDrum: 1, chainClasp: 1 },
+  },
+  {
+    name: '万法归元·全盘双倍爆发', hint: '先开万法归元，让飞剑与离火阵加速，再点重剑破甲。',
+    bodyId: 'sanxiu', ultId: 'wanfa', realm: 'jindan',
+    slots: [slot('sword', 'twin', true), slot('fire', 'gourd', true), slot('swordStele', 'gourd'),
+      slot('bell'), slot('greatsword', 'abyss', true)],
+    relics: { splitSword: 3, pierceFeather: 2, twinChannel: 2, swordManual: 1 },
+  },
 ];
 
 type Injection = 'dantian' | 'seals' | typeof TRIAL_TIERS[number];
@@ -80,12 +96,17 @@ export class TrialBattle extends Battle {
     if (this.outcome) return;
     const wheel = this.wheel;
     if (action === 'dantian') {
-      if (wheel.bodyId === 'leigu') wheel.leiguMomentum = P.LEIGU_MOMENTUM_CAP;
-      else wheel.dantianMilli = P.DANTIAN_CAP - wheel.pipeMilli;
+      if (wheel.ultId === 'zixiao' && wheel.bodyId === 'leigu') wheel.leiguMomentum = P.LEIGU_MOMENTUM_CAP;
+      else {
+        wheel.dantianMilli = P.DANTIAN_CAP - wheel.pipeMilli;
+        if (wheel.ultId === 'zixiao' && !wheel.puzzleLockActive && !wheel.canUseUltimate) {
+          wheel.leiguMomentum = P.LEIGU_MOMENTUM_CAP;
+        }
+      }
     } else {
       for (const slot of wheel.slots) {
         if (action === 'seals') {
-          if (wheel.kindOf(slot.index) === 'manual') slot.chargeMilli = slotCap(slot);
+          if (wheel.kindOf(slot.index) === 'manual') slot.chargeMilli = runChargeCap(slot);
         } else if (isPassiveSlot(slot)) {
           // Start halfway through the tier so off-top decay (and the vase's own transfer)
           // can't undo the requested tier on the very next pulse.
@@ -150,8 +171,11 @@ export class TrialRun extends Run {
     super(7, { bodyId: loadout.bodyId });
     const node = scenario === 'training' ? 'n2a_crowTide' : scenario === 'dao' ? 'n12_tribulation' : scenario;
     if (!FIGHTS.some(fight => fight.id === node)) throw new RangeError('请选择战斗节点');
+    this.state.phase = 'map';
+    this.state.ultId = loadout.ultId ?? this.state.ultId;
     this.state.realm = loadout.realm;
-    this.state.slots = createSlots(loadout.slots.map(s => trialSlot(s.art, s.mod, s.honed)));
+    this.state.slots = createSlots(loadout.slots.map(s => trialSlot(s.art, s.mod, s.honed, s.maxTier)));
+    for (const s of this.state.slots) if (s.art) this.state.artTiers[s.art] = s.maxTier;
     for (const id of RELIC_IDS) {
       const n = relicCount(id, loadout.relics[id] ?? 0);
       if (n) this.state.relics[id] = n;

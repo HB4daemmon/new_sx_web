@@ -60,7 +60,9 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
   const milestones = [];
   for (let i = 0; i < 2400 && run.state.phase !== 'settlement'; i++) {
     const { phase } = run.state;
-    if (phase === 'map') {
+    if (phase === 'starter') {
+      run.apply({ op: 'choose_starter', art: 'sword' });
+    } else if (phase === 'map') {
       const available = run.availableNodes;
       const target = available.find(node => node.id === (bats ? 'n1_batRaid' : 'n1_firstFight')) ??
         available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
@@ -74,15 +76,18 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
         ruins: 'withdraw', market: 'leave' }[kind];
       if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {
-      const index = run.currentNode.step === 1 ? 0 : run.state.offers.findIndex(offer => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
-      run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index });
+      const first = run.currentNode.step === 1;
+      const index = run.state.offers.findIndex(offer => first ? offer.id === 'fire' :
+        ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
+      run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index, slotIdx: first ? 2 : undefined });
     } else if (phase === 'battle') {
       if (style === 'rotation') fight(run);
       else {
         const wheel = run.battle.wheel;
-        if (style === 'random' && pulse % 8 === 0) rotate(run, Math.floor(random(inputs, 'combatStream') * 3));
-        if (style === 'light' && pulse % 32 === 0) rotate(run, wheel.top === 0 ? 2 : 0);
-        if (run.battle && style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(2)) run.apply({ op: 'tap_slot', slotIdx: 2 });
+        const occupied = wheel.slots[2].art ? 3 : 2;
+        if (style === 'random' && pulse % 8 === 0) rotate(run, Math.floor(random(inputs, 'combatStream') * occupied));
+        if (style === 'light' && pulse % 32 === 0) rotate(run, wheel.top === 0 ? 1 : 0);
+        if (run.battle && style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(1)) run.apply({ op: 'tap_slot', slotIdx: 1 });
         if (run.battle) run.step(.25);
         pulse++;
       }

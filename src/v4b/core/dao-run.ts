@@ -7,7 +7,7 @@ import { createSlots, WHEEL_PHYSICS as P } from './slots.js';
 export const DAO_SPEC: BattleSpec = { title: '问道试剑', groups: [], dao: true };
 const DAO_NODE = 'n12_tribulation';
 
-type Loadout = Pick<Run['state'], 'seed' | 'bodyId' | 'realm' | 'slots' | 'relics' | 'emberPoolMilli' | 'activeSlotIndex' |
+type Loadout = Pick<Run['state'], 'seed' | 'bodyId' | 'ultId' | 'realm' | 'slots' | 'relics' | 'emberPoolMilli' | 'activeSlotIndex' |
   'bridgeTarget' | 'gateMaxHp'>;
 
 /** Battle setup shared by the expedition trial and the workbench scene: invincible gate, no stones. */
@@ -24,8 +24,11 @@ export class DaoRun extends Run {
     // Never pass storage or the expedition profile: the trial lives in memory only.
     super((source.seed ^ 0x5eed_da0) >>> 0, { bodyId: source.bodyId });
     const s = this.state;
+    s.phase = 'map';
+    s.ultId = source.ultId ?? s.ultId;
     s.realm = source.realm;
     s.slots = createSlots(JSON.parse(JSON.stringify(source.slots)));
+    for (const slot of s.slots) if (slot.art) s.artTiers[slot.art] = slot.maxTier;
     s.relics = { ...source.relics };
     s.emberPoolMilli = source.emberPoolMilli;
     s.activeSlotIndex = source.activeSlotIndex;

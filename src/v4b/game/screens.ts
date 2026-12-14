@@ -339,6 +339,7 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
       salvage: ['ui-ingot', '得' + SALVAGE_STONES + '灵石'],
       heal: ['ic-ladle', full ? '山门气血已满' : '山门回血 35%'],
       restFill: ['ic-dantian', '丹田与红封'],
+      swapUlt: ['ic-dantian', COPY.ults[state.springUlt ?? state.ultId].name],
       restTune: ['fx-cloud', '劫云 −1'],
     };
     run.eventChoices.forEach((id, i) => {
