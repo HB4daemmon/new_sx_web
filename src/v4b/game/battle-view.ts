@@ -43,13 +43,13 @@ const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
   boss: {
     run: {
       frames: Array.from({ length: 16 }, (_, i) => i ? `en-boss-w${i}` : 'en-boss'),
-      fps: 8.5,
+      fps: 9.5,
     },
-    idle: { frames: Array.from({ length: 8 }, (_, i) => `en-boss-i${i}`), fps: 6 },
+    idle: { frames: Array.from({ length: 8 }, (_, i) => `en-boss-i${i}`), fps: 6.5 },
     cast: Array.from({ length: 12 }, (_, i) => `en-boss-c${i}`),
     phase2: {
       frames: Array.from({ length: 6 }, (_, i) => i ? `en-boss-p2-${i}` : 'en-boss-p2'),
-      fps: 7,
+      fps: 8,
     },
   },
 };

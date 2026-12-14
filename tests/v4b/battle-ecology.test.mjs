@@ -440,14 +440,14 @@ test('mountain lord plants its feet at the stop line and casts over both idle lo
     assert.ok(start >= 0);
     for (let i = 1; i <= count; i++) assert.equal(current(1 / fps), ids[(start + i) % count]);
   };
-  cycle(16, 8.5, i => i ? `en-boss-w${i}` : 'en-boss');
+  cycle(16, 9.5, i => i ? `en-boss-w${i}` : 'en-boss');
   boss.z = .425;
-  cycle(8, 6, i => `en-boss-i${i}`);
+  cycle(8, 6.5, i => `en-boss-i${i}`);
   boss.hp = boss.maxHp * .5;
   boss.z = .379;
   assert.match(current(), /^en-boss(-w\d+)?$/);
   boss.z = .38;
-  cycle(6, 7, i => i ? `en-boss-p2-${i}` : 'en-boss-p2');
+  cycle(6, 8, i => i ? `en-boss-p2-${i}` : 'en-boss-p2');
   boss.z = .43;
   for (const hp of [boss.maxHp, boss.maxHp * .5]) {
     Object.assign(boss, { hp, castSkill: 'mountainWave', castStartMs: 100, breakUntil: 2300 });
