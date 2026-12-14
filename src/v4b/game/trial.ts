@@ -146,7 +146,7 @@ export class TrialBattle extends Battle {
     } else if (kind === 'furnace') {
       this.spawn(kind, this.furnaceLane, .12);
       this.furnaceLane = (this.furnaceLane + 1) % 3;
-    } else this.spawn(kind, 1, kind === 'banner' ? .2 : .35);
+    } else this.spawn(kind, 1, kind === 'banner' ? .2 : kind === 'boss' ? .12 : .35);
   }
 }
 

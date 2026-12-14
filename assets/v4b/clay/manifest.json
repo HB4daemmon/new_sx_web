@@ -12,7 +12,8 @@
     ],
     "passivePrompts": "tools/v4b-art/passive.py",
     "passiveProcessing": "tools/v4b-art/export_passive.mjs",
-    "furnace": "Blender 4.2 Cycles V2 · 12-frame sculpted clay WebP frames"
+    "furnace": "Blender 4.2 Cycles V2 · 12-frame sculpted clay WebP frames",
+    "boss": "Blender 4.2 Cycles · 10-frame sculpted clay 山君 WebP frames"
   },
   "assets": [
     {
@@ -82,10 +83,91 @@
       "id": "en-boss",
       "file": "assets/v4b/clay/en-boss.webp",
       "w": 384,
-      "h": 359,
-      "bytes": 63112,
-      "src": "foes",
-      "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
+      "h": 384,
+      "bytes": 32604,
+      "src": "shanjun",
+      "sourceSha256": "b40b78ecc7c170f3252f7187188226d3c6c32ddc6e73559433a057e64a037683"
+    },
+    {
+      "id": "en-boss-c0",
+      "file": "assets/v4b/clay/en-boss-c0.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32110,
+      "src": "shanjun",
+      "sourceSha256": "985a8424f29383ec21fd47bd79d8e313356a11528c9b60ea57ed77f8a54e0977"
+    },
+    {
+      "id": "en-boss-c1",
+      "file": "assets/v4b/clay/en-boss-c1.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 33512,
+      "src": "shanjun",
+      "sourceSha256": "104441fe0ba4a3b7de3d47ec055462c1868e10ef2faf1500d8494e6818e28a18"
+    },
+    {
+      "id": "en-boss-c2",
+      "file": "assets/v4b/clay/en-boss-c2.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 35310,
+      "src": "shanjun",
+      "sourceSha256": "f8015a7f2603ec2d67c5fbcf754ea5479dc7959e2fbb2d9a80676e75b7f0c904"
+    },
+    {
+      "id": "en-boss-p2",
+      "file": "assets/v4b/clay/en-boss-p2.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 30154,
+      "src": "shanjun",
+      "sourceSha256": "eb8fe3696eaf5930f9edc873f8291e280cf4c0abd2a12634a279a13a9bc63b8b"
+    },
+    {
+      "id": "en-boss-w1",
+      "file": "assets/v4b/clay/en-boss-w1.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32796,
+      "src": "shanjun",
+      "sourceSha256": "59797eca10f5e1f5e7414b5d5611d88c9ef7a352ae4502bd3f62d910b488e049"
+    },
+    {
+      "id": "en-boss-w2",
+      "file": "assets/v4b/clay/en-boss-w2.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32608,
+      "src": "shanjun",
+      "sourceSha256": "99e199be5bd1e01d0ebad0d901360d538fdf375b935639a06ebf09c0bd544a59"
+    },
+    {
+      "id": "en-boss-w3",
+      "file": "assets/v4b/clay/en-boss-w3.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32454,
+      "src": "shanjun",
+      "sourceSha256": "bdf9d8b7ad0f9f6c5653f9809907cd0cffe9724beac05999293969a4818e504f"
+    },
+    {
+      "id": "en-boss-w4",
+      "file": "assets/v4b/clay/en-boss-w4.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32468,
+      "src": "shanjun",
+      "sourceSha256": "2e7d0c09e6609ba8a3f69c492996a21844fe955fb618ab2e6555dcf8af3c6b3d"
+    },
+    {
+      "id": "en-boss-w5",
+      "file": "assets/v4b/clay/en-boss-w5.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32610,
+      "src": "shanjun",
+      "sourceSha256": "2e2a7bad0c0afe64af89f6f87f5ce4b40627a706577d5c853170e9690346cd33"
     },
     {
       "id": "en-caveking",

@@ -20,7 +20,12 @@ import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
 
 type AnimationLoop = { frames: string[]; fps: number };
-type EnemyAnimation = { run: AnimationLoop; hot?: AnimationLoop & { active: (enemy: Enemy) => boolean } };
+type EnemyAnimation = {
+  run: AnimationLoop;
+  hot?: AnimationLoop & { active: (enemy: Enemy) => boolean };
+  cast?: readonly string[];
+  phase2?: string;
+};
 const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
   furnace: {
     run: {
@@ -34,9 +39,17 @@ const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
       active: isFurnaceOverheat,
     },
   },
+  boss: {
+    run: {
+      frames: ['en-boss', 'en-boss-w1', 'en-boss-w2', 'en-boss-w3', 'en-boss-w4', 'en-boss-w5'],
+      fps: 9,
+    },
+    cast: ['en-boss-c0', 'en-boss-c1', 'en-boss-c2'],
+    phase2: 'en-boss-p2',
+  },
 };
-export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, hot }) =>
-  [...run.frames.slice(1), ...(hot?.frames ?? [])]));
+export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, hot, cast, phase2 }) =>
+  [...run.frames.slice(1), ...(hot?.frames ?? []), ...(cast ?? []), ...(phase2 ? [phase2] : [])]));
 const SIZE: Record<Enemy['kind'], number> = {
   crow: BASE_ENEMIES.crow.size, bat: BASE_ENEMIES.bat.size, fox: BASE_ENEMIES.fox.size,
   golem: BASE_ENEMIES.golem.size, banner: BASE_ENEMIES.banner.size, boss: BASE_ENEMIES.boss.size,
@@ -948,9 +961,18 @@ export class BattleView {
       const animation = ANIMATIONS[enemy.kind];
       const hot = !frozen && animation?.hot?.active(enemy) ? animation.hot : undefined;
       if (animation) {
-        const { frames, fps } = hot ?? animation.run;
-        const frame = frozen ? 0 : Math.floor(this.clock * fps + enemy.uid * .37) % frames.length;
-        sprite.texture = this.atlas.get(frames[frame]) ?? this.atlas.get(animation.run.frames[0])!;
+        let key: string;
+        if (!frozen && animation.cast && enemy.breakUntil > now && enemy.castSkill) {
+          const progress = Math.max(0, Math.min(.999, (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs)));
+          key = animation.cast[Math.floor(progress * animation.cast.length)];
+        } else if (!frozen && animation.phase2 && enemy.hp <= enemy.maxHp * .5 && enemy.z >= .38) {
+          key = animation.phase2;
+        } else {
+          const { frames, fps } = hot ?? animation.run;
+          const frame = frozen ? 0 : Math.floor(this.clock * fps + enemy.uid * .37) % frames.length;
+          key = frames[frame];
+        }
+        sprite.texture = this.atlas.get(key) ?? this.atlas.get(animation.run.frames[0])!;
       }
       if (this.mobs.getChildIndex(sprite) !== index) this.mobs.setChildIndex(sprite, index);
       const p = project(L, enemy.lane, enemy.z);
