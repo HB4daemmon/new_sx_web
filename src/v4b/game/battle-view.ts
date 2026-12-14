@@ -100,9 +100,6 @@ export class BattleView {
   private readonly magic = batch();
   private readonly reticle = batch();
   private readonly vitals = batch();
-  private readonly lockBadge = new Container();
-  private readonly lockPlate = this.lockBadge.addChild(batch());
-  private readonly lockText = label(this.lockBadge, '', 0, 0, { size: 12, outline: 3 });
   private lastLockId: number | null = null;
   private lastLockSource: Battle['lockSource'] = null;
   private lockSnapAge = 0;
@@ -214,10 +211,7 @@ export class BattleView {
     this.passiveBanner.anchor.y = .5;
     this.passiveBanner.visible = false;
     // Draw the sight above combat effects, then protect the silhouette, health and cast strips.
-    this.world.addChild(this.reticle, this.shades, this.vitals, this.lockBadge);
-    this.lockBadge.visible = false;
-    this.lockText.anchor.set(.5);
-    this.lockText.style.fontWeight = 'bold';
+    this.world.addChild(this.reticle, this.shades, this.vitals);
     this.castTag = label(this.world, '', 0, 0, { size: 13, kai: true, color: '#fff3ae', outline: 4 });
     this.castTag.anchor.set(.5, 0);
     this.castTag.visible = false;
@@ -259,28 +253,15 @@ export class BattleView {
   snapLock() { this.lastLockId = null; }
 
   private drawLock(stage: Stage, enemy: Enemy, source: NonNullable<Battle['lockSource']>, open: boolean,
-    x: number, foot: number, centerY: number, w: number, h: number, top: number) {
+    x: number, foot: number, centerY: number, w: number, h: number) {
     const urgent = open && BOSS_KINDS.includes(enemy.kind);
     const safe = stage.safe;
     const minY = (this.shades.children.length ? safe.y + 131 : safe.y + 80) - this.world.y;
     const maxY = stage.layout.lineY - 57 - this.world.y;
     const avoidRightX = safe.x + safe.w - 66 - this.world.x;
     const avoidBottomY = safe.y + 119 - this.world.y;
-    const tone = lockReticle(this.reticle, x, foot, centerY, w, h, urgent ? 'urgent' : source,
+    lockReticle(this.reticle, x, foot, centerY, w, h, urgent ? 'urgent' : source,
       this.clock, this.lockSnapAge / LOCK_SNAP_SECONDS, this.simple, { minY, maxY, avoidRightX, avoidBottomY });
-    const manual = source === 'manual';
-    const half = urgent ? 33 : manual ? 23 : 28;
-    const by = Math.min(top - 13.5, Math.max(minY + 11, top - 15 + 1.5 * Math.sin(this.clock * 6)));
-    const maxRight = by - 11 < avoidBottomY ? safe.x + safe.w - 66 - half - 2 : safe.x + safe.w - half - 2;
-    const bx = Math.min(maxRight, Math.max(safe.x + half + 2, x + this.world.x));
-    this.lockBadge.position.set(bx - this.world.x, by);
-    this.lockBadge.visible = true;
-    this.lockText.text = urgent ? COPY.ui.lockBreak : manual ? COPY.ui.lockManual : COPY.ui.lockAuto;
-    this.lockText.style.fill = tone.core;
-    this.lockPlate.roundRect(-half, -9, half * 2, 18, 9).fill(tone.ink).stroke({ color: tone.ink, width: 4 })
-      .roundRect(-half, -9, half * 2, 18, 9).stroke({ color: tone.main, width: 2 })
-      .poly([-6, 8, 0, 12, 6, 8], true).fill(tone.main).stroke({ color: tone.ink, width: 1 })
-      .poly([-3, 8, 0, 10.5, 3, 8], true).fill(tone.core);
   }
 
   private stamp(value: string, size: number, ultimate = false) {
@@ -791,9 +772,7 @@ export class BattleView {
     const L = stage.layout;
     const beat = this.run.battle;
     this.reticle.clear();
-    this.lockPlate.clear();
     this.vitals.clear();
-    this.lockBadge.visible = false;
     const lockId = active && beat === this.original ? beat?.lockId ?? null : null;
     const source = lockId !== null ? beat?.lockSource ?? null : null;
     if (lockId !== this.lastLockId || source !== this.lastLockSource) this.lockSnapAge = 0;
@@ -1051,7 +1030,7 @@ export class BattleView {
       const left = sx - bar / 2, top = Math.max(stage.safe.y + 105 - this.world.y, sy - height - 8);
       const open = enemy.breakUntil > now;
       if (lockId === enemy.uid && source) {
-        this.drawLock(stage, enemy, source, open, sx, sy, centerY, width, height, top);
+        this.drawLock(stage, enemy, source, open, sx, sy, centerY, width, height);
       } else if (open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, 13);
       vis.trailingHp = Math.max(hp, vis.trailingHp - (vis.flash > 0 ? 0 : dt * 1.9));
       vitals.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });

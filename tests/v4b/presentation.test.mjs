@@ -575,35 +575,29 @@ function lockScene(simple, mirror = false) {
   return { run, battle, view, draw };
 }
 
-test('both detail levels snap on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
+test('both detail levels snap bold red lock brackets on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
   const adapter = mockTextMetrics();
   try {
     for (const simple of [false, true]) {
       const { run, battle, view, draw } = lockScene(simple);
-      const { reticle, lockBadge, lockText } = view;
+      const { reticle } = view;
       const auto = battle.spawn('banner', 1, .25);
-      const colors = () => reticle.context.instructions.map(i => i.data.style.color);
+      const strokes = () => reticle.context.instructions.map(i => i.data.style);
       const hidden = () => {
-        assert.equal(lockBadge.visible, false);
         assert.equal(reticle.context.instructions.length, 0);
-        assert.equal(view.lockPlate.context.instructions.length, 0);
       };
       draw(0);
-      assert.equal(lockBadge.visible, true);
-      assert.equal(lockText.text, COPY.ui.lockAuto);
-      assert.ok(colors().includes(0xffaa22));
+      assert.equal(strokes().length, 2);
+      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 3.5));
       const start = reticle.context.bounds.width;
-      const snapCount = colors().length;
       draw(.11);
       assert.ok(view.lockSnapAge > 0 && view.lockSnapAge < .22);
       draw(.11);
-      assert.ok(start > reticle.context.bounds.width * 1.25);
-      assert.ok(colors().length < snapCount, 'impact ring expired');
+      assert.ok(start > reticle.context.bounds.width * 1.15);
       battle.apply({ op: 'tap_enemy', enemyUid: auto.uid });
       draw(.016);
       assert.equal(view.lockSnapAge, 0);
-      assert.equal(lockText.text, COPY.ui.lockManual);
-      assert.ok(colors().includes(0xff2e2e));
+      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 3.5));
       draw(.25);
       view.snapLock();
       draw(.01);
@@ -619,21 +613,17 @@ test('both detail levels snap on auto, manual upgrade, retap and target change, 
       battle.advanceFrame();
       draw(.016);
       assert.equal(view.lockSnapAge, 0);
-      assert.equal(lockText.text, COPY.ui.lockBreak);
-      const main = () => reticle.context.instructions.find(i => i.data.style.width === 3).data.style.color;
-      const tint = main();
-      draw(Math.PI / 18);
-      assert.deepEqual(new Set([tint, main()]), new Set([0xff2e2e, 0xffd54a]));
+      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 4.2));
       run.battle = null;
       draw(.016);
       hidden();
       run.battle = battle;
       draw(.016);
-      assert.ok(lockBadge.visible);
+      assert.equal(strokes().length, 2);
       draw(.016, false);
       hidden();
       view.destroy();
-      assert.ok(reticle.destroyed && lockBadge.destroyed && lockText.destroyed);
+      assert.ok(reticle.destroyed);
     }
   } finally { DOMAdapter.set(adapter); }
 });
@@ -662,25 +652,17 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name a
         view.snapLock();
         for (const dt of [0, .11, .25]) {
           view.draw(stage, dt, 0, null, true);
-          assert.ok(view.lockBadge.visible && view.castTag.visible);
-          assert.equal(view.lockText.text, COPY.ui.lockBreak);
+          assert.ok(view.castTag.visible);
           assert.equal(view.castTag.text, COPY.bossSkills[boss.castSkill].name);
-          const badge = view.lockBadge.getBounds();
           const reticle = view.reticle.getBounds();
           const hp = view.vitals.getBounds().minY + 1;
           const castY = view.castTag.y - 14;
-          assert.ok(badge.minX >= stage.safe.x && badge.maxX <= stage.safe.x + stage.safe.w);
-          assert.ok(badge.minY >= hudSecondRowBottom, `badge ${badge.minY} cleared second HUD row ${hudSecondRowBottom}`);
           assert.ok(reticle.minY >= hudSecondRowBottom, `reticle ${reticle.minY} cleared second HUD row ${hudSecondRowBottom}`);
           assert.ok(reticle.maxY <= statusTop, `reticle ${reticle.maxY} cleared statusPill ${statusTop} (safe.y=${stage.safe.y}, ${kind}, z=${z})`);
-          assert.ok(!overlaps(badge, speedBtn), `badge clears speed button on lane ${lane} z ${z}`);
           assert.ok(!overlaps(reticle, speedBtn), `reticle clears speed button on lane ${lane} z ${z} dt ${dt}`);
-          assert.ok(badge.maxY < hp - .5, `badge ${badge.maxY} clears hp ${hp}`);
           assert.ok(Math.abs(castY - hp - 9) < .01);
-          assert.ok(badge.maxY < castY && badge.maxY < view.castTag.getBounds().minY);
           if (kind === 'heartDemon') {
             assert.ok(view.shades.children.some(icon => icon.visible));
-            assert.ok(view.shades.getBounds().maxY < badge.minY);
             assert.ok(view.shades.getBounds().maxY < reticle.minY);
           }
         }
