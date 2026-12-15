@@ -893,6 +893,8 @@ export class BattleView {
         if (!this.simple) blade(domains, glow, x, y, direction, 30, 4, JADE, .74, true);
       }
     }
+    let clayCount = 0;
+    const clayCap = this.simple ? 6 : 12;
     for (const strike of this.pending) {
       if (strike.art !== 'greatsword') continue;
       const windup = strike.remaining / SWORD_LAND_US;
@@ -906,7 +908,20 @@ export class BattleView {
             tip.x + dx - 2, base - 12], true).fill({ color: C.gold, alpha: .88 * (1 - windup) });
         }
       }
-      greatsword(fx, strike.point.x - travel * .18, strike.point.y - travel, 1, this.simple);
+      const clayBlade = clayCount < clayCap ? this.atlas.get(CLAY_IMPACTS.greatsword.id) : undefined;
+      if (clayBlade) {
+        const sprite = this.clayFx.children[clayCount++] ?? this.clayFx.addChild(new Sprite(clayBlade));
+        const width = Math.max(28, Math.min(215, (70 + strike.tier * 40) * CLAY_IMPACTS.greatsword.scale));
+        sprite.texture = clayBlade;
+        sprite.anchor.set(.5, .92);
+        sprite.position.set(strike.point.x - travel * .18, strike.point.y - travel);
+        sprite.scale.set(width / clayBlade.orig.width);
+        sprite.rotation = -.12 * windup;
+        sprite.alpha = 1;
+        sprite.visible = true;
+      } else {
+        greatsword(fx, strike.point.x - travel * .18, strike.point.y - travel, 1, this.simple);
+      }
     }
     this.cinematic(stage);
     const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
@@ -1168,6 +1183,7 @@ export class BattleView {
         vis.release = Math.max(0, vis.release - dt);
         vis.sprite.alpha = Math.min(vis.sprite.alpha, vis.release / .19);
       } else if (vis.tumble > 0 && active) {
+        vis.release = 0;
         vis.tumble -= dt;
         vis.sprite.filters = vis.tumble > .697 && flashing < 2 ? [this.white.filter] : null;
         if (vis.sprite.filters) { this.white.flash(.64); flashing++; }
@@ -1197,17 +1213,16 @@ export class BattleView {
       enemyOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, shot.kind ?? 'normal', this.clock);
     }
     for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
-    let clayCount = 0;
     this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights,
       ({ kind, size, seed, x, y }, progress) => {
-        if (clayCount >= (this.simple ? 6 : 12)) return false;
+        if (clayCount >= clayCap) return false;
         const texture = this.atlas.get(CLAY_IMPACTS[kind].id);
         if (!texture) return false;
         const sprite = this.clayFx.children[clayCount++] ?? this.clayFx.addChild(new Sprite(texture));
         sprite.texture = texture;
         const pose = clayImpactPose(kind, size, progress, seed, this.simple);
         sprite.anchor.set(.5);
-        sprite.position.set(x, Math.max(stage.safe.y + 124 + pose.width * .36, y - pose.lift));
+        sprite.position.set(x, Math.max(stage.safe.y + 124 - this.world.y + pose.width * .36, y - pose.lift));
         sprite.scale.set(pose.width / texture.orig.width);
         sprite.rotation = pose.rotation;
         sprite.alpha = pose.alpha;

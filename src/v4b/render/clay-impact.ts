@@ -6,7 +6,7 @@ export const CLAY_IMPACTS = {
   slash: { id: 'fx-clay-slash', scale: 2.15, lift: .1 },
   fire: { id: 'fx-clay-fire-puff', scale: 2.05, lift: .53 },
   lightning: { id: 'fx-clay-thunder-cloud', scale: 2.15, lift: 1.1 },
-  greatsword: { id: 'fx-clay-greatsword', scale: 1.9, lift: .64 },
+  greatsword: { id: 'fx-clay-greatsword', scale: 1.9, lift: .42 },
   bell: { id: 'fx-clay-bell', scale: 1.38, lift: .3 },
   frost: { id: 'fx-clay-iceblock', scale: 1.45, lift: .25 },
   qinglian: { id: 'fx-clay-qinglian', scale: 1.37, lift: .16 },
@@ -23,7 +23,7 @@ export function clayImpactPose(kind: ImpactKind, size: number, progress: number,
   const width = Math.max(28, Math.min(215, size * effect.scale)) * peak;
   const alpha = Math.max(0, Math.min(1, (1 - t) / .47));
   const lift = Math.min(105, size * effect.lift);
-  const drop = !reduced && (kind === 'greatsword' || kind === 'stamp') ? (1 - Math.min(1, t * 5)) * 38 : 0;
+  const drop = !reduced && kind === 'stamp' ? (1 - Math.min(1, t * 5)) * 38 : 0;
   return { width, alpha, lift: lift + drop, rotation: reduced ? 0 :
     kind === 'slash' ? (Math.sin(seed) < 0 ? -.42 : .32) : Math.sin(seed) * .08 * (1 - t) };
 }
