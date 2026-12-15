@@ -4,6 +4,7 @@ import { Application, Sprite } from 'pixi.js';
 import { createWxPlatform } from '../../src/v4b/platform/wxgame.ts';
 import { loadAtlas } from '../../src/v4b/render/atlas.ts';
 import { installWxDOMAdapter } from '../../src/v4b/render/wx-dom.ts';
+import { clayBaseFrame } from '../../src/v4b/game/clay-motion.ts';
 
 GameGlobal.openWebAudio = async paths => {
   const { audio } = createWxPlatform(wx, { webAudio: true });
@@ -23,7 +24,7 @@ GameGlobal.cycleAtlases = async () => {
   const { gl, texture: gpuTextures, renderTarget } = app.renderer;
   const records = [];
   try {
-    for (const id of ['bg-dusk', 'en-fox', 'en-golem', 'bg-dusk']) {
+    for (const id of ['bg-dusk', clayBaseFrame('fox'), clayBaseFrame('golem'), 'bg-dusk']) {
       const atlas = await loadAtlas('atlas');
       const frames = Array.from(atlas.textures.values());
       const pages = new Map(frames.map(texture => [texture.source, texture]));

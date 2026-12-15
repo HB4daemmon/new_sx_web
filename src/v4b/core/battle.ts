@@ -207,10 +207,17 @@ export interface InkCloud {
   status: 'gathering' | 'struck' | 'severed';
 }
 
+/** Presentation-only metadata on spawn events: who called the enemy in. Never read by the simulation. */
+export interface SpawnOrigin {
+  source?: 'wave' | 'reinforce' | 'boss' | 'banner';
+  summonerUid?: number;
+  skill?: BossSkillId;
+}
+
 export type BattleEvent =
   | BusEvent
   | { type: 'dantianDomain'; ult: UltId; untilMs: number }
-  | { type: 'spawn'; uid: number; kind: EnemyId; lane: number }
+  | ({ type: 'spawn'; uid: number; kind: EnemyId; lane: number } & SpawnOrigin)
   | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
       projectileKind: ProjectileKind }
   | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
@@ -221,7 +228,7 @@ export type BattleEvent =
   | { type: 'kill'; uid: number; kind: EnemyId; src: CombatSource; lane: number; z: number }
   | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
   | { type: 'bossSkill'; uid: number; skill: BossSkillId }
-  | { type: 'enemyRelease'; uid: number }
+  | { type: 'enemyRelease'; uid: number; skill?: BossSkillId }
   | { type: 'status'; target: 'player' | 'enemies'; kind: 'erode' | 'sealPulse' | 'fury' | 'bossFrenzy'; untilMs: number; slotIdx?: SlotIndex }
   | { type: 'interruptReward'; uid: number; dantianMilli: number }
   | { type: 'break'; uid: number; slotIdx?: SlotIndex }
@@ -472,7 +479,7 @@ export class Battle {
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
       this.spawns.shift();
       this.waveSpawned = Math.max(this.waveSpawned, spawn.wave);
-      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield);
+      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield, { source: 'wave' });
     }
     if (this.dao) this.daoFrame();
     if (stopped) this.nextBossCallMs += FRAME_MS;
@@ -533,7 +540,8 @@ export class Battle {
     const boss = this.enemies.find(enemy => enemy.kind === this.spec.boss);
     if (!boss) return;
     (this.spec.bossCall ?? []).forEach((kind, i) => {
-      this.spawn(kind, (boss.lane + i) % 3, Math.max(0, Math.min(boss.z, .55) - .06 * (i % 2)), this.scaledHp(kind), { stones: 0 });
+      this.spawn(kind, (boss.lane + i) % 3, Math.max(0, Math.min(boss.z, .55) - .06 * (i % 2)), this.scaledHp(kind), { stones: 0 },
+        undefined, { source: 'reinforce', summonerUid: boss.uid });
     });
   }
 
@@ -546,7 +554,7 @@ export class Battle {
       const cycle = dao.tides++;
       for (const lane of [0, 2]) {
         daoTide(cycle).forEach((kind, i) => {
-          const enemy = this.spawn(kind, lane, Math.max(0, .12 - i * .03), undefined, { stones: 0 });
+          const enemy = this.spawn(kind, lane, Math.max(0, .12 - i * .03), undefined, { stones: 0 }, undefined, { source: 'wave' });
           enemy.hp = enemy.maxHp = Math.round(enemy.maxHp * daoTideHp(cycle));
         });
       }
@@ -655,7 +663,8 @@ export class Battle {
     this.lockSource = target ? 'auto' : null;
   }
 
-  spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0): Enemy {
+  spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0,
+    origin?: SpawnOrigin): Enemy {
     const def = ENEMIES[kind];
     const maxHp = hp ?? def.hp;
     if (kind === 'banner') z = Math.min(z, BANNER_CAST.stopZ);
@@ -674,7 +683,7 @@ export class Battle {
     const puzzleTargetKind = this.spec.puzzle === 'heartDemon' ? 'heartDemon' : this.spec.puzzleTargetKind;
     if (puzzle && puzzle.targetUid === null && (!puzzleTargetKind || kind === puzzleTargetKind)) puzzle.targetUid = enemy.uid;
     this.syncAutoLock();
-    this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane });
+    this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane, ...origin });
     return enemy;
   }
 
@@ -721,14 +730,18 @@ export class Battle {
     this.fireEnemyShot(enemy, 'normal', enemy.lane, ENEMIES.banner.dmg);
     // 召来的墨鸦与幡主共用一份灵石，不会靠拖延反复产出。
     if (enemy.summons < 8) {
-      for (const offset of [1, 2]) this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry);
+      for (const offset of [1, 2]) {
+        this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry, undefined,
+          { source: 'banner', summonerUid: enemy.uid });
+      }
       enemy.summons += 2;
     }
   }
 
   private castBossSkill(enemy: Enemy, skill: BossSkillId) {
     const summon = (...kinds: EnemyId[]) => kinds.forEach((kind, i) => {
-      this.spawn(kind, (enemy.lane + i) % 3, Math.max(0, enemy.z - .04 * i), this.scaledHp(kind), { stones: 0 });
+      this.spawn(kind, (enemy.lane + i) % 3, Math.max(0, enemy.z - .04 * i), this.scaledHp(kind), { stones: 0 }, undefined,
+        { source: 'boss', summonerUid: enemy.uid, skill });
     });
     switch (skill) {
       case 'mountainWave':
@@ -867,7 +880,7 @@ export class Battle {
       if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
         enemy.breakUntil = 0;
         if (banner || enemy.castSkill || !isBoss(enemy.kind) && this.inGateRange(enemy)) {
-          this.events.push({ type: 'enemyRelease', uid: enemy.uid });
+          this.events.push({ type: 'enemyRelease', uid: enemy.uid, ...(enemy.castSkill ? { skill: enemy.castSkill } : {}) });
           if (banner) this.fireBanner(enemy);
           else if (enemy.castSkill) this.castBossSkill(enemy, enemy.castSkill);
           else this.damageGate(def.dmg * .42, enemy.lane);

@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { launch } from '../v3/pw.mjs';
 import { actionPixels, assertIcyFox } from './web-pixi-pixels.mjs';
+import { CLAY_ACTIVE_MONSTER_FRAMES, clayPoseFrame } from '../../build/v4b/game/clay-motion.js';
 
 const dist = fileURLToPath(new URL('../../dist-wxgame/', import.meta.url));
 const game = await readFile(path.join(dist, 'game.js'), 'utf8');
@@ -23,10 +24,16 @@ const jsonFiles = Object.fromEntries(await Promise.all(['index.json', ...index.p
   `atlas/${file}`, await readFile(path.join(dist, 'atlas', file), 'utf8'),
 ])));
 const frames = Object.assign({}, ...index.pages.map(file => JSON.parse(jsonFiles['atlas/' + file]).frames));
-for (const suffix of ['', '-r1', '-r2', '-r3', '-h0', '-h1']) {
-  const id = 'en-furnace' + suffix;
-  const size = suffix ? 160 : 192;
-  assert.deepEqual([frames[id]?.frame.w, frames[id]?.frame.h], [size, size], id);
+// WeChat packs exactly the 22 live monster frames, bounded by display size; the old loops and bases stay out.
+const monsters = Object.keys(frames).filter(id => id.startsWith('en-')).sort();
+assert.deepEqual(monsters, [...CLAY_ACTIVE_MONSTER_FRAMES].sort());
+for (const id of monsters) {
+  const size = id === 'en-bat' ? 224 : /^en-(boss|caveking|heartdemon)-pose-/.test(id) ? 160 : 128;
+  assert.equal(frames[id]?.frame.w, size, id);
+  if (id !== 'en-bat') assert.equal(frames[id].frame.h, size, id + ' keeps the square pose canvas');
+}
+for (const id of ['en-furnace', 'en-furnace-r1', 'en-furnace-h0', 'en-boss', 'en-boss-w1', 'en-fox', clayPoseFrame('fox', 'smash')]) {
+  assert.equal(frames[id], undefined, id + ' is not packed for WeChat');
 }
 const server = createServer(async (req, res) => {
   if (req.url === '/') {

@@ -552,10 +552,41 @@ const ORB_COLORS = {
   soulOrb: ['#260f2a', '#911130', '#ff4d56'],
 } as const;
 
-/** Compact, fixed-cost telegraphs. Shape also identifies the hazard when colours overlap. */
-export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind: keyof typeof ORB_COLORS, phase: number) {
+/** Compact, fixed-cost telegraphs. Shape also identifies the hazard when colours overlap. Shots fly down the lane, so wakes trail above. */
+export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind: keyof typeof ORB_COLORS, phase: number,
+  progress = .5) {
   const [base, core, rim] = ORB_COLORS[kind];
   const r = radius, pulse = Math.sin(phase * 6);
+  if (kind === 'bossWave') {
+    // Wide glowing gold-orange crescent wake, kicking up dust behind it.
+    const w = r * (2.3 + .4 * Math.sin(phase * 9)), lag = r * (1.2 + .5 * progress);
+    g.moveTo(x - w, y - r * .35).quadraticCurveTo(x, y - lag * 2.4, x + w, y - r * .35)
+      .quadraticCurveTo(x, y - lag * 1.05, x - w, y - r * .35).fill({ color: '#ff9a2a', alpha: .5 })
+      .moveTo(x - w * .72, y - r * .3).quadraticCurveTo(x, y - lag * 1.75, x + w * .72, y - r * .3)
+      .quadraticCurveTo(x, y - lag * 1.08, x - w * .72, y - r * .3).fill({ color: '#ffe08a', alpha: .62 });
+    for (let i = 0; i < 3; i++) {
+      const u = (progress * 3 + i / 3) % 1;
+      g.circle(x + (i - 1) * r * 1.2, y - r * (1.6 + u * 1.4), r * (.32 + .3 * u)).fill({ color: '#c7864a', alpha: .42 * (1 - u) });
+    }
+  } else if (kind === 'venom') {
+    // A stretching teardrop with two trailing droplets.
+    const tail = r * (2.1 + .5 * Math.sin(phase * 7));
+    g.poly([x - r * .82, y - r * .25, x, y - tail, x + r * .82, y - r * .25], true).fill({ color: base, alpha: .9 })
+      .poly([x - r * .4, y - r * .4, x, y - tail * .82, x + r * .4, y - r * .4], true).fill({ color: core, alpha: .8 });
+    for (let i = 0; i < 2; i++) {
+      const wobble = Math.sin(phase * 5 + i * 2) * r * .25;
+      g.circle(x + wobble, y - tail - r * (.7 + i * 1.05), r * (.34 - i * .1)).fill(core)
+        .circle(x + wobble - r * .08, y - tail - r * (.78 + i * 1.05), r * (.13 - i * .03)).fill(rim);
+    }
+  } else if (kind === 'soulOrb') {
+    // Double helix wisps unwinding behind a dark core.
+    for (let j = 1; j <= 6; j++) {
+      const a = phase * 8 + j * .9, k = 1 - j / 7;
+      for (const [side, color] of [[1, '#ff4d56'], [-1, '#c25cff']] as const) {
+        g.circle(x + side * Math.sin(a) * r * .75, y - r * (.7 + j * .55), r * .26 * k + .6).fill({ color, alpha: .75 * k });
+      }
+    }
+  }
   g.circle(x, y, r * (1.48 + .1 * pulse)).fill({ color: core, alpha: .32 })
     .circle(x, y, r).fill(base).stroke({ color: rim, width: 1.6 })
     .circle(x, y, r * .65).fill(core);
@@ -568,9 +599,94 @@ export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind
       g.circle(x + Math.cos(a) * r * .83, y + Math.sin(a) * r * .83, r * .28).fill(rim);
     }
   } else if (kind === 'soulOrb') {
+    g.circle(x, y, r * .4).fill('#120610');
     g.moveTo(x, y - r).lineTo(x - r * .34, y + r * .1).lineTo(x + r * .24, y - r * .14)
-      .lineTo(x, y + r).stroke({ color: rim, width: 2.2 });
+      .lineTo(x, y + r).stroke({ color: rim, width: 2.2 })
+      .moveTo(x - r * .34, y + r * .1).lineTo(x - r * .8, y + r * .3).stroke({ color: rim, width: 1.4 });
   } else flashMark(g, x, y, r * .84, rim);
+}
+
+/**
+ * Scheme 1 smash arc: four warm layers (cinnabar rim → orange → gold → cream core) sweeping down into the contact.
+ * `t` runs 0 → 1 over the swing and fade; `side` mirrors the arc. Fixed cost, no particles.
+ */
+export function smashArc(g: Graphics, x: number, foot: number, height: number, t: number, side = 1) {
+  if (t <= 0 || t >= 1) return;
+  // Geometry of p1-keypose-juice at a 202 px body: pivot 106 px above the foot, contact ~18 px below it.
+  const swing = Math.min(1, t / .3), alpha = t < .3 ? 1 : 1 - (t - .3) / .7;
+  const turn = (1 - swing) * 1.95, k = height / 202, c = Math.cos(turn), s = Math.sin(turn);
+  const ox = x - 9 * k * side, oy = foot - 106 * k;
+  const p = (px: number, py: number) => [ox + side * (px * c - py * s) * k, oy + (px * s + py * c) * k] as const;
+  const arc = (d: number, color: string, a: number) => {
+    const [ax, ay] = p(75, -112), [b1x, b1y] = p(-40, -165), [b2x, b2y] = p(-172, -65), [b3x, b3y] = p(-82 - d, 78);
+    const [qx, qy] = p(-70 - d, 105), [q2x, q2y] = p(-36, 124), [c1x, c1y] = p(-121 + d, 1), [c2x, c2y] = p(-68 + d, -133);
+    g.moveTo(ax, ay).bezierCurveTo(b1x, b1y, b2x, b2y, b3x, b3y).quadraticCurveTo(qx, qy, q2x, q2y)
+      .bezierCurveTo(c1x, c1y, c2x, c2y, ax, ay).fill({ color, alpha: a * alpha });
+  };
+  arc(18, '#ec3918', .66);
+  arc(11, '#ff9214', 1);
+  arc(4, '#ffe349', 1);
+  arc(-1, '#fffce0', 1);
+}
+
+/** Radiating impact streaks (thin wedges) for contact flashes and break slashes. */
+export function impactStreaks(g: Graphics, x: number, y: number, inner: number, outer: number, count: number,
+  color: string, alpha: number, seed = 0, flatten = .72) {
+  if (alpha <= 0) return;
+  for (let i = 0; i < count; i++) {
+    const a = seed + i * 2.4, len = outer * (.62 + .38 * Math.abs(Math.sin(i * 54 + seed)));
+    const ca = Math.cos(a), sa = Math.sin(a) * flatten;
+    g.poly([x + ca * inner, y + sa * inner, x + ca * len, y + sa * len,
+      x + Math.cos(a + .1) * inner * 1.1, y + Math.sin(a + .1) * flatten * inner * 1.1], true).fill({ color, alpha });
+  }
+}
+
+/** Crisp cyan-white diagonal cut across a broken body (break showcase, first ~0.2 s). */
+export function breakSlash(g: Graphics, x: number, y: number, length: number, alpha: number) {
+  if (alpha <= 0) return;
+  const c = Math.cos(-.53), s = Math.sin(-.53);
+  for (const [b, color] of [[length * .074, '#66ebff'], [length * .028, '#ffffff']] as const) {
+    const pts = [[-length, 0], [0, -b], [length * .97, 0], [0, b]]
+      .flatMap(([px, py]) => [x + px * c - py * s, y + px * s + py * c]);
+    g.poly(pts, true).fill({ color, alpha });
+  }
+}
+
+/** Three gold 4-point dizzy stars circling above a staggered head. */
+export function dizzyStars(g: Graphics, x: number, y: number, rx: number, ry: number, size: number, spin: number, alpha: number) {
+  if (alpha <= 0) return;
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + spin;
+    const sx = x + Math.cos(a) * rx, sy = y + Math.sin(a) * ry;
+    flashMark(g, sx, sy, size, '#d8751f', alpha);
+    flashMark(g, sx, sy - 1, size * .78, '#fff092', alpha);
+  }
+}
+
+/**
+ * Summon portal: a ground rune ring that opens, spins its glyph ticks and closes, with rising wisps.
+ * `t` is 0 → 1 over the portal's life. `wisps` comes from the shared particle budget.
+ */
+export function summonPortal(g: Graphics, glow: Graphics, x: number, y: number, r: number, t: number, color: string,
+  wisps: number, simple: boolean) {
+  if (t <= 0 || t >= 1) return;
+  const open = Math.min(1, t / .22), close = t > .7 ? 1 - (t - .7) / .3 : 1;
+  const alpha = open * close, rr = r * (.55 + .45 * (1 - (1 - open) ** 3)), ry = rr * .3;
+  if (!simple) glow.ellipse(x, y, rr * 1.25, ry * 1.4).fill({ color, alpha: .22 * alpha });
+  g.ellipse(x, y + 1.5, rr, ry).stroke({ color: '#5a3418', width: 4, alpha: .45 * alpha })
+    .ellipse(x, y, rr, ry).stroke({ color, width: 2.6, alpha })
+    .ellipse(x, y, rr * .7, ry * .7).stroke({ color: C.paperHi, width: 1.2, alpha: .8 * alpha });
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4 + t * 3.2;
+    const px = x + Math.cos(a) * rr * .86, py = y + Math.sin(a) * ry * .86;
+    g.regularPoly(px, py, 2.6 + rr * .03, 4, a).fill({ color: i % 2 ? C.gold : color, alpha });
+  }
+  for (let i = 0; i < wisps; i++) {
+    const u = (t * 1.6 + i / Math.max(1, wisps)) % 1;
+    const a = i * 2.4;
+    g.circle(x + Math.cos(a) * rr * .6 * (1 - u * .4), y - u * r * .9 + Math.sin(a) * ry * .5, 2.2 * (1 - u) + .6)
+      .fill({ color: i % 2 ? C.paperHi : color, alpha: alpha * (1 - u) });
+  }
 }
 
 export function spiritOrb(g: Graphics, x: number, y: number, radius: number, tail?: Point) {

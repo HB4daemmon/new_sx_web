@@ -12,7 +12,8 @@ import { artBook, artEntry, bagEntry, bagTray, offerEntry, tuneLayout, tuneRows,
 import { WheelView } from '../../build/v4b/game/wheel.js';
 import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
-import { CLAY_PHASE_BOSSES, clayMotion, clayPoseFrame, clayPreviewState, clayStepDust } from '../../build/v4b/game/clay-motion.js';
+import { CLAY_PHASE_BOSSES, clayMotion, clayPoseFrame, clayPreviewState, clayStepDust, clayTextureId } from '../../build/v4b/game/clay-motion.js';
+import { stateHash } from '../../build/v4b/core/rng.js';
 import { CLAY_IMPACTS, clayImpactPose } from '../../build/v4b/render/clay-impact.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
@@ -410,7 +411,8 @@ test('clay interpolates live charge and entrance without changing combat or repl
     const hit = view.enemies[0];
     assert.ok(hit.w >= 44 && hit.h >= 44);
     assert.ok(Math.abs(hit.x + hit.w / 2 - sprite.x) < 1e-6);
-    assert.ok(Math.abs(hit.y + hit.h / 2 - (sprite.y - sprite.height / 2)) < 1e-6);
+    // Centred on the body standing above the (padded) foot line.
+    assert.ok(Math.abs(hit.y + hit.h / 2 - (sprite.y - sprite.height * sprite.anchor.y / 2)) < 1e-6);
     run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
     run.step(.15);
     draw(.125);
@@ -752,6 +754,9 @@ test('both detail levels snap bold red lock brackets on auto, manual upgrade, re
       const hidden = () => {
         assert.equal(reticle.context.instructions.length, 0);
       };
+      // Let the banner finish its pop-in entrance, then re-snap so only the lock bracket animates.
+      draw(.4);
+      view.snapLock();
       draw(0);
       assert.equal(strokes().length, 2);
       assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 3.5));
@@ -833,6 +838,192 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name a
           }
         }
       }
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+function monsterScene(kind, z, atlas = { get: () => Texture.WHITE }, seed = 11) {
+  const run = new Run(seed);
+  const battle = run.battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [] }, createStreams(seed));
+  const view = new BattleView(atlas, run, () => {});
+  const enemy = battle.spawn(kind, 1, z);
+  const draw = (dt = 1 / 60) => {
+    const hash = run.hash();
+    view.draw(portrait, dt, 0, null, true);
+    assert.equal(run.hash(), hash);
+    return view.foes.get(enemy.uid).sprite;
+  };
+  return { run, battle, view, enemy, draw };
+}
+const range = values => Math.max(...values) - Math.min(...values);
+
+test('393×659: every monster near the HUD still visibly hops; the clamp never cancels the jump', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const [kind, z] of [['boss', .43], ['caveKing', .4], ['heartDemon', .36], ['golem', .05], ['fox', .05],
+      ['crow', .05], ['furnace', .05], ['banner', .2], ['bat', .05]]) {
+      const { view, draw } = monsterScene(kind, z);
+      draw(.5); // finish the pop-in entrance
+      const ys = Array.from({ length: 90 }, () => draw().y);
+      assert.ok(range(ys) > 4, `${kind} hops ${range(ys).toFixed(1)}px at z=${z}`);
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('single-frame mobs act every pose procedurally; low-spec keeps the hop, reduced motion stills it', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const kind of ['crow', 'fox', 'golem', 'banner', 'furnace']) {
+      const walk = new Texture({ source: Texture.WHITE.source });
+      for (const pose of ['walk', 'charge', 'smash', 'hurt']) {
+        assert.equal(clayTextureId(kind, pose), clayPoseFrame(kind, 'walk'));
+        const step = [.2, .5, .8].map(p => clayMotion(pose, 1.3, 2, false, false, kind, p));
+        assert.ok(step.some(m => Math.abs(m.lift) + Math.abs(m.shift) + Math.abs(m.rotation) + Math.abs(m.stretch) +
+          Math.abs(m.reach ?? 0) > .01), `${kind} ${pose} moves`);
+      }
+      for (const [simple, reduced] of [[false, false], [true, false], [false, true]]) {
+        const { view, draw } = monsterScene(kind, .5, { get: id => id === clayPoseFrame(kind, 'walk') ? walk : Texture.WHITE });
+        view.setEffects(simple);
+        view.setReducedMotion(reduced);
+        draw(.5);
+        const frames = Array.from({ length: 60 }, () => { const s = draw(); return [s.y, s.rotation, s.texture]; });
+        assert.ok(frames.every(([, , texture]) => texture === walk));
+        const moving = range(frames.map(f => f[0])) + range(frames.map(f => f[1]));
+        if (reduced) assert.equal(moving, 0, `${kind} is still under prefers-reduced-motion`);
+        else assert.ok(moving > 1, `${kind} animates (simple=${simple})`);
+        view.destroy();
+      }
+    }
+    assert.deepEqual(clayMotion('walk', 1, 1, false, true, 'boss'), { shift: 0, lift: 0, rotation: 0, stretch: 0 });
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('a broken boss staggers in its dizzy hurt pose without an ice cage; a pearl freeze wears the cage', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const poses = new Map(['walk', 'charge', 'smash', 'hurt'].map(name =>
+      [clayPoseFrame('boss', name), new Texture({ source: Texture.WHITE.source })]));
+    const atlas = { get: id => poses.get(id) ?? Texture.WHITE };
+    for (const pearl of [false, true]) {
+      const { run, battle, view, enemy: boss, draw } = monsterScene('boss', .43, atlas);
+      boss.nextActionMs = battle.elapsedMs + 10;
+      battle.advanceFrame();
+      assert.ok(boss.breakUntil > battle.elapsedMs);
+      draw(.5);
+      battle.events.length = 0;
+      battle.completeBreak(boss);
+      assert.ok(boss.controlledUntil > battle.elapsedMs);
+      const events = [...battle.events];
+      if (pearl) events.push({ type: 'hit', uid: boss.uid, src: 'pearl', damage: 0, lane: boss.lane, z: boss.z, armorBroken: false });
+      const hash = run.hash();
+      view.events(events);
+      assert.equal(run.hash(), hash);
+      const ys = [];
+      for (let i = 0; i < 6; i++) {
+        battle.elapsedMs += 100; // the stagger follows battle time
+        const sprite = draw(.1);
+        ys.push(sprite.y);
+        const cages = view.iceCages.children.filter(cage => cage.visible).length;
+        if (pearl) {
+          assert.equal(cages, 1);
+          assert.equal(sprite.texture, poses.get(clayPoseFrame('boss', 'walk')));
+        } else {
+          assert.equal(cages, 0, 'no ice block over a broken boss');
+          assert.equal(sprite.texture, poses.get(clayPoseFrame('boss', 'hurt')));
+          assert.equal(sprite.tint, 0xffffff);
+        }
+      }
+      if (!pearl) assert.ok(range(ys) > 8, 'the break launches and bounces the boss');
+      else assert.equal(range(ys.slice(2)), 0, 'the frozen boss holds still once the hit squeeze settles');
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('light hits never cancel a boss charge or smash; only heavy hits swap to the hurt pose', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const poses = new Map(['walk', 'charge', 'smash', 'hurt'].map(name =>
+      [clayPoseFrame('boss', name), new Texture({ source: Texture.WHITE.source })]));
+    const { battle, view, enemy: boss, draw } = monsterScene('boss', .43, { get: id => poses.get(id) ?? Texture.WHITE });
+    const light = () => ({ type: 'hit', uid: boss.uid, src: 'sword', damage: 24, lane: boss.lane, z: boss.z, armorBroken: false });
+    const tick = seconds => { battle.events.length = 0; battle.step(seconds); view.events(battle.events); };
+    tick(4);
+    for (let i = 0; i < 8; i++) {
+      view.events([light()]);
+      assert.equal(draw(.03).texture, poses.get(clayPoseFrame('boss', 'charge')));
+    }
+    tick(2.2);
+    const release = battle.events.find(event => event.type === 'enemyRelease' && event.uid === boss.uid);
+    assert.equal(release?.skill, 'mountainWave');
+    for (let i = 0; i < 4; i++) {
+      view.events([light()]);
+      assert.equal(draw(.03).texture, poses.get(clayPoseFrame('boss', 'smash')));
+    }
+    view.events([{ ...light(), damage: 140 }]);
+    assert.equal(draw(.016).texture, poses.get(clayPoseFrame('boss', 'hurt')));
+    view.destroy();
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('summoned squads pop in from zero through rune portals, staggered, with presentation-only spawn metadata', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const plain = new Battle({ groups: [], minMs: 60_000 }, { slots: [] }, createStreams(11));
+    const plainBoss = plain.spawn('boss', 1, .43);
+    plain.castBossSkill(plainBoss, 'rockFortify');
+    const { run, battle, view, enemy: boss, draw } = monsterScene('boss', .43);
+    draw(.5);
+    battle.events.length = 0;
+    battle.castBossSkill(boss, 'rockFortify');
+    assert.equal(stateHash(battle.snapshot()), stateHash(plain.snapshot()), 'metadata never touches the simulation');
+    const spawns = battle.events.filter(event => event.type === 'spawn');
+    assert.equal(spawns.length, 5);
+    for (const event of spawns) assert.deepEqual([event.source, event.summonerUid, event.skill], ['boss', boss.uid, 'rockFortify']);
+    const summoned = spawns.map(event => battle.enemies.find(enemy => enemy.uid === event.uid));
+    assert.ok(summoned.some(enemy => enemy.z >= .06), 'squads can land deep in the field');
+    view.events(battle.events);
+    const hash = run.hash();
+    draw(.01);
+    assert.equal(run.hash(), hash);
+    const entrances = summoned.map(enemy => view.foes.get(enemy.uid).entrance);
+    assert.ok(entrances.every(e => e < .2), 'no arrival skips its entrance');
+    for (let i = 1; i < entrances.length; i++) assert.ok(entrances[i] < entrances[i - 1], 'squad members land one after another');
+    assert.ok(summoned.every(enemy => view.foes.get(enemy.uid).sprite.alpha < 1));
+    assert.equal(view.portals.length, 5);
+    for (let i = 0; i < 40; i++) draw(1 / 60);
+    assert.ok(summoned.every(enemy => view.foes.get(enemy.uid).entrance === 1 && view.foes.get(enemy.uid).sprite.alpha === 1));
+    draw(.5);
+    assert.equal(view.portals.length, 0);
+    assert.equal(run.hash(), hash);
+    view.destroy();
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('all six boss skills release their signature visuals within the particle budget, headless and hash-stable', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const simple of [false, true]) for (const skill of ['mountainWave', 'rockFortify', 'venomVolley', 'demonBanner', 'soulRend', 'tribulationOrb']) {
+      const kind = skill === 'mountainWave' || skill === 'rockFortify' ? 'boss' : skill === 'venomVolley' || skill === 'demonBanner' ? 'caveKing' : 'heartDemon';
+      const { run, battle, view, enemy: boss, draw } = monsterScene(kind, .4);
+      view.setEffects(simple);
+      draw(.5);
+      Object.assign(boss, { castSkill: skill, castStartMs: battle.elapsedMs - 2000, breakUntil: battle.elapsedMs + 10 });
+      battle.events.length = 0;
+      battle.step(.05);
+      const release = battle.events.find(event => event.type === 'enemyRelease');
+      assert.equal(release?.skill, skill);
+      view.events(battle.events);
+      for (let i = 0; i < 20; i++) {
+        const hash = run.hash();
+        view.draw(portrait, .05, 0, null, true);
+        assert.equal(run.hash(), hash);
+        assert.ok(view.effects.activeParticles <= 156 && view.effects.activeImpacts <= 32);
+        assert.ok(view.budget.take(0) === 0 && view.budget.left >= 0);
+      }
+      assert.equal(view.skillFx.length, 0, 'skill visuals expire');
       view.destroy();
     }
   } finally { DOMAdapter.set(adapter); }

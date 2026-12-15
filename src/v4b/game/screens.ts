@@ -15,6 +15,7 @@ import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect, starter
 import { offerEntry, ultEntry, type Entry } from './loadout.js';
 import type { Stage } from './layout.js';
 import { DAO_MS, daoRank, type DaoEntry } from '../core/dao.js';
+import { clayBaseFrame } from './clay-motion.js';
 
 export type AddButton = (id: string, title: string, rect: Box, action: () => void, primary?: boolean) => void;
 export type Stats = { kills: number; combo: number; casts: number; dantian: number };
@@ -162,12 +163,12 @@ function fit(text: ReturnType<typeof label>, width: number) {
 }
 
 function signIcon(node: RunNode) {
-  if (node.id === 'n4_mountainLord') return 'en-boss';
-  if (node.id === 'n8_caveKing') return 'en-caveking';
+  if (node.id === 'n4_mountainLord') return clayBaseFrame('boss');
+  if (node.id === 'n8_caveKing') return clayBaseFrame('caveKing');
   if (!node.trait) return seals[node.kind][1];
   return ({
-    重甲压阵: 'en-golem', 疾影突进: 'en-bat', 后排施法: 'en-banner',
-    妖潮群聚: 'en-crow', 心魔封印: 'en-heartdemon', 首领渡劫: 'ic-thunder',
+    重甲压阵: clayBaseFrame('golem'), 疾影突进: clayBaseFrame('bat'), 后排施法: clayBaseFrame('banner'),
+    妖潮群聚: clayBaseFrame('crow'), 心魔封印: clayBaseFrame('heartDemon'), 首领渡劫: 'ic-thunder',
   })[node.trait];
 }
 

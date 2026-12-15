@@ -21,20 +21,37 @@ function offlineWidth(name) {
   if (name.startsWith('fx-clay-')) return 128;
   if (/^en-(boss|caveking|heartdemon)-pose-/.test(name)) return 160;
   if (/^en-[a-z]+-pose-/.test(name)) return 128;
-  if (/^en-[a-z]+-[a-z0-9]+\./.test(name)) return 160;
-  if (name === 'en-furnace.webp') return 192;
-  if (/^en-(boss|heartdemon|caveking)\./.test(name)) return 336;
   if (name.startsWith('en-')) return 224;
   return name === 'ui-clay-wheel.webp' ? 448 : 350;
 }
 
+// Explicit monster frame allowlist (mirrors CLAY_ACTIVE_MONSTER_FRAMES / CLAY_PREVIEW_ONLY_FRAMES in
+// src/v4b/game/clay-motion.ts; tests/v4b/theme-assets.test.mjs keeps the two in step). Every other `en-*`
+// source stays on disk but is not packed: the old Blender boss/furnace loops, the replaced base frames and
+// the charge/smash/hurt frames that agile mobs now act out procedurally.
+const pose = (kind, poses, forms = ['']) => forms.flatMap(form => poses.map(name => `en-${kind}-pose-${form}${name}`));
+export const MONSTER_FRAMES = Object.freeze({
+  live: Object.freeze([
+    ...['crow', 'fox', 'banner', 'golem', 'furnace'].flatMap(kind => pose(kind, ['walk'])),
+    ...pose('boss', ['walk', 'charge', 'smash', 'hurt'], ['', 'rage-']),
+    ...pose('caveking', ['walk', 'smash'], ['', 'rage-']),
+    ...pose('heartdemon', ['walk', 'smash'], ['', 'rage-']),
+    'en-bat',
+  ]),
+  previewOnly: Object.freeze([
+    ...pose('spiritboy', ['walk']), ...pose('lanternghost', ['walk', 'smash']), ...pose('burrower', ['walk', 'smash']),
+  ]),
+});
+
+/** Source sprites packed for a format: web adds the preview-only monsters for the motion bench. */
+export function packedSources(names, format = 'webp') {
+  const monsters = new Set([...MONSTER_FRAMES.live, ...(format === 'png' ? [] : MONSTER_FRAMES.previewOnly)]);
+  return names.filter(name => name.endsWith('.webp') && !name.startsWith('story-') &&
+    (!name.startsWith('en-') || monsters.has(path.basename(name, '.webp'))));
+}
+
 export async function buildAtlas(destination, format = 'webp') {
-  // The three design-only monsters are previewed on the web before their encounter logic ships.
-  // Keep the old production base frames, but don't pay again for the long boss loop on WeChat.
-  const desktopOnly = /^(?:en-(?:spiritboy|lanternghost|burrower)-pose-|en-boss-(?:[wci]\d|p2))/;
-  const files = (await readdir(source)).sort()
-    .filter(name => name.endsWith('.webp') && !name.startsWith('story-') &&
-      (format !== 'png' || !desktopOnly.test(name)))
+  const files = packedSources((await readdir(source)).sort(), format)
     .map(name => [name, path.join(source, name)]);
   const sprites = await Promise.all(files.map(async ([name, file]) => {
     const meta = await sharp(file).metadata();

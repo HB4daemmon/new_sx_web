@@ -12,8 +12,8 @@ import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platfo
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
-import { BattleView, ENEMY_ANIMATION_FRAMES } from './battle-view.js';
-import { CLAY_POSE_FRAMES } from './clay-motion.js';
+import { BattleView } from './battle-view.js';
+import { CLAY_ACTIVE_MONSTER_FRAMES, clayBaseFrame } from './clay-motion.js';
 import { CLAY_IMPACT_FRAMES } from '../render/clay-impact.js';
 import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
@@ -64,7 +64,7 @@ const SOUND_GAP: Partial<Record<Sound, number>> = {
 };
 const WHEEL_ART = ['fx-light', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
-const ENEMY_ART = ENEMY_IDS.map(id => `en-${id.toLowerCase()}`);
+const ENEMY_ART = ENEMY_IDS.map(clayBaseFrame);
 const BATTLE_ART = [
   ...WHEEL_ART, ...RELIC_ART, ...ENEMY_ART,
   'bg-dusk', 'bg-cave', 'bg-peak', 'hero', 'hero-cut', 'fx-cloud', 'prize', 'realm-jade', 'realm-gold',
@@ -76,6 +76,12 @@ const artFor: Record<Exclude<Scene, 'loading'>, string[]> = {
   event: ['bg-map', 'fx-cloud', 'ui-ingot', ...WHEEL_ART, ...RELIC_ART],
   tune: ['bg-map', ...WHEEL_ART, ...RELIC_ART], settlement: ['bg-peak', 'end-victory', 'end-defeat', ...WHEEL_ART, ...RELIC_ART],
 };
+function prefersReducedMotion() {
+  try {
+    const host = globalThis as { matchMedia?: (query: string) => { matches: boolean } };
+    return typeof host.matchMedia === 'function' && host.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch { return false; }
+}
 const CLAY_WHEEL = ['ui-clay-wheel', 'ui-socket', 'ui-active', 'ui-center', 'ui-tier'];
 function sceneArt(scene: Exclude<Scene, 'loading'>) {
   const ids = new Set(artFor[scene]);
@@ -85,7 +91,7 @@ function sceneArt(scene: Exclude<Scene, 'loading'>) {
   }
   if (combatScene(scene)) {
     ids.add('fx-sword');
-    for (const id of CLAY_POSE_FRAMES) ids.add(id);
+    for (const id of CLAY_ACTIVE_MONSTER_FRAMES) ids.add(id);
     for (const id of CLAY_IMPACT_FRAMES) ids.add(id);
   }
   if (combatScene(scene) || scene === 'map') ids.add('ui-ingot');
@@ -848,7 +854,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       if (visible && paused) app.render();
       let loaded: SceneAtlas;
       try {
-        loaded = await loadAtlas('atlas', wanted, combatScene(next) ? ENEMY_ANIMATION_FRAMES : undefined);
+        loaded = await loadAtlas('atlas', wanted);
       } catch (error) {
         console.error(error);
         if (version === generation) {
@@ -865,6 +871,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     if (combatScene(next) && !battleView && run && atlas) {
       battleView = new BattleView(atlas.textures, run, play);
       battleView.setEffects(simple);
+      // Low-spec graphics only trims particles; prefers-reduced-motion also stills sprite hops (web only).
+      battleView.setReducedMotion(prefersReducedMotion());
       backdrop.addChild(battleView.root);
       lift = next === 'battle' ? 0 : rewardLift(stage);
     }

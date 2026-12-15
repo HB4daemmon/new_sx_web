@@ -5,7 +5,8 @@ import { Battle, isFurnaceOverheat } from '../../build/v4b/core/battle.js';
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { createStreams, stateHash } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
-import { BattleView, ENEMY_ANIMATION_FRAMES } from '../../build/v4b/game/battle-view.js';
+import { BattleView } from '../../build/v4b/game/battle-view.js';
+import { clayTextureId } from '../../build/v4b/game/clay-motion.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 
 const full = art => ({ art, chargeMilli: 36_000 });
@@ -416,85 +417,63 @@ function headlessStage(t) {
   return makeStage({ width: 393, height: 790, safeArea: { left: 0, right: 393, top: 0, bottom: 790 } });
 }
 
-test('legacy mountain lord fallback plants its feet and casts over both idle loops without simulation writes', t => {
+test('the mountain lord and furnace read only clay frames; the retired Blender loops are never requested', t => {
   const stage = headlessStage(t);
   const run = new Run(11);
   const battle = run.battle = field();
-  const boss = battle.spawn('boss', 1, .424);
-  const frames = [...ENEMY_ANIMATION_FRAMES].filter(id => id.startsWith('en-boss'));
-  assert.equal(frames.length, 42);
-  const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
-  const view = new BattleView({ get: id => id.startsWith('en-boss-pose-') ? undefined : textures.get(id) ?? Texture.WHITE }, run, () => {});
+  const boss = battle.spawn('boss', 1, .3);
+  const furnace = battle.spawn('furnace', 0, .2);
+  const requested = new Set();
+  const view = new BattleView({ get: id => { requested.add(id); return Texture.WHITE; } }, run, () => {});
   t.after(() => view.destroy());
-  const current = (dt = 0) => {
-    const hash = run.hash();
-    view.draw(stage, dt, 0, null, true);
-    assert.equal(run.hash(), hash);
-    const sprite = view.foes.get(boss.uid).sprite;
-    assert.equal(sprite.rotation, 0);
-    return frames.find(id => textures.get(id) === sprite.texture);
-  };
-  const cycle = (count, fps, name) => {
-    const ids = Array.from({ length: count }, (_, i) => name(i));
-    const start = ids.indexOf(current());
-    assert.ok(start >= 0);
-    for (let i = 1; i <= count; i++) assert.equal(current(1 / fps), ids[(start + i) % count]);
-  };
-  cycle(16, 9.5, i => i ? `en-boss-w${i}` : 'en-boss');
-  boss.z = .425;
-  cycle(8, 6.5, i => `en-boss-i${i}`);
-  boss.hp = boss.maxHp * .5;
-  boss.z = .379;
-  assert.match(current(), /^en-boss(-w\d+)?$/);
-  boss.z = .38;
-  cycle(6, 8, i => i ? `en-boss-p2-${i}` : 'en-boss-p2');
-  boss.z = .43;
-  for (const hp of [boss.maxHp, boss.maxHp * .5]) {
-    Object.assign(boss, { hp, castSkill: 'mountainWave', castStartMs: 100, breakUntil: 2300 });
-    for (let i = 0; i < 12; i++) {
-      battle.elapsedMs = 100 + Math.round((i + .5) * 2200 / 12);
-      assert.equal(current(), `en-boss-c${i}`);
-    }
-    battle.elapsedMs = boss.breakUntil;
-    assert.match(current(), hp === boss.maxHp ? /^en-boss-i/ : /^en-boss-p2/);
+  for (let i = 0; i < 30; i++) {
+    if (i === 10) furnace.z = .6;
+    if (i === 20) Object.assign(boss, { castSkill: 'mountainWave', castStartMs: battle.elapsedMs, breakUntil: battle.elapsedMs + 2200 });
+    view.draw(stage, .05, 0, null, true);
   }
+  const monsters = [...requested].filter(id => id.startsWith('en-'));
+  assert.ok(monsters.includes(clayTextureId('boss', 'charge')) && monsters.includes(clayTextureId('furnace', 'walk')));
+  assert.deepEqual(monsters.filter(id => !/-pose-/.test(id)), []);
 });
 
-test('headless furnace cycles eight running and four boiling frames, freezes and falls back to the main frame', t => {
+test('the single-frame furnace boils faster when overheated, glows warm, freezes still and still blasts on the greatsword beat', t => {
   const stage = headlessStage(t);
   const run = new Run(11);
   run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
   const battle = run.battle = field([full('greatsword')]);
   const enemy = battle.spawn('furnace', 1, .12);
-  const frames = ['', '-r1', '-r2', '-r3', '-r4', '-r5', '-r6', '-r7', '-h0', '-h1', '-h2', '-h3']
-    .map(suffix => 'en-furnace' + suffix);
-  for (const id of frames.slice(1)) assert.ok(ENEMY_ANIMATION_FRAMES.has(id));
-  const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
+  const walk = new Texture({ source: Texture.WHITE.source });
   const sounds = [];
-  const view = new BattleView({ get: id => id.startsWith('en-') ? textures.get(id) : Texture.WHITE }, run, sound => sounds.push(sound));
+  const view = new BattleView({ get: id => id === clayTextureId('furnace', 'walk') ? walk : Texture.WHITE }, run,
+    sound => sounds.push(sound));
   t.after(() => view.destroy());
   const draw = dt => {
+    const hash = run.hash();
     view.draw(stage, dt, 0, null, true);
+    assert.equal(run.hash(), hash);
     return view.foes.get(enemy.uid).sprite;
   };
-  const sequence = (fps, count) => Array.from({ length: count }, () => draw(1 / fps).texture);
-  const main = textures.get(frames[0]);
-  assert.equal(draw(0).texture, main);
-  sequence(10, 8).forEach((texture, i) => assert.equal(texture, textures.get(frames[(i + 1) % 8])));
+  // One painted frame, yet the body keeps hopping and swaying every frame.
+  const sample = () => Array.from({ length: 40 }, () => { const s = draw(1 / 60); return [s.y, s.rotation, s.texture]; });
+  const cool = sample();
+  assert.ok(cool.every(([, , texture]) => texture === walk));
+  const spread = rows => Math.max(...rows.map(r => r[0])) - Math.min(...rows.map(r => r[0]));
+  assert.ok(spread(cool) > 2, 'the cool furnace hops');
+  const flips = rows => rows.slice(1).filter((r, i) => Math.sign(r[1]) !== Math.sign(rows[i][1])).length;
   enemy.z = .58;
-  const boiling = new Set(sequence(10, 4));
-  for (const id of frames.slice(8)) assert.ok(boiling.has(textures.get(id)));
+  assert.ok(isFurnaceOverheat(enemy));
+  const hot = sample();
+  assert.ok(flips(hot) >= flips(cool), 'overheat waddles at least as often');
+  assert.notEqual(draw(1 / 60).tint, 0xffffff);
   battle.hardControl(enemy, 1000);
   const { x, y, rotation } = draw(0);
   for (const simple of [true, false]) {
     view.setEffects(simple);
     const sprite = draw(.2);
-    assert.equal(sprite.texture, main);
+    assert.equal(sprite.texture, walk);
     assert.deepEqual([sprite.x, sprite.y, sprite.rotation], [x, y, rotation]);
   }
   enemy.controlledUntil = 0;
-  for (const id of frames.slice(8)) textures.delete(id);
-  assert.ok(sequence(10, 4).every(texture => texture === main));
   battle.spawn('furnace', 2, .4, 130);
   cast(battle);
   view.events(battle.drainEvents());

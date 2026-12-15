@@ -1,14 +1,15 @@
 import { Container, Sprite, Text } from 'pixi.js';
 import { BOSS_KINDS, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
-import { BANNER_CAST, BOSS_CAST, FIRE_MIN_Z, FOX_DASH } from '../core/content.js';
+import { BANNER_CAST, FIRE_MIN_Z, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
-import type { ArtId } from '../core/ids.js';
+import type { ArtId, BossSkillId } from '../core/ids.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import {
-  blade, fireLane, flashMark, greatsword, ImpactField, ParticleBudget, lightning, runeShield, shockwave, spiritOrb,
-  enemyOrb, lockReticle, lotusGuard, reflectedOrb, remainingMs, spriteEffect, timeCompass, type ImpactKind,
+  blade, breakSlash, dizzyStars, fireLane, flashMark, greatsword, ImpactField, impactStreaks, ParticleBudget, lightning,
+  runeShield, shockwave, smashArc, spiritOrb, summonPortal, enemyOrb, lockReticle, lotusGuard, reflectedOrb, remainingMs,
+  spriteEffect, timeCompass, type ImpactKind,
 } from '../render/effects.js';
 import { Lights } from '../render/lights.js';
 import { CLAY_IMPACTS, clayImpactPose } from '../render/clay-impact.js';
@@ -19,48 +20,13 @@ import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
 import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
-import { CLAY_PHASE_BOSSES, CLAY_POSE_ROSTER, clayMotion, clayPose, clayPoseFrame, clayStepDust, isClayMonster } from './clay-motion.js';
+import {
+  CLAY_BREAK_LANDINGS, CLAY_BREAK_SECONDS, CLAY_PHASE_BOSSES, batMotion, clayBaseFrame, clayBreakMotion, clayMotion,
+  clayPose, clayStepDust, clayTextureId, isClayMonster, type ClayPose, type ClayStep,
+} from './clay-motion.js';
 
-const CLAY_MONSTERS = new Set<string>(CLAY_POSE_ROSTER);
 const CLAY_PHASES = new Set<string>(CLAY_PHASE_BOSSES);
 
-type AnimationLoop = { frames: string[]; fps: number };
-type EnemyAnimation = {
-  run: AnimationLoop;
-  idle?: AnimationLoop;
-  hot?: AnimationLoop & { active: (enemy: Enemy) => boolean };
-  cast?: readonly string[];
-  phase2?: string | AnimationLoop;
-};
-const ANIMATIONS: Partial<Record<Enemy['kind'], EnemyAnimation>> = {
-  furnace: {
-    run: {
-      frames: ['en-furnace', 'en-furnace-r1', 'en-furnace-r2', 'en-furnace-r3',
-        'en-furnace-r4', 'en-furnace-r5', 'en-furnace-r6', 'en-furnace-r7'],
-      fps: 10,
-    },
-    hot: {
-      frames: ['en-furnace-h0', 'en-furnace-h1', 'en-furnace-h2', 'en-furnace-h3'],
-      fps: 10,
-      active: isFurnaceOverheat,
-    },
-  },
-  boss: {
-    run: {
-      frames: Array.from({ length: 16 }, (_, i) => i ? `en-boss-w${i}` : 'en-boss'),
-      fps: 9.5,
-    },
-    idle: { frames: Array.from({ length: 8 }, (_, i) => `en-boss-i${i}`), fps: 6.5 },
-    cast: Array.from({ length: 12 }, (_, i) => `en-boss-c${i}`),
-    phase2: {
-      frames: Array.from({ length: 6 }, (_, i) => i ? `en-boss-p2-${i}` : 'en-boss-p2'),
-      fps: 8,
-    },
-  },
-};
-export const ENEMY_ANIMATION_FRAMES = new Set(Object.values(ANIMATIONS).flatMap(({ run, idle, hot, cast, phase2 }) =>
-  [...run.frames, ...(idle?.frames ?? []), ...(hot?.frames ?? []), ...(cast ?? []),
-    ...(typeof phase2 === 'string' ? [phase2] : phase2?.frames ?? [])]));
 const SIZE: Record<Enemy['kind'], number> = {
   crow: BASE_ENEMIES.crow.size, bat: BASE_ENEMIES.bat.size, fox: BASE_ENEMIES.fox.size,
   golem: BASE_ENEMIES.golem.size, banner: BASE_ENEMIES.banner.size, boss: BASE_ENEMIES.boss.size,
@@ -73,6 +39,20 @@ const ORB_SECONDS = .42;
 const LOCK_SNAP_SECONDS = .22;
 /** Presentation-only pose holds (s): the release smash and the hit reaction. */
 const RELEASE_HOLD = .3;
+/** Spawn pop-in (s) and the stagger between members of one summoned squad (s). */
+const ENTRANCE_SECONDS = .34;
+const SQUAD_STAGGER = .045;
+const FURNACE_HEAVE_Z = .9;
+const PORTAL_SECONDS = .75;
+const SKILL_FX_SECONDS = .95;
+/** Local pose hold at the instant a boss smash connects (s); never stalls the simulation. */
+const IMPACT_HOLD = .07;
+/** Ground rune colours per summon source. */
+const PORTAL_TONE: Record<BossSkillId | 'banner' | 'boss' | 'caveKing' | 'heartDemon', string> = {
+  rockFortify: '#e0a43a', demonBanner: '#a46be8', tribulationOrb: '#c9a8ff', banner: '#6ff2c8',
+  mountainWave: '#e0a43a', venomVolley: '#7ccf5a', soulRend: '#d2475f',
+  boss: '#e0a43a', caveKing: '#a46be8', heartDemon: '#c9a8ff',
+};
 /** Clay pose frames are 384px with ~16px transparent foot padding (import-clay-motion.mjs). */
 const CLAY_FOOT = .958;
 const JADE = '#70edbc';
@@ -97,7 +77,15 @@ const INK_TINT: Record<Enemy['kind'], string> = {
 };
 type EnemySprite = { sprite: Sprite; kind: Enemy['kind']; entrance: number; trailingHp: number; squeeze: number; force: number; flash: number;
   tumble: number; kick: number; hurt: number; hurtMax: number; release: number; ascended: boolean; transform: number;
-  wasDashing: boolean; wasFrozen: boolean };
+  wasDashing: boolean; wasFrozen: boolean;
+  /** Battle ms when a break/interrupt stagger began (presentation only); −∞ when none. */
+  staggerMs: number; staggerSide: number; castSkill: BossSkillId | null; releaseSkill: BossSkillId | null;
+  /** Local impact hold (s) and whether this release still owes one. */
+  hold: number; holdArmed: boolean;
+  /** Smoothed forward speed (z per battle ms) for planting stomps. */
+  lastZ: number; lastMs: number; vz: number };
+type Portal = { uid: number; summoner: number | null; lane: number; color: string; age: number; x: number; y: number; r: number; puffed: boolean };
+type SkillFx = { skill: BossSkillId; uid: number; age: number; x: number; y: number; w: number; h: number; side: number };
 type Orb = Point & { age: number; wave: number; color: string };
 type NumberFx = Point & { heavy: boolean; side: number; age: number; text: Text };
 type Leg = SlotIndex | 'dantian' | 'pipe' | 'abacus';
@@ -161,6 +149,17 @@ export class BattleView {
   private nextNumber = 0;
   private rainActive = false;
   private simple = false;
+  /** prefers-reduced-motion. Unlike the low-spec `simple` mode, this also stills sprite hops and tilts. */
+  private reduced = false;
+  /** Presentation clock for enemy gaits and shot spin; held still during 紫霄时停. */
+  private gaitClock = 0;
+  private readonly portals: Portal[] = [];
+  private readonly skillFx: SkillFx[] = [];
+  /** Entrance delay (s) for members of a summoned squad, keyed by uid until their sprite exists. */
+  private readonly entranceDelay = new Map<number, number>();
+  /** 九转开炉: crucible ring age and the spirit beads flying from its victims to the gate shield. */
+  private crucible = 9;
+  private readonly crucibleBeads: (Point & { age: number })[] = [];
   private readonly beads: Bead[] = Array.from({ length: 24 }, () =>
     ({ from: 0, to: 0, age: 1, received: 0, voided: 0, fast: false }));
   private nextBead = 0;
@@ -271,6 +270,7 @@ export class BattleView {
   }
 
   setEffects(simple: boolean) { this.simple = simple; }
+  setReducedMotion(reduced: boolean) { this.reduced = reduced; }
 
   // Repeat taps still give visual feedback without changing the authoritative lock.
   snapLock() { this.lastLockId = null; }
@@ -380,11 +380,6 @@ export class BattleView {
     const y = vis ? vis.sprite.y - vis.sprite.height * .46 : p.y - 20;
     const at = { x, y };
     if (event.type === 'furnaceBlast') {
-      const blastPose = this.atlas.get(clayPoseFrame('furnace', 'smash'));
-      if (vis && !event.fizzled && vis.sprite.visible && blastPose && blastPose !== this.atlas.get('en-furnace')) {
-        vis.sprite.texture = blastPose;
-        vis.release = RELEASE_HOLD;
-      }
       if (event.fizzled) {
         this.effects.burst(at, 42, 'ring', '#b8f4ff', false, this.simple);
         if (!this.simple) this.effects.scatter(at, 'dust', 7, '#e4faff', 65, 5, -Math.PI / 2);
@@ -405,10 +400,11 @@ export class BattleView {
           this.effects.scatter(at, 'spark', 4, C.paperHi, 200, 3);
         }
         vis.wasFrozen = false;
-        if (isClayMonster(event.kind) && CLAY_MONSTERS.has(event.kind)) {
-          vis.sprite.texture = this.atlas.get(clayPoseFrame(event.kind, 'hurt', vis.ascended)) ??
-            this.atlas.get(clayPoseFrame(event.kind, 'hurt')) ?? vis.sprite.texture;
+        if (isClayMonster(event.kind)) {
+          vis.sprite.texture = this.atlas.get(clayTextureId(event.kind, 'hurt', vis.ascended)) ??
+            this.atlas.get(clayTextureId(event.kind, 'hurt')) ?? vis.sprite.texture;
         }
+        if (event.src === 'jiuzhuan' && this.crucibleBeads.length < 6) this.crucibleBeads.push({ x, y, age: 0 });
         vis.tumble = event.kind === 'furnace' ? 0 : .75;
         vis.kick = (event.uid % 2 ? 1 : -1) * (delayed || event.src === 'thunder' ? 1.5 : 1);
       }
@@ -451,12 +447,19 @@ export class BattleView {
     }
     if (vis) {
       vis.flash = .055;
-      vis.hurt = vis.hurtMax = h >= 2 ? .28 : .14;
-      if (vis.kind === 'golem' && event.armorBroken && !this.simple) {
-        this.effects.scatter(at, 'shard', 10, '#b79d69', 265, 5, -Math.PI / 2);
+      // Only heavy hits swap to the hurt pose. Rapid light hits squeeze the current pose, so a flight of swords
+      // never cancels a boss's charge or smash.
+      const heavy = h >= 2 || event.armorBroken;
+      if (heavy) vis.hurt = vis.hurtMax = .28;
+      // Pearl / 镇碑 freeze is ice, not a stagger, even when it also breaks a cast in the same instant.
+      if (event.src === 'pearl' || event.src === 'sealCrush') vis.staggerMs = -Infinity;
+      if (vis.kind === 'golem' && !this.simple) {
+        // Celadon rune chips when a shield layer shatters; bronze stone when the armor itself breaks.
+        if (event.shieldRemaining === 0) this.effects.scatter(at, 'shard', 9, '#7fe3c4', 240, 4.5, -Math.PI / 2);
+        if (event.armorBroken) this.effects.scatter(at, 'shard', 10, '#b79d69', 265, 5, -Math.PI / 2);
       }
       vis.squeeze = .17;
-      vis.force = Math.min(1, .62 + h * .22);
+      vis.force = heavy ? Math.min(1, .62 + h * .22) : .38 + h * .1;
       if (h >= 2) {
         vis.tumble = .32;
         vis.kick = event.lane === 0 ? -1 : event.lane === 2 ? 1 : event.uid % 2 ? -1 : 1;
@@ -623,24 +626,45 @@ export class BattleView {
           }
           break;
         }
+        case 'spawn': {
+          const summoner = event.summonerUid ?? null;
+          if (event.source === 'boss' || event.source === 'banner' || event.source === 'reinforce') {
+            const caller = summoner === null ? undefined : beat?.enemies.find(enemy => enemy.uid === summoner);
+            const tone = event.skill ? PORTAL_TONE[event.skill] : event.source === 'banner' ? PORTAL_TONE.banner :
+              caller && caller.kind in PORTAL_TONE ? PORTAL_TONE[caller.kind as 'boss'] : PORTAL_TONE.boss;
+            const squad = this.portals.filter(portal => portal.summoner === summoner && portal.age === 0).length;
+            this.entranceDelay.set(event.uid, squad * SQUAD_STAGGER);
+            if (this.portals.length >= 10) this.portals.shift();
+            this.portals.push({ uid: event.uid, summoner, lane: event.lane, color: tone, age: 0, x: NaN, y: NaN, r: 0, puffed: false });
+          }
+          break;
+        }
         case 'interruptReward':
+          this.staggerStart(event.uid, beat);
           this.stamp(COPY.statuses.breakReward, 52);
           this.shake(.55, .07);
           this.screen('#ffe575', .16);
           this.play('greatsword', true, 70);
           break;
-        case 'bossSkill':
+        case 'bossSkill': {
+          const vis = this.foes.get(event.uid);
+          if (vis) vis.castSkill = event.skill;
           this.play('drum', true, 30);
           break;
+        }
         case 'enemyRelease': {
           const vis = this.foes.get(event.uid);
-          if (vis && isClayMonster(vis.kind) && CLAY_MONSTERS.has(vis.kind)) {
-            const release = this.atlas.get(clayPoseFrame(vis.kind, 'smash', vis.ascended)) ??
-              this.atlas.get(clayPoseFrame(vis.kind, 'smash'));
-            if (release && release !== this.atlas.get(`en-${vis.kind.toLowerCase()}`)) {
-              vis.release = RELEASE_HOLD;
-              vis.sprite.texture = release;
+          if (vis && (isClayMonster(vis.kind) || vis.kind === 'bat')) {
+            vis.release = RELEASE_HOLD;
+            vis.hold = 0;
+            const skill = event.skill ?? vis.castSkill;
+            vis.castSkill = null;
+            vis.releaseSkill = skill ?? null;
+            vis.holdArmed = BOSS_KINDS.includes(vis.kind);
+            if (isClayMonster(vis.kind)) {
+              vis.sprite.texture = this.atlas.get(clayTextureId(vis.kind, 'smash', vis.ascended)) ?? vis.sprite.texture;
             }
+            if (skill) this.releaseSkill(skill, event.uid, vis);
           }
           break;
         }
@@ -714,6 +738,11 @@ export class BattleView {
                 this.screen('#fff09a', .18);
               } else if (key === 'zixiao') {
                 this.screen('#e3c8ff', .14);
+              } else if (key === 'jiuzhuan') {
+                // 九转开炉: a golden-cinnabar crucible ring bursts over the field.
+                this.crucible = 0;
+                this.effects.burst({ x: L.cx, y: (L.horizonY + L.lineY) * .55 }, 140, 'fire', '#ff9c38', true, this.simple);
+                this.screen('#ffd08a', .14);
               }
               this.shake(.55, .08);
               this.play('ultimate', true);
@@ -722,6 +751,7 @@ export class BattleView {
           }
           break;
         case 'break':
+          this.staggerStart(event.uid, beat);
           this.stamp(COPY.stamps.breakThrough, 66);
           this.shake(.7);
           break;
@@ -747,6 +777,223 @@ export class BattleView {
           break;
       }
     }
+  }
+
+  /** Break / interrupt: a dizzy stagger, never an ice block. A pearl hit in the same batch cancels it. */
+  private staggerStart(uid: number, beat: Battle | null | undefined) {
+    const vis = this.foes.get(uid);
+    const now = beat?.elapsedMs ?? 0;
+    if (!vis || now - vis.staggerMs < 50) return;
+    vis.staggerMs = now;
+    vis.staggerSide = uid % 2 ? -1 : 1;
+    vis.flash = Math.max(vis.flash, .09);
+    vis.hurt = vis.release = 0;
+    if (!this.simple) {
+      const at = { x: vis.sprite.x, y: vis.sprite.y - vis.sprite.height * .46 };
+      this.effects.scatter(at, 'spark', 8, '#e8fbff', 340, 3.5);
+    }
+  }
+
+  /** Release-instant cues of the six boss skills; their timed visuals are drawn from `skillFx`. */
+  private releaseSkill(skill: BossSkillId, uid: number, vis: EnemySprite) {
+    const { sprite } = vis;
+    const fx: SkillFx = { skill, uid, age: 0, x: sprite.x, y: sprite.y, w: sprite.width, h: sprite.height,
+      side: uid % 2 ? -1 : 1 };
+    if (this.skillFx.length >= 6) this.skillFx.shift();
+    this.skillFx.push(fx);
+    const body = { x: fx.x, y: fx.y - fx.h * .5 };
+    if (skill === 'mountainWave') {
+      this.shake(.42);
+      if (!this.simple) this.effects.scatter({ x: fx.x, y: fx.y }, 'dust', 12, '#e0b07a', 210, 6, -Math.PI / 2);
+    } else if (skill === 'rockFortify') {
+      this.effects.burst(body, 90, 'ring', '#e0a43a', true, this.simple);
+      this.play('clank');
+    } else if (skill === 'venomVolley') {
+      this.effects.burst(body, 64, 'venom', '#67c954', false, this.simple);
+    } else if (skill === 'demonBanner') {
+      this.effects.burst(body, 96, 'ring', '#a46be8', true, this.simple);
+    } else if (skill === 'soulRend') {
+      if (!this.simple) this.effects.scatter(body, 'ink', 8, '#911130', 220, 4);
+    } else {
+      this.effects.burst(body, 88, 'ring', '#c9a8ff', true, this.simple);
+    }
+  }
+
+  /** Summon portals, the timed visuals of released boss skills and the 九转开炉 crucible. Returns trail sprites used. */
+  private drawSummons(g: ReturnType<typeof batch>, glow: ReturnType<typeof batch>, ground: ReturnType<typeof batch>,
+    dt: number, L: Stage['layout'], ghosts: number) {
+    const beat = this.run.battle;
+    for (let i = this.portals.length - 1; i >= 0; i--) {
+      const portal = this.portals[i];
+      portal.age += dt;
+      const t = portal.age / PORTAL_SECONDS;
+      if (t >= 1) { this.portals.splice(i, 1); continue; }
+      const enemy = beat?.enemies.find(foe => foe.uid === portal.uid);
+      if (enemy || Number.isNaN(portal.x)) {
+        const at = project(L, enemy?.lane ?? portal.lane, enemy?.z ?? .15);
+        portal.x = at.x;
+        portal.y = at.y;
+        portal.r = Math.max(20, SIZE[enemy?.kind ?? 'crow'] * at.s * .55);
+      }
+      summonPortal(ground, glow, portal.x, portal.y, portal.r, t, portal.color, this.simple ? 0 : this.budget.take(6), this.simple);
+      const caller = portal.summoner === null ? undefined : this.foes.get(portal.summoner);
+      if (caller && t < .45) {
+        // An energy wisp from the summoner down to the rune.
+        const fx0 = caller.sprite.x, fy0 = caller.sprite.y - caller.sprite.height * .6;
+        const a = 1 - t / .45, mx = (fx0 + portal.x) / 2, my = Math.min(fy0, portal.y) - 30;
+        if (!this.simple) glow.moveTo(fx0, fy0).quadraticCurveTo(mx, my, portal.x, portal.y - 6)
+          .stroke({ color: portal.color, width: 7, alpha: .28 * a, cap: 'round' });
+        g.moveTo(fx0, fy0).quadraticCurveTo(mx, my, portal.x, portal.y - 6)
+          .stroke({ color: portal.color, width: 2.2, alpha: .85 * a, cap: 'round' })
+          .moveTo(fx0, fy0).quadraticCurveTo(mx, my, portal.x, portal.y - 6)
+          .stroke({ color: C.paperHi, width: .9, alpha: a, cap: 'round' });
+      }
+      if (!portal.puffed && t >= .22) {
+        portal.puffed = true;
+        if (!this.simple) this.effects.scatter({ x: portal.x, y: portal.y - 3 }, 'dust', 6, '#e2c9a0', 120, 4, -Math.PI / 2);
+      }
+    }
+    for (let i = this.skillFx.length - 1; i >= 0; i--) {
+      const fx = this.skillFx[i];
+      fx.age += dt;
+      if (fx.age >= SKILL_FX_SECONDS) { this.skillFx.splice(i, 1); continue; }
+      const vis = this.foes.get(fx.uid);
+      if (vis) Object.assign(fx, { x: vis.sprite.x, y: vis.sprite.y, w: vis.sprite.width, h: vis.sprite.height });
+      const { x, y, w, h, age, side } = fx, life = 1 - age / SKILL_FX_SECONDS, cy = y - h * .48;
+      switch (fx.skill) {
+        case 'mountainWave': {
+          // Scheme 1: four-layer cinnabar-gold arc, contact flash, burst lines and a ground shockwave.
+          smashArc(g, x, y, h, age / .5, side);
+          const k = h / 202, ix = x - 45 * k * side, iy = y + 18 * k;
+          const hit = (age - .15) / .6;
+          if (hit >= 0 && hit < 1) {
+            const a = Math.sqrt(hit);
+            if (!this.simple) glow.circle(ix, iy - 8, w * .4).fill({ color: '#ff7c00', alpha: Math.max(0, 1 - hit * 2) * .6 });
+            shockwave(ground, ix, iy, w * (.3 + 1.1 * a), .24, '#ff8010', 1 - hit, 7);
+            impactStreaks(g, ix, iy - 6, 8, w * (.55 + .5 * a), this.simple ? 8 : 8 + this.budget.take(10), '#ffeda3',
+              Math.max(0, 1 - hit * 3));
+            if (hit < .3) flashMark(g, ix, iy - 10, 26 * k + 8, '#ffffe2', 1 - hit / .3);
+          }
+          break;
+        }
+        case 'rockFortify': {
+          for (let j = 0; j < 3; j++) {
+            const u = (age - j * .12) / .55;
+            if (u > 0 && u < 1) shockwave(ground, x, y - 4, w * (.35 + 1.1 * u), .3, '#e0a43a', 1 - u, 6);
+          }
+          // Shield runes snap inward onto the boss.
+          const snap = Math.min(1, age / .32), r = w * (1.25 - .72 * snap * snap * (3 - 2 * snap));
+          const a = age < .32 ? .5 + .5 * snap : life * 1.4;
+          for (let j = 0; j < 8; j++) {
+            const ang = j * Math.PI / 4 + age * 2;
+            g.regularPoly(x + Math.cos(ang) * r, cy + Math.sin(ang) * r * .62, 5, 4, ang)
+              .fill({ color: j % 2 ? '#ffd46a' : '#68ffdf', alpha: Math.min(1, a) }).stroke({ color: '#5a3418', width: 1, alpha: Math.min(1, a) });
+          }
+          if (age > .3) g.ellipse(x, cy, r, r * .62).stroke({ color: '#68ffdf', width: 2.5, alpha: Math.min(1, life * 1.4) });
+          break;
+        }
+        case 'venomVolley': {
+          const bubbles = this.simple ? 5 : 5 + this.budget.take(9);
+          for (let j = 0; j < bubbles; j++) {
+            const u = (age * 1.7 + j / bubbles) % 1, hand = j % 2 ? -1 : 1;
+            const bx = x + hand * w * .28 + Math.sin(j * 3 + u * 6) * w * .07, by = y - h * .5 - u * h * .38;
+            const r = (2.5 + 3.5 * Math.sin(u * Math.PI)) * Math.max(.7, h / 160);
+            g.circle(bx, by, r).fill({ color: '#3f9a3a', alpha: .75 * (1 - u) * life })
+              .circle(bx - r * .3, by - r * .3, r * .35).fill({ color: '#d7f27a', alpha: (1 - u) * life });
+          }
+          break;
+        }
+        case 'demonBanner': {
+          for (let j = 0; j < 3; j++) {
+            const u = age * 1.6 - j * .2;
+            if (u <= 0 || u >= 1) continue;
+            const ry = h * (.3 + .32 * u), rx = w * (.42 + .6 * u);
+            g.ellipse(x, cy + Math.sin(u * 9 + j) * 3, rx, ry).stroke({ color: j % 2 ? '#57d6a6' : '#a46be8', width: 3.5, alpha: 1 - u });
+          }
+          const u = age / .75;
+          if (u < 1) {
+            const my = (L.horizonY + L.lineY) * .52;
+            g.ellipse(x, my, L.cx * 1.25 * u + 20, (L.lineY - L.horizonY) * .42 * u + 6)
+              .stroke({ color: '#ff4238', width: 4, alpha: .8 * (1 - u) })
+              .ellipse(x, my, L.cx * 1.25 * u + 20, (L.lineY - L.horizonY) * .42 * u + 6)
+              .stroke({ color: '#ffd0b8', width: 1.3, alpha: .8 * (1 - u) });
+          }
+          break;
+        }
+        case 'soulRend': {
+          // Twin translucent mirror clones split outward from the body.
+          if (vis) for (const dir of [-1, 1]) {
+            const clone = this.trails.children[ghosts++] ?? this.trails.addChild(new Sprite(vis.sprite.texture));
+            clone.texture = vis.sprite.texture;
+            clone.anchor.set(.5, vis.sprite.anchor.y);
+            clone.position.set(x + dir * w * .55 * Math.min(1, age / .4) ** .7, y - 4 * Math.sin(Math.min(1, age / .4) * Math.PI));
+            clone.scale.set(vis.sprite.scale.x * (dir < 0 ? -1 : 1), vis.sprite.scale.y);
+            clone.rotation = dir * .08;
+            clone.tint = dir < 0 ? '#c23a5a' : '#7c4bd8';
+            clone.alpha = .5 * life;
+            clone.visible = true;
+          }
+          if (age < .25) impactStreaks(g, x, cy, w * .15, w * .45, 6, '#ff4d56', 1 - age / .25, fx.uid);
+          break;
+        }
+        case 'tribulationOrb': {
+          const snap = Math.min(1, age / .35), r = w * (1.4 - .9 * snap * snap * (3 - 2 * snap));
+          for (let j = 0; j < 10; j++) {
+            const ang = j * Math.PI / 5 - age * 3, px = x + Math.cos(ang) * r, py = cy + Math.sin(ang) * r * .6;
+            g.poly([px, py - 7, px + 3, py, px, py + 7, px - 3, py], true)
+              .fill({ color: j % 2 ? '#e8dcff' : '#ffe7a0', alpha: Math.min(1, life * 1.6) })
+              .stroke({ color: '#7a5bd0', width: 1, alpha: Math.min(1, life * 1.6) });
+          }
+          // A golden-violet beam links the boss to the thunder cloud it just hastened.
+          const clouds = beat?.clouds ?? [];
+          let target: Sprite | undefined, soonest = Infinity;
+          clouds.forEach((cloud, j) => {
+            if (cloud.status === 'gathering' && cloud.strikeMs < soonest && this.clouds[j]?.visible) {
+              soonest = cloud.strikeMs;
+              target = this.clouds[j];
+            }
+          });
+          if (target && age < .8) {
+            const a = 1 - age / .8, tx = target.x, ty = target.y + 12, hx = x, hy = y - h * .92;
+            const mx = (tx + hx) / 2 + Math.sin(age * 40) * 6, my = (ty + hy) / 2;
+            if (!this.simple) glow.moveTo(hx, hy).lineTo(mx, my).lineTo(tx, ty).stroke({ color: '#b58bff', width: 12, alpha: .3 * a, cap: 'round' });
+            g.moveTo(hx, hy).lineTo(mx, my).lineTo(tx, ty).stroke({ color: '#ffd46a', width: 3.4, alpha: a, cap: 'round', join: 'round' })
+              .moveTo(hx, hy).lineTo(mx, my).lineTo(tx, ty).stroke({ color: C.paperHi, width: 1.2, alpha: a, cap: 'round', join: 'round' });
+            flashMark(g, tx, ty, 10 + 8 * a, '#ffe7a0', a);
+          }
+          break;
+        }
+      }
+    }
+    if (this.crucible < .8) {
+      // 九转开炉: a golden-cinnabar crucible ring bursts open over the field.
+      const u = this.crucible / .8, cx = L.cx, cy = (L.horizonY + L.lineY) * .55;
+      shockwave(g, cx, cy, 40 + 170 * Math.sqrt(u), .42, '#ff9c38', 1 - u, 7);
+      shockwave(g, cx, cy, 24 + 110 * Math.sqrt(u), .42, '#ffd36a', 1 - u, 4);
+      for (let j = 0; j < 8; j++) {
+        const a = j * Math.PI / 4 + u * 1.5, r = 40 + 170 * Math.sqrt(u);
+        flashMark(g, cx + Math.cos(a) * r, cy + Math.sin(a) * r * .42, 9 * (1 - u) + 2, j % 2 ? '#ff6b24' : '#ffe59a', 1 - u);
+      }
+      this.crucible += dt;
+    }
+    const gate = { x: L.cx, y: L.lineY - 8 };
+    for (let i = this.crucibleBeads.length - 1; i >= 0; i--) {
+      const bead = this.crucibleBeads[i];
+      bead.age += dt;
+      const t = bead.age / .55;
+      if (t >= 1) {
+        this.crucibleBeads.splice(i, 1);
+        this.effects.burst(gate, 34, 'ring', '#ffcf6a', false, this.simple);
+        continue;
+      }
+      // Warm spirit beads arc down to the gate shield.
+      const arc = Math.sin(t * Math.PI), e = t * t * (3 - 2 * t);
+      const bx = bead.x + (gate.x - bead.x) * e + (bead.x < gate.x ? -1 : 1) * 26 * arc, by = bead.y + (gate.y - bead.y) * e - 40 * arc;
+      if (!this.simple) this.lights.add(bx, by, 40, 40, '#ffb24a', .8);
+      g.circle(bx, by, 6).fill({ color: '#ff9c38', alpha: .45 }).circle(bx, by, 3.6).fill('#ffe59a');
+      flashMark(g, bx, by, 8, C.paperHi, .9);
+    }
+    return ghosts;
   }
 
   private passiveHeadline(art: ArtId, milestone: 5 | 8) {
@@ -817,6 +1064,8 @@ export class BattleView {
       dt *= .3;
     }
     this.clock += dt;
+    // 紫霄时停 holds every gait and shot spin mid-pose.
+    if (!remainingMs(this.run.battle, 'timeStopUntil')) this.gaitClock += dt;
     this.trauma = Math.max(0, this.trauma - raw * 3.3);
     this.flash = Math.max(0, this.flash - raw * 5);
     this.darken = Math.max(0, this.darken - raw * 1.2);
@@ -1030,6 +1279,7 @@ export class BattleView {
     const live = new Set<number>();
     const foes = [...(beat?.enemies ?? [])].sort((a, b) => a.z - b.z);
     const now = beat?.elapsedMs ?? 0;
+    const gait = this.gaitClock;
     let ghostCount = 0;
     let cages = 0;
     let flashing = 0;
@@ -1038,105 +1288,137 @@ export class BattleView {
       live.add(enemy.uid);
       let vis = this.foes.get(enemy.uid);
       if (!vis) {
-        const sprite = image(this.mobs, this.atlas, `en-${enemy.kind.toLowerCase()}`, 0, 0, 1, 1);
+        const sprite = image(this.mobs, this.atlas, clayBaseFrame(enemy.kind), 0, 0, 1, 1);
         sprite.anchor.set(.5, 1);
-        vis = { sprite, kind: enemy.kind, entrance: 0, trailingHp: enemy.hp / enemy.maxHp, squeeze: 0, force: 0, flash: 0,
-          tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0, wasDashing: false,
-          wasFrozen: false };
+        const delay = this.entranceDelay.get(enemy.uid) ?? 0;
+        this.entranceDelay.delete(enemy.uid);
+        // Every arrival pops in from zero, wherever it spawns; squads called together land one after another.
+        vis = { sprite, kind: enemy.kind, entrance: -delay / ENTRANCE_SECONDS, trailingHp: enemy.hp / enemy.maxHp,
+          squeeze: 0, force: 0, flash: 0, tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0,
+          wasDashing: false, wasFrozen: false, staggerMs: -Infinity, staggerSide: 1, castSkill: enemy.castSkill,
+          releaseSkill: null, hold: 0, holdArmed: false, lastZ: enemy.z, lastMs: now, vz: 0 };
         this.foes.set(enemy.uid, vis);
       }
       const { sprite } = vis;
-      const frozen = enemy.controlledUntil > now;
-      const animation = ANIMATIONS[enemy.kind];
-      const hot = !frozen && animation?.hot?.active(enemy) ? animation.hot : undefined;
-      let motion;
+      const clay = isClayMonster(enemy.kind);
+      const controlled = enemy.controlledUntil > now;
+      const staggerAge = (now - vis.staggerMs) / 1000;
+      const staggering = staggerAge >= 0 && staggerAge < CLAY_BREAK_SECONDS;
+      // Only pearl / 镇碑 control is ice. A broken or interrupted enemy staggers instead.
+      const frozen = controlled && !staggering;
+      const overheat = !frozen && isFurnaceOverheat(enemy);
+      const dash = enemy.dashUntil > now;
+      let motion: ClayStep | undefined;
       let dust: ReturnType<typeof clayStepDust> | undefined;
       let charging = -1;
-      if (isClayMonster(enemy.kind) && CLAY_MONSTERS.has(enemy.kind)) {
-        const base = this.atlas.get(`en-${enemy.kind.toLowerCase()}`);
-        const rage = CLAY_PHASES.has(enemy.kind) ? this.atlas.get(clayPoseFrame(enemy.kind, 'walk', true)) : undefined;
-        if (rage && rage !== base && enemy.hp <= enemy.maxHp * .5 && !vis.ascended) {
+      let pose: ClayPose = 'walk';
+      if (isClayMonster(enemy.kind)) {
+        if (CLAY_PHASES.has(enemy.kind) && enemy.hp <= enemy.maxHp * .5 && !vis.ascended) {
           vis.ascended = true;
           vis.transform = .44;
         }
-        const dash = enemy.dashUntil > now;
+        if (enemy.kind === 'fox' && vis.wasDashing !== dash && !this.simple) {
+          // Kick-up dust on launch and on braking.
+          const at = project(L, enemy.lane, enemy.z);
+          this.effects.scatter({ x: at.x, y: at.y - 4 }, 'dust', 6, '#e2b27c', dash ? 170 : 120, 4.5 * Math.max(.6, at.s),
+            -Math.PI / 2);
+        }
         if (enemy.kind === 'fox' && vis.wasDashing && !dash && (frozen || enemy.slowUntil > now)) {
           vis.hurt = vis.hurtMax = .28;
         }
-        vis.wasDashing = dash;
         const chargeProgress = enemy.kind === 'fox' && enemy.breakUntil <= now
           ? 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs
           : (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
-        const pose = clayPose({ kind: enemy.kind, now, frozen, slow: enemy.slowUntil > now,
+        pose = clayPose({ kind: enemy.kind, now, frozen, slow: enemy.slowUntil > now,
           breakUntil: enemy.breakUntil, nextActionMs: enemy.nextActionMs, dashUntil: enemy.dashUntil,
-          overheat: isFurnaceOverheat(enemy), hit: vis.hurt > 0, release: vis.release > 0 });
-        const texture = this.atlas.get(clayPoseFrame(enemy.kind, pose, vis.ascended)) ??
-          this.atlas.get(clayPoseFrame(enemy.kind, pose));
-        if (texture && texture !== base) {
-          sprite.texture = texture;
-          const progress = pose === 'smash' ? dash ? 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs :
-            1 - vis.release / RELEASE_HOLD : pose === 'hurt' ? 1 - vis.hurt / Math.max(.001, vis.hurtMax) : chargeProgress;
-          motion = clayMotion(pose, this.clock, enemy.uid, frozen, this.simple, enemy.kind, progress, vis.ascended);
-          dust = clayStepDust(pose, this.clock, enemy.uid, enemy.kind, frozen, this.simple);
-          charging = pose === 'charge' ? Math.max(0, Math.min(1, progress)) : -1;
+          hit: vis.hurt > 0, release: vis.release > 0, stagger: staggering });
+        sprite.texture = this.atlas.get(clayTextureId(enemy.kind, pose, vis.ascended)) ??
+          this.atlas.get(clayTextureId(enemy.kind, pose)) ?? sprite.texture;
+        // 抛身炸炉: over the last stretch to the gate the furnace heaves itself forward into the blast.
+        const heave = enemy.kind === 'furnace' && pose === 'walk' && !frozen && enemy.z > FURNACE_HEAVE_Z;
+        if (heave) pose = 'smash';
+        const progress = heave ? (enemy.z - FURNACE_HEAVE_Z) / (1 - FURNACE_HEAVE_Z) * .35 :
+          pose === 'smash' ? dash ? 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs :
+          1 - vis.release / RELEASE_HOLD : pose === 'hurt' ? 1 - vis.hurt / Math.max(.001, vis.hurtMax) : chargeProgress;
+        // Every clay monster acts every pose procedurally, whether or not it ships a frame for it.
+        motion = staggering ? clayBreakMotion(staggerAge, vis.staggerSide, this.reduced)
+          : clayMotion(pose, gait, enemy.uid, frozen, this.reduced, enemy.kind, progress, vis.ascended, { overheat });
+        dust = clayStepDust(pose, gait, enemy.uid, enemy.kind, frozen, this.reduced, overheat);
+        charging = pose === 'charge' ? Math.max(0, Math.min(1, progress)) : -1;
+        // A boss smash freezes its own pose for one beat at the moment of contact.
+        if (pose === 'smash' && vis.holdArmed && progress >= .35) {
+          vis.holdArmed = false;
+          vis.hold = IMPACT_HOLD;
         }
+      } else if (enemy.kind === 'bat') {
+        motion = frozen ? clayMotion('walk', 0, 0, true, true) : batMotion(gait, enemy.uid, this.reduced);
       }
+      vis.wasDashing = dash;
       vis.hurt = Math.max(0, vis.hurt - dt);
-      vis.release = Math.max(0, vis.release - dt);
-      if (animation && !motion) {
-        let key: string;
-        if (!frozen && animation.cast && enemy.breakUntil > now && enemy.castSkill) {
-          const progress = Math.max(0, Math.min(.999, (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs)));
-          key = animation.cast[Math.floor(progress * animation.cast.length)];
-        } else {
-          const phase2 = !frozen && enemy.hp <= enemy.maxHp * .5 && enemy.z >= .38 ? animation.phase2 : undefined;
-          const idle = enemy.kind === 'boss' && enemy.z >= BOSS_CAST.boss.stopZ - .005 ? animation.idle : undefined;
-          const loop = phase2 ?? hot ?? idle ?? animation.run;
-          if (typeof loop === 'string') key = loop;
-          else {
-            const frame = frozen ? 0 : Math.floor(this.clock * loop.fps + enemy.uid * .37) % loop.frames.length;
-            key = loop.frames[frame];
-          }
-        }
-        sprite.texture = this.atlas.get(key) ?? this.atlas.get(animation.run.frames[0])!;
-      }
+      if (vis.hold > 0) vis.hold = Math.max(0, vis.hold - dt);
+      else vis.release = Math.max(0, vis.release - dt);
       if (this.mobs.getChildIndex(sprite) !== index) this.mobs.setChildIndex(sprite, index);
       const p = project(L, enemy.lane, enemy.z);
       const flying = enemy.kind === 'bat' || enemy.kind === 'crow';
-      const frequency = flying ? 8 : hot && !this.simple ? 52 : 5;
-      const animate = (frozen && animation) || (animation && !hot) ? 0 : Math.sin(this.clock * frequency + enemy.uid * 1.3);
       const size = SIZE[enemy.kind];
-      // Only enter once. A heavy knockback can send the same enemy all the way back to z=0.
-      vis.entrance = Math.min(1, Math.max(vis.entrance + dt / .45, enemy.z / .06));
-      const fade = vis.entrance ** 2 * (3 - 2 * vis.entrance);
+      // Pop in once with an elastic overshoot and a small landing hop. Knockback never replays it.
+      vis.entrance = Math.min(1, vis.entrance + dt / ENTRANCE_SECONDS);
+      const e = Math.max(0, vis.entrance);
+      const fade = Math.min(1, e * 3.5);
+      const popIn = e >= 1 ? 1 : .55 + .45 * (1 + 2.2 * (e - 1) ** 3 + 1.2 * (e - 1) ** 2);
+      const landing = e >= 1 || this.reduced ? 0 : e < .62 ? 16 * (1 - e / .62) ** 2 : 4 * Math.sin(Math.PI * (e - .62) / .38);
       sprite.alpha = fade;
       // Clay pose frames stand on their padded foot line and read a touch larger on phones.
-      sprite.anchor.set(.5, motion ? CLAY_FOOT : 1);
-      const scale = size * p.s * (.78 + .22 * fade) * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) *
-        (motion ? 1.08 : 1) / sprite.texture.orig.width;
+      sprite.anchor.set(.5, clay ? CLAY_FOOT : 1);
+      const scale = size * p.s * popIn * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) *
+        (clay ? 1.08 : 1) / sprite.texture.orig.width;
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
-      const rise = motion ? ((flying ? 22 : 0) + motion.lift) * p.s :
-        flying ? (22 + animate * 6) * p.s : animation ? 0 : animate * 2;
+      // Depth-compensated amplitude: distant hops stay lively instead of shrinking with the lane.
+      const motionScale = Math.max(.76, p.s);
+      // Plant each stomp: lag the simulated position while a foot is down and catch up in the air (zero net).
+      if (now > vis.lastMs) {
+        const v = (enemy.z - vis.lastZ) / (now - vis.lastMs);
+        vis.vz = vis.vz * .6 + Math.max(0, Math.min(.0004, v)) * .4;
+        vis.lastZ = enemy.z;
+        vis.lastMs = now;
+      }
+      const strideZ = !frozen && pose === 'walk' ? (motion?.stride ?? 0) * 1000 * vis.vz : 0;
+      const ground = strideZ ? project(L, enemy.lane, Math.max(0, enemy.z + strideZ)) : p;
+      // Reach heads down the lane toward the gate with a slight inward angle, never a fixed +X.
+      const reach = (motion?.reach ?? 0) * motionScale;
+      const baseX = ground.x + reach * .22 * (1 - enemy.lane);
+      const baseY = ground.y + reach * .55;
       // Keep markers below the HUD second row (safe.y + 79), mirror icons and clouds while clearing statusPill on notched 393×659.
       const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 113;
-      const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
+      // The stable ground line. The hop is added on top and is never cancelled by this clamp.
+      const foot = Math.max(baseY, stage.safe.y + headroom + height);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
-      // The contact shadow shrinks and softens as the body leaves the ground, and spreads on a stomp.
-      const airborne = Math.min(1, Math.max(0, (motion ? Math.max(0, motion.lift) * p.s : 0) + flight * 40) / 48);
-      const spread = 1 + Math.max(0, motion?.stretch ?? 0) * 1.6 - airborne * .38;
-      contact(shadows, p.x + (motion?.shift ?? 0) * .5, foot, width * .45 * spread, width * .135 * spread,
-        fade * (flying ? .75 : 1.2) * (1 - airborne * .45));
-      sprite.position.set(p.x + (motion?.shift ?? animate * (flying ? 7 : animation ? 1.1 : 2)) + flight * vis.kick * 31,
-        foot - rise - flight * 40);
       const compression = vis.squeeze / .17;
+      const hover = flying ? 22 * p.s : 0;
+      const hop = Math.max(0, ((motion?.lift ?? 0) + landing) * motionScale);
+      const dip = Math.min(0, (motion?.lift ?? 0) * motionScale);
+      const wanted = hover + hop + flight * 40 + vis.force * 9 * compression ** 2;
+      // A dedicated jump budget above the ground line: the sprite top clears the HUD (and cloud / mirror rows),
+      // while a short screen still shows at least 45% of every hop.
+      const room = Math.max(0, foot - (stage.safe.y + Math.max(82, headroom - 40) + height));
+      const rise = Math.min(wanted, Math.max(room, wanted * .45)) + dip;
+      const airborne = Math.min(1, Math.max(0, hop + flight * 40) / 48);
+      const spread = 1 + Math.max(0, motion?.stretch ?? 0) * 1.6 - airborne * .38;
+      // The contact shadow stays on the ground line and shrinks and fades as the body leaves it.
+      contact(shadows, baseX + (motion?.shift ?? 0) * motionScale * .5, foot, width * .45 * spread,
+        width * .135 * spread, fade * (flying ? .75 : 1.2) * (1 - airborne * .45));
+      sprite.position.set(baseX + (motion?.shift ?? 0) * motionScale + flight * vis.kick * 31, foot - rise);
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression + (motion?.stretch ?? 0);
-      // Reserve the HUD, mirror and cloud strip even at the peak of a launch animation.
-      sprite.y = Math.max(stage.safe.y + headroom + height, sprite.y - vis.force * 9 * compression ** 2);
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
-      sprite.rotation = (motion?.rotation ?? (animation ? 0 : animate * (flying ? .13 : .04))) + flight * vis.kick * .64;
-      sprite.tint = frozen ? '#d8f4ff' : '#ffffff';
+      sprite.rotation = (motion?.rotation ?? 0) + flight * vis.kick * .64;
+      if (frozen) sprite.tint = '#d8f4ff';
+      else if (overheat) {
+        // Warm-red furnace heat pulse.
+        const k = (.5 + .5 * Math.sin(this.clock * 9 + enemy.uid)) * .42;
+        sprite.tint = (255 << 16) | (Math.round(255 - 105 * k) << 8) | Math.round(255 - 150 * k);
+      } else sprite.tint = '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.72, vis.flash / .07));
         sprite.filters = [this.white.filter];
@@ -1150,21 +1432,20 @@ export class BattleView {
       const sx = sprite.x, sy = sprite.y;
       const centerY = sy - height * .48;
       if (dust?.active && !this.simple) {
-        // Landing puffs synced to the stomp footfall.
-        const u = dust.progress, dx = p.x + dust.side * width * .16;
-        for (let i = 0; i < 5; i++) {
-          const a = i * 2.4 + enemy.uid, d = (.5 + .5 * Math.abs(Math.sin(i * 17))) * width * .22 * (.35 + Math.sqrt(u));
-          const r = Math.max(1.5, 6 * p.s * (1 + .4 * Math.cos(i * 8)) * (1 - u * .6));
+        // Landing puffs synced to the stomp footfall, double-layered for the heavy walkers.
+        const u = dust.progress, dx = baseX + dust.side * width * .16;
+        const heavy = enemy.kind === 'boss' || enemy.kind === 'golem' || enemy.kind === 'caveKing';
+        for (let i = 0; i < (heavy ? 8 : 5); i++) {
+          const a = i * 2.4 + enemy.uid, d = (.5 + .5 * Math.abs(Math.sin(i * 17))) * width * (heavy ? .27 : .22) * (.35 + Math.sqrt(u));
+          const r = Math.max(1.5, (heavy ? 7 : 6) * motionScale * (1 + .4 * Math.cos(i * 8)) * (1 - u * .6));
           const px = dx + d * Math.cos(a), py = foot - Math.sin(Math.PI * u) * r * 1.2 + d * .12 * Math.sin(a);
           g.circle(px, py + 1, r).fill({ color: '#c7864a', alpha: .5 * (1 - u) * fade })
             .circle(px - r * .15, py - r * .25, r * .7).fill({ color: '#fff2cc', alpha: .6 * (1 - u) * fade });
         }
       }
-      const winding = enemy.breakUntil > now || enemy.kind === 'fox' && charging >= 0;
-      if (winding && !frozen && !this.simple) {
+      const read = charging >= 0 ? charging : (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
+      if (enemy.breakUntil > now && BOSS_KINDS.includes(enemy.kind) && !frozen && !this.simple) {
         // Warm golden charge aura: pulsing ground ring, amber backlight and rising star sparkles.
-        const read = charging >= 0 ? charging :
-          (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
         const c = Math.max(.15, Math.min(1, read)), ring = width * (.5 + .06 * Math.sin(c * Math.PI * 8));
         this.lights.add(sx, centerY, width * (.7 + .3 * c), height * (.55 + .25 * c), '#ffb51b', (.35 + .5 * c) * fade);
         shadows.ellipse(sx, foot - 2, ring, ring * .2).stroke({ color: '#ffb51b', width: 3.5, alpha: .85 * fade })
@@ -1173,6 +1454,46 @@ export class BattleView {
           const u = (c * (1.1 + c) + i * .382 + this.clock * .6) % 1;
           const px = sx + Math.sin(i * 78 + u) * width * .48, py = foot - u * height * 1.02;
           flashMark(g, px, py, (2 + 3.5 * c) * Math.sin(u * Math.PI) * Math.max(.6, p.s), '#ffde56', fade);
+        }
+      }
+      if (enemy.kind === 'golem' && enemy.breakUntil > now && !frozen) {
+        // Golden-jade bagua runes light up across the shield face instead of a crouch.
+        const c = Math.max(0, Math.min(1, read)), fx0 = sx + width * .04, fy0 = sy - height * .5, r = width * .2;
+        const glowAlpha = (.35 + .65 * c) * (.75 + .25 * Math.sin(this.clock * 14)) * fade;
+        if (!this.simple) this.lights.add(fx0, fy0, r * 3, r * 3, '#9cffd0', glowAlpha * .8);
+        g.regularPoly(fx0, fy0, r, 8, Math.PI / 8).stroke({ color: '#ffd46a', width: 2.2, alpha: glowAlpha })
+          .regularPoly(fx0, fy0, r * .55, 8, Math.PI / 8).stroke({ color: '#8affd0', width: 1.6, alpha: glowAlpha });
+        for (let i = 0; i < 8; i++) {
+          if (i / 8 > c + .1) continue;
+          const a = i * Math.PI / 4, mx = fx0 + Math.cos(a) * r * .78, my = fy0 + Math.sin(a) * r * .78;
+          for (let k = -1; k <= 1; k++) {
+            g.moveTo(mx + Math.cos(a + Math.PI / 2) * 3.4 - Math.cos(a) * k * 2.6, my + Math.sin(a + Math.PI / 2) * 3.4 - Math.sin(a) * k * 2.6)
+              .lineTo(mx - Math.cos(a + Math.PI / 2) * 3.4 - Math.cos(a) * k * 2.6, my - Math.sin(a + Math.PI / 2) * 3.4 - Math.sin(a) * k * 2.6);
+          }
+        }
+        g.stroke({ color: '#fff4c4', width: 1.4, alpha: glowAlpha });
+        flashMark(g, fx0, fy0, 4 + 6 * c, '#fff4c4', glowAlpha);
+      }
+      if (staggering) {
+        // Scheme 1 break showcase: white flash (filter above), diagonal slash and streaks, then dizzy stars.
+        if (staggerAge < .22) {
+          const a = 1 - staggerAge / .22;
+          breakSlash(g, sx, centerY - height * .1, width * .75, a);
+          impactStreaks(g, sx, centerY, width * .2, width * (.45 + .35 * (1 - a)), 7, '#e8fbff', a, enemy.uid);
+        }
+        for (const at of CLAY_BREAK_LANDINGS) {
+          const u = (staggerAge - at) / .29;
+          if (u < 0 || u >= 1 || this.simple) continue;
+          for (let i = 0; i < 7; i++) {
+            const a = i * 2.4, d = (.73 + .27 * Math.sin(i * 17)) * width * .34 * (.34 + Math.sqrt(u));
+            const b = 6 * motionScale * (1 + .48 * Math.cos(i * 8)) * (1 - u * .7);
+            g.ellipse(baseX + d * Math.cos(a), foot + d * .16 * Math.sin(a) - Math.sin(Math.PI * u) * b * 1.3, b, b * .68)
+              .fill({ color: i % 2 ? '#fff2cc' : '#c7864a', alpha: .72 * (1 - u) * fade });
+          }
+        }
+        if (staggerAge > .28) {
+          const a = Math.min(1, (CLAY_BREAK_SECONDS - staggerAge) * 4, (staggerAge - .28) * 8) * fade;
+          dizzyStars(g, sx, sy - height * .9, width * .28, height * .045, 9 * motionScale, staggerAge * 8, a);
         }
       }
       if (frozen) {
@@ -1213,7 +1534,10 @@ export class BattleView {
         }
         vis.transform = Math.max(0, vis.transform - dt);
       }
-      if (hot && !this.simple) {
+      if (overheat && !this.simple) {
+        // Ember glow from the belly and rising sparks.
+        const pulse = .55 + .45 * Math.sin(this.clock * 11 + enemy.uid);
+        this.lights.add(sx, centerY + height * .08, width * .7, height * .45, '#ff6b24', .55 * pulse * fade);
         for (let i = 0; i < 5; i++) {
           const t = (this.clock * 1.7 + i * .2 + enemy.uid * .37) % 1;
           const x = sx + width * (.27 * Math.sin(i * 4 + enemy.uid) + .05 * Math.sin(t * 8));
@@ -1223,26 +1547,20 @@ export class BattleView {
             .circle(x, y, 2 * p.s).fill({ color: '#fff3a4', alpha });
         }
       }
-      if (enemy.kind === 'fox') {
-        const windup = 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs;
-        if (windup > 0 && !frozen && enemy.slowUntil <= now) {
-          const pulse = .55 + .45 * Math.sin(windup * 14);
-          g.ellipse(sx, sy, width * (.6 - windup * .25), width * .13).stroke({ color: '#ffb53d', width: 3, alpha: pulse });
-          flashMark(g, sx, centerY, 11 + 13 * windup, '#fff2a9', pulse);
-        }
-        if (enemy.dashUntil > now) {
-          const phase = 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs;
-          for (let j = 1; j <= (this.simple ? 1 : 3); j++) {
-            const echo = this.trails.children[ghostCount++] ?? this.trails.addChild(new Sprite(sprite.texture));
-            echo.texture = sprite.texture;
-            const back = project(L, enemy.lane, enemy.z - FOX_DASH.distance * Math.min(phase, j * .26));
-            echo.anchor.set(.5, sprite.anchor.y);
-            echo.position.set(sx + back.x - p.x, sy + back.y - p.y);
-            echo.scale.set(scale * back.s / p.s);
-            echo.tint = '#ff934d';
-            echo.alpha = .51 - j * .12;
-            echo.visible = true;
-          }
+      if (enemy.kind === 'fox' && dash) {
+        // Warm dual flame-trail echoes behind the lunge.
+        const phase = 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs;
+        for (let j = 1; j <= (this.simple ? 1 : 2); j++) {
+          const echo = this.trails.children[ghostCount++] ?? this.trails.addChild(new Sprite(sprite.texture));
+          echo.texture = sprite.texture;
+          const back = project(L, enemy.lane, enemy.z - FOX_DASH.distance * Math.min(phase, j * .3));
+          echo.anchor.set(.5, sprite.anchor.y);
+          echo.position.set(sx + back.x - p.x, sy + back.y - p.y);
+          echo.scale.set(sprite.scale.x * back.s / p.s, sprite.scale.y * back.s / p.s);
+          echo.rotation = sprite.rotation;
+          echo.tint = j === 1 ? '#ffb24a' : '#ff5a1e';
+          echo.alpha = .55 - j * .17;
+          echo.visible = true;
         }
       }
       if (enemy.hitShield > 0) runeShield(g, sx, centerY, width * .5, enemy.hitShield, this.clock, fade);
@@ -1251,7 +1569,7 @@ export class BattleView {
       const left = sx - bar / 2, top = Math.max(stage.safe.y + 105 - this.world.y, sy - height - 8);
       const open = enemy.breakUntil > now;
       if (lockId === enemy.uid && source) {
-        this.drawLock(stage, enemy, source, open, sx, sy, centerY, width, height);
+        this.drawLock(stage, enemy, source, open, sx, foot, centerY, width, height);
       } else if (open) corners(g, sx, sy - height / 2, width + 5, height + 5, C.cinnabar, 13);
       vis.trailingHp = Math.max(hp, vis.trailingHp - (vis.flash > 0 ? 0 : dt * 1.9));
       vitals.roundRect(left - 1, top - 1, bar + 2, 7, 3).fill({ color: C.ink, alpha: fade });
@@ -1260,16 +1578,20 @@ export class BattleView {
       if (hp > .06) vitals.roundRect(left + .5, top + .4, bar * hp - 1, 1.6, .8)
         .fill({ color: '#fff1cd', alpha: .5 * fade });
       if (enemy.burnUntil > now) {
-        g.ellipse(sx, sy - 4, width * .38, width * .11).stroke({ color: '#ff7a2a', width: 2.2, alpha: .65 * fade });
+        g.ellipse(sx, foot - 4, width * .38, width * .11).stroke({ color: '#ff7a2a', width: 2.2, alpha: .65 * fade });
       }
       if (enemy.weakenUntil > now) {
-        g.ellipse(sx, sy - 2, width * .46, width * .14).stroke({ color: '#64ebd0', width: 2, alpha: .75 * fade });
+        g.ellipse(sx, foot - 2, width * .46, width * .14).stroke({ color: '#64ebd0', width: 2, alpha: .75 * fade });
       }
       if (enemy.shockUntil > now) {
         flashMark(g, sx + width * .26, centerY - height * .16, 8, '#d7adff', .9 * fade);
       }
       if (enemy.frenzyUntil > now) {
-        g.ellipse(sx, sy, width * .52, width * .15).stroke({ color: '#ff4238', width: 2.6, alpha: .8 * fade });
+        // A crimson pulse snaps outward as the frenzy lands, then a steady ring.
+        const fresh = Math.max(0, Math.min(1, 1 - (4000 - (enemy.frenzyUntil - now)) / 450));
+        g.ellipse(sx, foot, width * .52, width * .15).stroke({ color: '#ff4238', width: 2.6, alpha: .8 * fade });
+        if (fresh > 0) g.ellipse(sx, foot, width * (.52 + .6 * (1 - fresh)), width * (.15 + .16 * (1 - fresh)))
+          .stroke({ color: '#ff7a5c', width: 3.4, alpha: fresh * fade });
       }
       if (open && enemy.castSkill) {
         const span = Math.max(1, enemy.breakUntil - enemy.castStartMs);
@@ -1281,10 +1603,16 @@ export class BattleView {
         this.castTag.text = COPY.bossSkills[enemy.castSkill].name;
         this.castTag.position.set(sx, by + 14);
       } else if (open && enemy.kind === 'banner') {
-        const charge = 1 - (enemy.breakUntil - now) / BANNER_CAST.windupMs;
+        const charge = Math.max(0, 1 - (enemy.breakUntil - now) / BANNER_CAST.windupMs);
         vitals.roundRect(left - 1, top + 8, bar + 2, 7, 3).fill('#461330');
         if (charge > 0) vitals.roundRect(left, top + 9, bar * charge, 5, 2).fill('#ff6491');
-        spiritOrb(g, sx, centerY, 4 + charge * 7);
+        // The soul orb swells and pulses at the flag tip, riding the banner's sway.
+        const tip = { x: width * .17, y: -height * .84 };
+        const cr = Math.cos(sprite.rotation), sr = Math.sin(sprite.rotation);
+        const pulse = 1 + .18 * Math.sin(this.clock * (10 + 12 * charge));
+        const ox = sx + tip.x * cr - tip.y * sr, oy = sy + tip.x * sr + tip.y * cr;
+        if (!this.simple) this.lights.add(ox, oy, 30 + 40 * charge, 30 + 40 * charge, '#ff6297', (.4 + .5 * charge) * fade);
+        spiritOrb(g, ox, oy, (4 + charge * 8) * pulse * Math.max(.7, p.s));
       }
       if (enemy.vulnerableUntil > now) {
         const x = left + bar + 8, y = top + 2 + Math.sin(this.clock * 7) * 1.5;
@@ -1296,6 +1624,9 @@ export class BattleView {
       const body = sprite.height * sprite.anchor.y;
       this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (body + h) / 2 + this.world.y, w, h });
     }
+    // Drop delays of summons that died before their first draw.
+    if (this.entranceDelay.size > 16) this.entranceDelay.clear();
+    ghostCount = this.drawSummons(g, glow, shadows, dt, L, ghostCount);
     for (let i = ghostCount; i < this.trails.children.length; i++) this.trails.children[i].visible = false;
     for (let i = cages; i < this.iceCages.children.length; i++) this.iceCages.children[i].visible = false;
 
@@ -1332,7 +1663,7 @@ export class BattleView {
     for (const shot of beat?.enemyProjectiles ?? []) {
       const t = (now - shot.bornMs) / Math.max(1, shot.arriveMs - shot.bornMs);
       const head = project(L, shot.lane, shot.z);
-      enemyOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, shot.kind ?? 'normal', this.clock);
+      enemyOrb(fx, head.x, head.y - 28 * (1 - t), 7 + t * 4, shot.kind ?? 'normal', this.gaitClock, t);
     }
     for (const shot of beat?.projectiles ?? []) this.projectile(fx, glow, stage, shot, beat!.elapsedMs, trails++ < 5);
     this.effects.draw(fx, glow, dt, L.horizonY, this.simple, this.simple ? undefined : this.lights,

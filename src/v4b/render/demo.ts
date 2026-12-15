@@ -4,6 +4,7 @@ import 'pixi.js/text';
 import type { PlatformAdapter, Viewport } from '../platform/types.js';
 import { loadAtlas } from './atlas.js';
 import { spriteEffect } from './effects.js';
+import { clayBaseFrame } from '../game/clay-motion.js';
 
 extensions.add(TickerPlugin);
 
@@ -54,12 +55,13 @@ export async function startPixiDemo(platform: PlatformAdapter, wechat = false) {
 
   const background = sprite('bg-dusk');
   background.anchor.set(0.5);
-  const crow = sprite('en-crow');
-  const fox = sprite('en-fox');
-  const golem = sprite('en-golem');
+  const crow = sprite(clayBaseFrame('crow'));
+  const fox = sprite(clayBaseFrame('fox'));
+  const golem = sprite(clayBaseFrame('golem'));
   const enemies = [crow, fox, golem];
   enemies.forEach((enemy, index) => {
-    enemy.anchor.set(0.5, 1);
+    // Clay pose canvases stand on a padded foot line.
+    enemy.anchor.set(0.5, 0.958);
     enemy.scale.set([90, 125, 112][index] / enemy.texture.orig.width);
   });
   const hit = spriteEffect();
