@@ -85,6 +85,36 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
   window.addEventListener('pagehide', () => setVisible(false));
   window.addEventListener('pageshow', () => setVisible(!document.hidden));
 
+  // Block mobile horizontal back/forward swipes, rubber-band scrolling, pinch-zoom and long-press menus
+  // on the game stage while keeping vertical scroll and clicks working inside the web-only trial UI.
+  let uiTouch: { x: number; y: number } | null = null;
+  const inUi = (target: EventTarget | null) =>
+    target instanceof Element && target.closest('#trial-drawer, #trial-tools, #trial-launch') !== null;
+  document.addEventListener('touchstart', event => {
+    if (inUi(event.target) && event.touches.length === 1) {
+      uiTouch = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+      return;
+    }
+    uiTouch = null;
+    event.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchmove', event => {
+    if (inUi(event.target) && event.touches.length === 1 && uiTouch) {
+      const dx = Math.abs(event.touches[0].clientX - uiTouch.x);
+      const dy = Math.abs(event.touches[0].clientY - uiTouch.y);
+      if (dx <= dy) return;
+    }
+    event.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', () => { uiTouch = null; }, { passive: true });
+  document.addEventListener('touchcancel', () => { uiTouch = null; }, { passive: true });
+  window.addEventListener('wheel', event => {
+    if (Math.abs(event.deltaX) > 0 || !inUi(event.target)) event.preventDefault();
+  }, { passive: false });
+  window.addEventListener('gesturestart', event => event.preventDefault(), { passive: false });
+  window.addEventListener('gesturechange', event => event.preventDefault(), { passive: false });
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+
   return {
     canvas,
     get devicePixelRatio() { return pixelRatio; },
@@ -129,7 +159,10 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
       } as const;
       const onPointer = (event: PointerEvent) => {
         const phase: LogicalPointer['phase'] = phases[event.type as keyof typeof phases];
-        if (phase === 'down') canvas.setPointerCapture(event.pointerId);
+        if (phase === 'down') {
+          event.preventDefault();
+          canvas.setPointerCapture(event.pointerId);
+        }
         const bounds = canvas.getBoundingClientRect();
         if (viewport.width && viewport.height) {
           haptics.pointer(event, () => listener(logicalPointer(phase, event.pointerId,
