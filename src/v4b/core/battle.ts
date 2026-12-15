@@ -215,12 +215,13 @@ export type BattleEvent =
       projectileKind: ProjectileKind }
   | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
       shieldRemaining?: number }
-  | { type: 'enemyImpact'; lane: number; z: number; blocked: boolean }
+  | { type: 'enemyImpact'; lane: number; z: number; blocked: boolean; projectile: EnemyProjectile['kind'] }
   | { type: 'furnaceBlast'; uid: number; lane: number; z: number; friendlyFire: boolean; fizzled: boolean }
   | { type: 'fireField'; lanes: number[] }
   | { type: 'kill'; uid: number; kind: EnemyId; src: CombatSource; lane: number; z: number }
   | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
   | { type: 'bossSkill'; uid: number; skill: BossSkillId }
+  | { type: 'enemyRelease'; uid: number }
   | { type: 'status'; target: 'player' | 'enemies'; kind: 'erode' | 'sealPulse' | 'fury' | 'bossFrenzy'; untilMs: number; slotIdx?: SlotIndex }
   | { type: 'interruptReward'; uid: number; dantianMilli: number }
   | { type: 'break'; uid: number; slotIdx?: SlotIndex }
@@ -783,7 +784,7 @@ export class Battle {
   private clearShots(matches: (shot: EnemyProjectile) => boolean = () => true) {
     this.enemyProjectiles = this.enemyProjectiles.filter(shot => {
       if (!matches(shot)) return true;
-      this.events.push({ type: 'enemyImpact', lane: shot.lane, z: shot.z, blocked: true });
+      this.events.push({ type: 'enemyImpact', lane: shot.lane, z: shot.z, blocked: true, projectile: shot.kind });
       return false;
     });
   }
@@ -800,7 +801,7 @@ export class Battle {
       }
       this.enemyProjectiles.splice(index, 1);
       const blocked = this.shield > 0 || this.elapsedMs < this.invincibleUntil;
-      this.events.push({ type: 'enemyImpact', lane: shot.lane, z: 1, blocked });
+      this.events.push({ type: 'enemyImpact', lane: shot.lane, z: 1, blocked, projectile: shot.kind });
       this.damageGate(shot.damage, shot.lane);
       if (!blocked && shot.debuff && !this.dao) this.inflict(shot.debuff);
     }
@@ -865,9 +866,12 @@ export class Battle {
       }
       if (enemy.breakUntil && enemy.breakUntil <= this.elapsedMs) {
         enemy.breakUntil = 0;
-        if (banner) this.fireBanner(enemy);
-        else if (enemy.castSkill) this.castBossSkill(enemy, enemy.castSkill);
-        else if (!isBoss(enemy.kind) && this.inGateRange(enemy)) this.damageGate(def.dmg * .42, enemy.lane);
+        if (banner || enemy.castSkill || !isBoss(enemy.kind) && this.inGateRange(enemy)) {
+          this.events.push({ type: 'enemyRelease', uid: enemy.uid });
+          if (banner) this.fireBanner(enemy);
+          else if (enemy.castSkill) this.castBossSkill(enemy, enemy.castSkill);
+          else this.damageGate(def.dmg * .42, enemy.lane);
+        }
         enemy.castSkill = null;
         enemy.telegraphedArt = null;
       }
@@ -881,6 +885,7 @@ export class Battle {
       if (def.stays) {
         if (enemy.nextGateAttackMs <= this.elapsedMs) {
           enemy.nextGateAttackMs = this.elapsedMs + 1000;
+          this.events.push({ type: 'enemyRelease', uid: enemy.uid });
           this.damageGate(def.dmg, enemy.lane);
         }
       } else if (enemy.kind === 'furnace') {
@@ -891,6 +896,7 @@ export class Battle {
         if (this.shield > 0) this.damageGate(0, enemy.lane);
         this.events.push({ type: 'furnaceBlast', uid: enemy.uid, lane: enemy.lane, z: 1, friendlyFire: false, fizzled: false });
       } else {
+        this.events.push({ type: 'enemyRelease', uid: enemy.uid });
         this.damageGate(def.dmg, enemy.lane);
         this.removeEnemy(enemy);
       }

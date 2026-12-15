@@ -23,7 +23,8 @@ const entryHtml = (await readFile('src/v4b/index.html', 'utf8'))
   .replaceAll('{subtitle}', escapeHtml(COPY.ui.subtitle));
 await Promise.all([
   build({
-    entryPoints: { pixi: 'src/v4b/render/web-entry.ts', game: 'src/v4b/game/web-entry.ts' },
+    entryPoints: { pixi: 'src/v4b/render/web-entry.ts', game: 'src/v4b/game/web-entry.ts',
+      'monster-motion': 'src/v4b/game/clay-motion-preview.ts' },
     outdir: 'dist-v4b', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm',
     legalComments: 'inline',
   }),
@@ -35,6 +36,7 @@ await Promise.all([
   writeFile('dist-v4b/index.html', entryHtml),
   writeFile('dist-v4b/legacy.html', entryHtml),
   copyFile('src/v4b/pixi.html', 'dist-v4b/pixi.html'),
+  copyFile('src/v4b/monster-motion.html', 'dist-v4b/monster-motion.html'),
   buildAtlas('dist-v4b/atlas'),
   writeTapSound('dist-v4b/assets'),
 ]);

@@ -416,7 +416,7 @@ function headlessStage(t) {
   return makeStage({ width: 393, height: 790, safeArea: { left: 0, right: 393, top: 0, bottom: 790 } });
 }
 
-test('mountain lord plants its feet at the stop line and casts over both idle loops without simulation writes', t => {
+test('legacy mountain lord fallback plants its feet and casts over both idle loops without simulation writes', t => {
   const stage = headlessStage(t);
   const run = new Run(11);
   const battle = run.battle = field();
@@ -424,7 +424,7 @@ test('mountain lord plants its feet at the stop line and casts over both idle lo
   const frames = [...ENEMY_ANIMATION_FRAMES].filter(id => id.startsWith('en-boss'));
   assert.equal(frames.length, 42);
   const textures = new Map(frames.map(id => [id, new Texture({ source: Texture.WHITE.source })]));
-  const view = new BattleView({ get: id => textures.get(id) ?? Texture.WHITE }, run, () => {});
+  const view = new BattleView({ get: id => id.startsWith('en-boss-pose-') ? undefined : textures.get(id) ?? Texture.WHITE }, run, () => {});
   t.after(() => view.destroy());
   const current = (dt = 0) => {
     const hash = run.hash();

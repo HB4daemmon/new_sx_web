@@ -12,6 +12,8 @@ import { artBook, artEntry, bagEntry, bagTray, offerEntry, tuneLayout, tuneRows,
 import { WheelView } from '../../build/v4b/game/wheel.js';
 import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
+import { CLAY_PHASE_BOSSES, clayMotion, clayPoseFrame, clayPreviewState } from '../../build/v4b/game/clay-motion.js';
+import { CLAY_IMPACTS } from '../../build/v4b/render/clay-impact.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
 import { enemyOrb, ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
@@ -574,6 +576,102 @@ function lockScene(simple, mirror = false) {
   };
   return { run, battle, view, draw };
 }
+
+test('clay boss follows the ready, windup, real release and hit stages without changing battle state', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const run = new Run(11);
+    const battle = run.battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [] }, createStreams(11));
+    const poses = new Map(['walk', 'charge', 'smash', 'hurt'].map(name =>
+      [clayPoseFrame('boss', name), new Texture({ source: Texture.WHITE.source })]));
+    const view = new BattleView({ get: id => poses.get(id) ?? Texture.WHITE }, run, () => {});
+    const boss = battle.spawn('boss', 1);
+    const check = name => {
+      const hash = run.hash();
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(run.hash(), hash);
+      assert.equal(view.foes.get(boss.uid).sprite.texture, poses.get(clayPoseFrame('boss', name)));
+    };
+    const tick = seconds => {
+      battle.events.length = 0;
+      battle.step(seconds);
+      view.events(battle.events);
+    };
+    check('walk');
+    tick(4);
+    check('charge');
+    tick(2.2);
+    assert.equal(battle.events.filter(event => event.type === 'enemyRelease' && event.uid === boss.uid).length, 1);
+    check('smash');
+    view.events([{ type: 'hit', uid: boss.uid, src: 'sword', damage: 120, lane: boss.lane, z: boss.z, armorBroken: false }]);
+    check('hurt');
+    view.destroy();
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('every clay impact has a bounded runtime sprite in both detail modes, then expires', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const run = new Run(23);
+    const textures = new Map(Object.values(CLAY_IMPACTS).map(({ id }) =>
+      [id, new Texture({ source: Texture.WHITE.source })]));
+    for (const simple of [false, true]) {
+      run.battle = new Battle({ groups: [] }, { slots: [] }, createStreams(23));
+      const view = new BattleView({ get: id => textures.get(id) ?? Texture.WHITE }, run, () => {});
+      view.setEffects(simple);
+      for (const [kind, { id }] of Object.entries(CLAY_IMPACTS)) {
+        view.effects.burst({ x: 200, y: 330 }, 42, kind, '#ffffff', true, simple);
+        view.draw(portrait, .016, 0, null, true);
+        assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, 1);
+        assert.equal(view.clayFx.children[0].texture, textures.get(id));
+        view.draw(portrait, .7, 0, null, true);
+        assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, 0);
+      }
+      for (let i = 0; i < 16; i++) view.effects.burst({ x: 190, y: 320 }, 40, 'slash', '#ffffff', false, simple);
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, simple ? 6 : 12);
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('all three clay boss forms transform at half HP exactly once, without writing simulation state', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const kind of CLAY_PHASE_BOSSES) {
+      const run = new Run(11);
+      const battle = run.battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [] }, createStreams(11));
+      const first = new Texture({ source: Texture.WHITE.source });
+      const second = new Texture({ source: Texture.WHITE.source });
+      const sprites = new Map([[clayPoseFrame(kind, 'walk'), first], [clayPoseFrame(kind, 'walk', true), second]]);
+      const view = new BattleView({ get: id => sprites.get(id) ?? Texture.WHITE }, run, () => {});
+      const boss = battle.spawn(kind, 1);
+      const check = expected => {
+        const hash = run.hash();
+        view.draw(portrait, .016, 0, null, true);
+        assert.equal(run.hash(), hash);
+        assert.equal(view.foes.get(boss.uid).sprite.texture, expected);
+      };
+      boss.hp = boss.maxHp * .51;
+      check(first);
+      boss.hp = boss.maxHp * .5;
+      check(second);
+      const firstTransitionAge = view.foes.get(boss.uid).transform;
+      boss.hp = boss.maxHp * .72;
+      check(second);
+      assert.ok(view.foes.get(boss.uid).transform < firstTransitionAge);
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('featured clay motions distinguish falling, digging and rolling; reduced motion keeps a posed frame', () => {
+  assert.deepEqual([0, .9, 2, 3, 3.1].map(time => clayPreviewState(time).pose), ['walk', 'charge', 'smash', 'hurt', 'walk']);
+  assert.ok(clayMotion('hurt', 1, 1, false, false, 'lanternGhost', .5).lift < 0);
+  assert.ok(clayMotion('smash', 1, 1, false, false, 'burrower', .5).lift > 20);
+  assert.ok(clayMotion('hurt', 1, 1, false, false, 'fox', .5).rotation < -.2);
+  assert.deepEqual(clayMotion('hurt', 1, 1, false, true, 'fox', .5), { shift: 0, lift: 0, rotation: 0, stretch: 0 });
+});
 
 test('both detail levels snap bold red lock brackets on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
   const adapter = mockTextMetrics();

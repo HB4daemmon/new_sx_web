@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import test from 'node:test';
 import sharp from 'sharp';
+import { CLAY_IMPACT_FRAMES } from '../../build/v4b/render/clay-impact.js';
+import { CLAY_PHASE_BOSSES, CLAY_POSES, CLAY_ROSTER, clayPoseFrame } from '../../build/v4b/game/clay-motion.js';
 
 const root = new URL('../../', import.meta.url);
 const json = async file => JSON.parse(await readFile(new URL(file, root), 'utf8'));
@@ -25,6 +27,16 @@ test('only clay is packaged, without the old event illustrations or extra atlas'
   await assert.rejects(stat(new URL('dist-v4b/assets/v4b/scenes', root)), { code: 'ENOENT' });
   assert.ok(![...clay.keys()].some(id => id.startsWith('story-')));
   assert.ok(clay.has('ui-clay-wheel'));
+  assert.equal(Object.keys(CLAY_ROSTER).length, 11);
+  const sets = [...Object.keys(CLAY_ROSTER).map(kind => [kind, false]), ...CLAY_PHASE_BOSSES.map(kind => [kind, true])];
+  assert.equal(sets.length, 14);
+  for (const [kind, rage] of sets) for (const pose of CLAY_POSES) {
+    const id = clayPoseFrame(kind, pose, rage);
+    assert.deepEqual([clay.get(id)?.w, clay.get(id)?.h], [384, 384], id + ' has a shared pose canvas');
+  }
+  for (const id of CLAY_IMPACT_FRAMES) {
+    assert.deepEqual([clay.get(id)?.w, clay.get(id)?.h], [256, 256], id + ' is packaged in the scene atlas');
+  }
   const manifest = await json('assets/v4b/clay/manifest.json');
   const assets = manifest.assets.filter(row => !row.id.startsWith('story-'));
   assert.deepEqual(assets.map(row => row.id).sort(), [...clay.keys()].sort());

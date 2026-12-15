@@ -13,6 +13,8 @@ import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { C, M, T } from '../ui/theme.js';
 import { WheelGesture, turnTo } from './gesture.js';
 import { BattleView, ENEMY_ANIMATION_FRAMES } from './battle-view.js';
+import { CLAY_POSE_FRAMES } from './clay-motion.js';
+import { CLAY_IMPACT_FRAMES } from '../render/clay-impact.js';
 import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
 import { COPY, format, offerFace } from './copy.js';
 import { makeStage, type Stage } from './layout.js';
@@ -81,7 +83,11 @@ function sceneArt(scene: Exclude<Scene, 'loading'>) {
   if (combatScene(scene) || scene === 'event' || scene === 'map') {
     for (const id of CLAY_WHEEL) ids.add(id);
   }
-  if (combatScene(scene)) ids.add('fx-sword');
+  if (combatScene(scene)) {
+    ids.add('fx-sword');
+    for (const id of CLAY_POSE_FRAMES) ids.add(id);
+    for (const id of CLAY_IMPACT_FRAMES) ids.add(id);
+  }
   if (combatScene(scene) || scene === 'map') ids.add('ui-ingot');
   if (scene === 'lot') { ids.add('ui-cup'); ids.add('ui-slip'); }
   return ids;

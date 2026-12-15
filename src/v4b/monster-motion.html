@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>妖谱 · 黏土动作预览</title>
+<style>
+  :root { color-scheme:dark; background:#14161c; color:#f6ebd7; font:16px/1.55 system-ui,sans-serif }
+  body { max-width:52rem; margin:auto; padding:clamp(.75rem,4vw,2rem) }
+  h1 { margin:.2em 0; color:#ffdb9a; font-size:clamp(1.4rem,4vw,2.1rem) } p { margin:.3em 0 1em; color:#d7cabb }
+  fieldset { border:0; padding:0; margin:1em 0; display:flex; flex-wrap:wrap; gap:.6em }
+  button,select { color:inherit; background:#262b34; padding:.55em .8em; border:1px solid #747883; border-radius:.5em; font:inherit }
+  button[aria-pressed=true] { border-color:#fcd690; color:#ffdfa0; background:#453624 }
+  canvas { display:block; width:min(100%,32rem); height:auto; margin:0 auto; border:1px solid #52565f;
+    border-radius:1rem; background:radial-gradient(ellipse at 50% 56%,#41404d,#272936 64%,#191b25 100%) }
+  #readout { text-align:center; color:#ffdc9e; min-height:1.5em; margin-top:.5em }
+</style>
+<main>
+  <h1>妖谱 · 黏土动作预览</h1>
+  <p>独立美术验收台。姿态与半血切换演示不改变正式战斗数值或编排。</p>
+  <fieldset aria-label="怪物和阶段"><select id="monster" aria-label="怪物"></select>
+    <button id="ascended" aria-pressed="false">半血形态</button></fieldset>
+  <canvas id="stage" width="512" height="416" aria-label="怪物姿态"></canvas>
+  <div id="readout"></div>
+  <fieldset id="clips" aria-label="动作"></fieldset>
+  <p role="status" id="status">正在加载图集…</p>
+</main>
+<script type="module" src="./monster-motion.js"></script>
+</html>

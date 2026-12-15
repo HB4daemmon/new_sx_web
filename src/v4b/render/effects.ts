@@ -57,6 +57,7 @@ export class ParticleBudget {
 export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost'
   | 'qinglian' | 'wanfa' | 'stamp' | 'venom';
 type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
+type ImpactSprite = (impact: Readonly<Impact>, progress: number) => boolean;
 type Material = 'spark' | 'ink' | 'shard' | 'dust' | 'ember';
 type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: Material; spin: number };
 
@@ -142,7 +143,8 @@ export class ImpactField {
     }
   }
 
-  draw(g: Graphics, glow: Graphics, dt: number, horizon: number, simple: boolean, lights?: Lights) {
+  draw(g: Graphics, glow: Graphics, dt: number, horizon: number, simple: boolean, lights?: Lights,
+       clay?: ImpactSprite) {
     for (const impact of this.impacts) {
       if (impact.age >= impact.life) continue;
       impact.age += dt;
@@ -157,7 +159,10 @@ export class ImpactField {
         lights?.add(x, y, size * 1.48 * spread, size * .9 * spread, color, light * .85);
         lights?.add(x, y, size * 1.36, 8 + size * .06, C.paperHi, light);
       }
-      if (kind === 'slash') {
+      const sculpted = clay?.(impact, t) ?? false;
+      if (sculpted && (kind === 'slash' || kind === 'frost' || kind === 'venom' || kind === 'ring')) {
+        shockwave(g, x, y, 7 + size * expand, kind === 'slash' ? .35 : .58, color, alpha * .7);
+      } else if (kind === 'slash') {
         const r = (29 + size * .24) * (.7 + .3 * expand);
         const side = Math.sin(seed) > 0 ? 1 : -1;
         const edge = side * r;
@@ -187,7 +192,7 @@ export class ImpactField {
           shockwave(g, x, y, 65 * expand, .27, color, alpha);
         }
       } else if (kind === 'greatsword') {
-        greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
+        if (!sculpted) greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
         lights?.add(x, y, 105, 42, '#ffba48', alpha);
         shockwave(g, x, y, 10 + size * .64 * expand, .39, C.goldBtn, alpha, 10);
         for (let i = 0; i < 9; i++) {
@@ -206,7 +211,7 @@ export class ImpactField {
         const r = size * (.26 + expand * .42);
         lights?.add(x, y - h * .42, 2 * r, h * 1.12, '#ff581d', light * 1.7);
 
-        const strands = simple ? 3 : 5;
+        const strands = sculpted ? 2 : simple ? 3 : 5;
         for (let i = 0; i < strands; i++) {
           const u = i / (strands - 1) - .5;
           const height = h * (1 - Math.abs(u)) * (.82 + .23 * Math.cos(i * 5 + t * 16));
@@ -217,7 +222,7 @@ export class ImpactField {
         flashMark(g, x, y - 5, r * .49, C.paperHi, alpha);
       } else if (kind === 'qinglian') {
         const r = size * (.2 + .8 * expand);
-        const petals = simple ? 5 : 9;
+        const petals = sculpted ? 0 : simple ? 5 : 9;
         for (let i = 0; i < petals; i++) {
           const a = Math.PI * 2 * i / petals + t * .42;
           const dx = Math.cos(a) * r, dy = Math.sin(a) * r;
@@ -244,7 +249,7 @@ export class ImpactField {
         if (!simple) shockwave(g, x, y - height * .25, r * .74, .35, C.gold, alpha, 6);
       } else if (kind === 'stamp') {
         const r = size * (.22 + .38 * expand);
-        g.moveTo(x, y - r).lineTo(x + r * .8, y - r * .65)
+        if (!sculpted) g.moveTo(x, y - r).lineTo(x + r * .8, y - r * .65)
           .quadraticCurveTo(x + r * .86, y + r * .44, x, y + r)
           .quadraticCurveTo(x - r * .86, y + r * .44, x - r * .8, y - r * .65).closePath()
           .fill({ color: '#ff9e23', alpha: .42 * alpha }).stroke({ color: C.gold, width: 4, alpha });
@@ -262,7 +267,7 @@ export class ImpactField {
       } else if (kind === 'bell') {
         const r = size * (.37 + .37 * Math.min(1, t * 5));
         const base = y - 18 * Math.max(0, 1 - t * 6);
-        bell(g, x, base, r, color, alpha, simple);
+        if (!sculpted) bell(g, x, base, r, color, alpha, simple);
         lights?.add(x, base - r * .24, r * 1.7, r * 1.35, '#53d7c6', light);
         shockwave(g, x, y, 30 + (size >= 100 ? 390 : size * 2.5) * expand, .32, color, alpha, 12);
         if (!simple) shockwave(g, x, y, 10 + (size >= 100 ? 290 : 110) * expand, .32, C.paperHi, alpha, 6);

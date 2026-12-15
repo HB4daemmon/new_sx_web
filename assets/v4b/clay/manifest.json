@@ -71,6 +71,42 @@
       "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
     },
     {
+      "id": "en-banner-pose-charge",
+      "file": "assets/v4b/clay/en-banner-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 39712,
+      "src": "original-sheet/banner.png",
+      "sourceSha256": "11b374fc930f41b98e09c17bf3b82623204c7ee41088b9ec167496f1f023c077"
+    },
+    {
+      "id": "en-banner-pose-hurt",
+      "file": "assets/v4b/clay/en-banner-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 39224,
+      "src": "original-sheet/banner.png",
+      "sourceSha256": "11b374fc930f41b98e09c17bf3b82623204c7ee41088b9ec167496f1f023c077"
+    },
+    {
+      "id": "en-banner-pose-smash",
+      "file": "assets/v4b/clay/en-banner-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 47670,
+      "src": "original-sheet/banner.png",
+      "sourceSha256": "11b374fc930f41b98e09c17bf3b82623204c7ee41088b9ec167496f1f023c077"
+    },
+    {
+      "id": "en-banner-pose-walk",
+      "file": "assets/v4b/clay/en-banner-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 39158,
+      "src": "original-sheet/banner.png",
+      "sourceSha256": "11b374fc930f41b98e09c17bf3b82623204c7ee41088b9ec167496f1f023c077"
+    },
+    {
       "id": "en-bat",
       "file": "assets/v4b/clay/en-bat.webp",
       "w": 384,
@@ -323,6 +359,78 @@
       "sourceSha256": "beb94db284bba65902f9ec4684cd2a0ab3f3ee43a94d4ded77ebee8ecf1c2bb1"
     },
     {
+      "id": "en-boss-pose-charge",
+      "file": "assets/v4b/clay/en-boss-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 58852,
+      "src": "tools/v4b-art/poc/p1-keypose-juice/pose_charge.webp",
+      "sourceSha256": "45ba340fae9c8885b909113e9b34c94788dd49d4d956953d8c59be22b2a3de4e"
+    },
+    {
+      "id": "en-boss-pose-hurt",
+      "file": "assets/v4b/clay/en-boss-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 52658,
+      "src": "tools/v4b-art/poc/p1-keypose-juice/pose_hurt.webp",
+      "sourceSha256": "fad815c23348355abab278cfd4b5d462b4dcd4e557bf0a262d9e902b0596e4dd"
+    },
+    {
+      "id": "en-boss-pose-rage-charge",
+      "file": "assets/v4b/clay/en-boss-pose-rage-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 48404,
+      "src": "original-sheet/boss-rage.png",
+      "sourceSha256": "f74094082692e981c01a7e0bffc5d2728bc79ea07c9aba1bac05560c6a114301"
+    },
+    {
+      "id": "en-boss-pose-rage-hurt",
+      "file": "assets/v4b/clay/en-boss-pose-rage-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 55224,
+      "src": "original-sheet/boss-rage.png",
+      "sourceSha256": "f74094082692e981c01a7e0bffc5d2728bc79ea07c9aba1bac05560c6a114301"
+    },
+    {
+      "id": "en-boss-pose-rage-smash",
+      "file": "assets/v4b/clay/en-boss-pose-rage-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 55726,
+      "src": "original-sheet/boss-rage.png",
+      "sourceSha256": "f74094082692e981c01a7e0bffc5d2728bc79ea07c9aba1bac05560c6a114301"
+    },
+    {
+      "id": "en-boss-pose-rage-walk",
+      "file": "assets/v4b/clay/en-boss-pose-rage-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 51868,
+      "src": "original-sheet/boss-rage.png",
+      "sourceSha256": "f74094082692e981c01a7e0bffc5d2728bc79ea07c9aba1bac05560c6a114301"
+    },
+    {
+      "id": "en-boss-pose-smash",
+      "file": "assets/v4b/clay/en-boss-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 47162,
+      "src": "tools/v4b-art/poc/p1-keypose-juice/pose_smash.webp",
+      "sourceSha256": "2096e33bf048cde56b40b97988f7c3187f2b64d66ccc493a3cf3490a40e90c1a"
+    },
+    {
+      "id": "en-boss-pose-walk",
+      "file": "assets/v4b/clay/en-boss-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 53856,
+      "src": "tools/v4b-art/poc/p1-keypose-juice/pose_walk.webp",
+      "sourceSha256": "69b1ff62b90b77ec21b6c73b4a1ebfe1f46e177966dd87e60fce59e77d92e267"
+    },
+    {
       "id": "en-boss-w1",
       "file": "assets/v4b/clay/en-boss-w1.webp",
       "w": 384,
@@ -458,6 +566,42 @@
       "sourceSha256": "996436adab9d0c4738fa0477fa281664dcf437ddcbe83ebe28a59b725f791328"
     },
     {
+      "id": "en-burrower-pose-charge",
+      "file": "assets/v4b/clay/en-burrower-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 31774,
+      "src": "original-sheet/burrower.png",
+      "sourceSha256": "c5de3e7a7ac1f3808805665da1d77faffb4be49acd1662b90e6c8ee54654bd74"
+    },
+    {
+      "id": "en-burrower-pose-hurt",
+      "file": "assets/v4b/clay/en-burrower-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 36708,
+      "src": "original-sheet/burrower.png",
+      "sourceSha256": "c5de3e7a7ac1f3808805665da1d77faffb4be49acd1662b90e6c8ee54654bd74"
+    },
+    {
+      "id": "en-burrower-pose-smash",
+      "file": "assets/v4b/clay/en-burrower-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 51322,
+      "src": "original-sheet/burrower.png",
+      "sourceSha256": "c5de3e7a7ac1f3808805665da1d77faffb4be49acd1662b90e6c8ee54654bd74"
+    },
+    {
+      "id": "en-burrower-pose-walk",
+      "file": "assets/v4b/clay/en-burrower-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 26796,
+      "src": "original-sheet/burrower.png",
+      "sourceSha256": "c5de3e7a7ac1f3808805665da1d77faffb4be49acd1662b90e6c8ee54654bd74"
+    },
+    {
       "id": "en-caveking",
       "file": "assets/v4b/clay/en-caveking.webp",
       "w": 368,
@@ -465,6 +609,78 @@
       "bytes": 75568,
       "src": "demons",
       "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-caveking-pose-charge",
+      "file": "assets/v4b/clay/en-caveking-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 45204,
+      "src": "original-sheet/caveking.png",
+      "sourceSha256": "490812c9d5253f6a767672b6be1f12f128048bc710e215bc28354a868542efbc"
+    },
+    {
+      "id": "en-caveking-pose-hurt",
+      "file": "assets/v4b/clay/en-caveking-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 48712,
+      "src": "original-sheet/caveking.png",
+      "sourceSha256": "490812c9d5253f6a767672b6be1f12f128048bc710e215bc28354a868542efbc"
+    },
+    {
+      "id": "en-caveking-pose-rage-charge",
+      "file": "assets/v4b/clay/en-caveking-pose-rage-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 64882,
+      "src": "original-sheet/caveking-rage.png",
+      "sourceSha256": "dedab1ceb520cd3f853a1e9533e742d6dc4362ee52b62a329361ecf3d3c7df4c"
+    },
+    {
+      "id": "en-caveking-pose-rage-hurt",
+      "file": "assets/v4b/clay/en-caveking-pose-rage-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 58340,
+      "src": "original-sheet/caveking-rage.png",
+      "sourceSha256": "dedab1ceb520cd3f853a1e9533e742d6dc4362ee52b62a329361ecf3d3c7df4c"
+    },
+    {
+      "id": "en-caveking-pose-rage-smash",
+      "file": "assets/v4b/clay/en-caveking-pose-rage-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 64164,
+      "src": "original-sheet/caveking-rage.png",
+      "sourceSha256": "dedab1ceb520cd3f853a1e9533e742d6dc4362ee52b62a329361ecf3d3c7df4c"
+    },
+    {
+      "id": "en-caveking-pose-rage-walk",
+      "file": "assets/v4b/clay/en-caveking-pose-rage-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 53364,
+      "src": "original-sheet/caveking-rage.png",
+      "sourceSha256": "dedab1ceb520cd3f853a1e9533e742d6dc4362ee52b62a329361ecf3d3c7df4c"
+    },
+    {
+      "id": "en-caveking-pose-smash",
+      "file": "assets/v4b/clay/en-caveking-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 53588,
+      "src": "original-sheet/caveking.png",
+      "sourceSha256": "490812c9d5253f6a767672b6be1f12f128048bc710e215bc28354a868542efbc"
+    },
+    {
+      "id": "en-caveking-pose-walk",
+      "file": "assets/v4b/clay/en-caveking-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 47982,
+      "src": "original-sheet/caveking.png",
+      "sourceSha256": "490812c9d5253f6a767672b6be1f12f128048bc710e215bc28354a868542efbc"
     },
     {
       "id": "en-crow",
@@ -476,6 +692,42 @@
       "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
     },
     {
+      "id": "en-crow-pose-charge",
+      "file": "assets/v4b/clay/en-crow-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32136,
+      "src": "original-sheet/crow.png",
+      "sourceSha256": "5b1a3eb99197d4760ba8f7399d3f8abe63ac50ef35441aa316203a9b1467aefa"
+    },
+    {
+      "id": "en-crow-pose-hurt",
+      "file": "assets/v4b/clay/en-crow-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 36432,
+      "src": "original-sheet/crow.png",
+      "sourceSha256": "5b1a3eb99197d4760ba8f7399d3f8abe63ac50ef35441aa316203a9b1467aefa"
+    },
+    {
+      "id": "en-crow-pose-smash",
+      "file": "assets/v4b/clay/en-crow-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 35014,
+      "src": "original-sheet/crow.png",
+      "sourceSha256": "5b1a3eb99197d4760ba8f7399d3f8abe63ac50ef35441aa316203a9b1467aefa"
+    },
+    {
+      "id": "en-crow-pose-walk",
+      "file": "assets/v4b/clay/en-crow-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 32196,
+      "src": "original-sheet/crow.png",
+      "sourceSha256": "5b1a3eb99197d4760ba8f7399d3f8abe63ac50ef35441aa316203a9b1467aefa"
+    },
+    {
       "id": "en-fox",
       "file": "assets/v4b/clay/en-fox.webp",
       "w": 355,
@@ -483,6 +735,42 @@
       "bytes": 51550,
       "src": "demons",
       "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-fox-pose-charge",
+      "file": "assets/v4b/clay/en-fox-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 46588,
+      "src": "original-sheet/fox.png",
+      "sourceSha256": "a3bc8babb686cfdb67ea4a2f77de39b3863184d1cf77e6fc794265a9698d74f8"
+    },
+    {
+      "id": "en-fox-pose-hurt",
+      "file": "assets/v4b/clay/en-fox-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 47390,
+      "src": "original-sheet/fox.png",
+      "sourceSha256": "a3bc8babb686cfdb67ea4a2f77de39b3863184d1cf77e6fc794265a9698d74f8"
+    },
+    {
+      "id": "en-fox-pose-smash",
+      "file": "assets/v4b/clay/en-fox-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 51554,
+      "src": "original-sheet/fox.png",
+      "sourceSha256": "a3bc8babb686cfdb67ea4a2f77de39b3863184d1cf77e6fc794265a9698d74f8"
+    },
+    {
+      "id": "en-fox-pose-walk",
+      "file": "assets/v4b/clay/en-fox-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 45304,
+      "src": "original-sheet/fox.png",
+      "sourceSha256": "a3bc8babb686cfdb67ea4a2f77de39b3863184d1cf77e6fc794265a9698d74f8"
     },
     {
       "id": "en-furnace",
@@ -528,6 +816,42 @@
       "bytes": 35868,
       "src": "furnace",
       "sourceSha256": "1bca0218d4aee541e1000f673d4dded87bc954f3c91ec206751c0b8c8f85f512"
+    },
+    {
+      "id": "en-furnace-pose-charge",
+      "file": "assets/v4b/clay/en-furnace-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 37826,
+      "src": "original-sheet/furnace.png",
+      "sourceSha256": "232a622ceaab55db2759303c85c6230e35380072feb72c714eb3f1cbb6f9986d"
+    },
+    {
+      "id": "en-furnace-pose-hurt",
+      "file": "assets/v4b/clay/en-furnace-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 40616,
+      "src": "original-sheet/furnace.png",
+      "sourceSha256": "232a622ceaab55db2759303c85c6230e35380072feb72c714eb3f1cbb6f9986d"
+    },
+    {
+      "id": "en-furnace-pose-smash",
+      "file": "assets/v4b/clay/en-furnace-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 39680,
+      "src": "original-sheet/furnace.png",
+      "sourceSha256": "232a622ceaab55db2759303c85c6230e35380072feb72c714eb3f1cbb6f9986d"
+    },
+    {
+      "id": "en-furnace-pose-walk",
+      "file": "assets/v4b/clay/en-furnace-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 36322,
+      "src": "original-sheet/furnace.png",
+      "sourceSha256": "232a622ceaab55db2759303c85c6230e35380072feb72c714eb3f1cbb6f9986d"
     },
     {
       "id": "en-furnace-r1",
@@ -602,6 +926,42 @@
       "sourceSha256": "7a324435735f14d249423792d8e80f05716326fc687abe0c8c0513137951189d"
     },
     {
+      "id": "en-golem-pose-charge",
+      "file": "assets/v4b/clay/en-golem-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 33468,
+      "src": "original-sheet/golem.png",
+      "sourceSha256": "6b774c3ea6645e5196b751c64c02259fe0796712b338c48a46f7e11be3192c1e"
+    },
+    {
+      "id": "en-golem-pose-hurt",
+      "file": "assets/v4b/clay/en-golem-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 37814,
+      "src": "original-sheet/golem.png",
+      "sourceSha256": "6b774c3ea6645e5196b751c64c02259fe0796712b338c48a46f7e11be3192c1e"
+    },
+    {
+      "id": "en-golem-pose-smash",
+      "file": "assets/v4b/clay/en-golem-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 40824,
+      "src": "original-sheet/golem.png",
+      "sourceSha256": "6b774c3ea6645e5196b751c64c02259fe0796712b338c48a46f7e11be3192c1e"
+    },
+    {
+      "id": "en-golem-pose-walk",
+      "file": "assets/v4b/clay/en-golem-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 34366,
+      "src": "original-sheet/golem.png",
+      "sourceSha256": "6b774c3ea6645e5196b751c64c02259fe0796712b338c48a46f7e11be3192c1e"
+    },
+    {
       "id": "en-heartdemon",
       "file": "assets/v4b/clay/en-heartdemon.webp",
       "w": 372,
@@ -609,6 +969,150 @@
       "bytes": 63752,
       "src": "demons",
       "sourceSha256": "14cf351eefbddec78e06b8504c361e95758409b7271e5874954fc4befda5cc9e"
+    },
+    {
+      "id": "en-heartdemon-pose-charge",
+      "file": "assets/v4b/clay/en-heartdemon-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 46494,
+      "src": "original-sheet/heartdemon.png",
+      "sourceSha256": "9cb361f67ed85b44878ac7babb9b25648ce387c7d669d0485063c79bce586b56"
+    },
+    {
+      "id": "en-heartdemon-pose-hurt",
+      "file": "assets/v4b/clay/en-heartdemon-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 49064,
+      "src": "original-sheet/heartdemon.png",
+      "sourceSha256": "9cb361f67ed85b44878ac7babb9b25648ce387c7d669d0485063c79bce586b56"
+    },
+    {
+      "id": "en-heartdemon-pose-rage-charge",
+      "file": "assets/v4b/clay/en-heartdemon-pose-rage-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 61364,
+      "src": "original-sheet/heartdemon-rage.png",
+      "sourceSha256": "e753a2d52da7c6a69c0f4d9b302ed1ac47b4620f1446cd372c1d9d648eb7aedc"
+    },
+    {
+      "id": "en-heartdemon-pose-rage-hurt",
+      "file": "assets/v4b/clay/en-heartdemon-pose-rage-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 57704,
+      "src": "original-sheet/heartdemon-rage.png",
+      "sourceSha256": "e753a2d52da7c6a69c0f4d9b302ed1ac47b4620f1446cd372c1d9d648eb7aedc"
+    },
+    {
+      "id": "en-heartdemon-pose-rage-smash",
+      "file": "assets/v4b/clay/en-heartdemon-pose-rage-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 69858,
+      "src": "original-sheet/heartdemon-rage.png",
+      "sourceSha256": "e753a2d52da7c6a69c0f4d9b302ed1ac47b4620f1446cd372c1d9d648eb7aedc"
+    },
+    {
+      "id": "en-heartdemon-pose-rage-walk",
+      "file": "assets/v4b/clay/en-heartdemon-pose-rage-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 47238,
+      "src": "original-sheet/heartdemon-rage.png",
+      "sourceSha256": "e753a2d52da7c6a69c0f4d9b302ed1ac47b4620f1446cd372c1d9d648eb7aedc"
+    },
+    {
+      "id": "en-heartdemon-pose-smash",
+      "file": "assets/v4b/clay/en-heartdemon-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 48856,
+      "src": "original-sheet/heartdemon.png",
+      "sourceSha256": "9cb361f67ed85b44878ac7babb9b25648ce387c7d669d0485063c79bce586b56"
+    },
+    {
+      "id": "en-heartdemon-pose-walk",
+      "file": "assets/v4b/clay/en-heartdemon-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 42436,
+      "src": "original-sheet/heartdemon.png",
+      "sourceSha256": "9cb361f67ed85b44878ac7babb9b25648ce387c7d669d0485063c79bce586b56"
+    },
+    {
+      "id": "en-lanternghost-pose-charge",
+      "file": "assets/v4b/clay/en-lanternghost-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 37506,
+      "src": "original-sheet/lanternghost.png",
+      "sourceSha256": "fbe7efd62fa2badfabf4a131227e26dc64cd957a80621f533269cf257675e9a1"
+    },
+    {
+      "id": "en-lanternghost-pose-hurt",
+      "file": "assets/v4b/clay/en-lanternghost-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 38696,
+      "src": "original-sheet/lanternghost.png",
+      "sourceSha256": "fbe7efd62fa2badfabf4a131227e26dc64cd957a80621f533269cf257675e9a1"
+    },
+    {
+      "id": "en-lanternghost-pose-smash",
+      "file": "assets/v4b/clay/en-lanternghost-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 46042,
+      "src": "original-sheet/lanternghost.png",
+      "sourceSha256": "fbe7efd62fa2badfabf4a131227e26dc64cd957a80621f533269cf257675e9a1"
+    },
+    {
+      "id": "en-lanternghost-pose-walk",
+      "file": "assets/v4b/clay/en-lanternghost-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 38566,
+      "src": "original-sheet/lanternghost.png",
+      "sourceSha256": "fbe7efd62fa2badfabf4a131227e26dc64cd957a80621f533269cf257675e9a1"
+    },
+    {
+      "id": "en-spiritboy-pose-charge",
+      "file": "assets/v4b/clay/en-spiritboy-pose-charge.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 33608,
+      "src": "original-sheet/spiritboy.png",
+      "sourceSha256": "c62911fbb4673829ff0688f5c367072643c06d1cc4ec6380d01b076f494792d9"
+    },
+    {
+      "id": "en-spiritboy-pose-hurt",
+      "file": "assets/v4b/clay/en-spiritboy-pose-hurt.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 33218,
+      "src": "original-sheet/spiritboy.png",
+      "sourceSha256": "c62911fbb4673829ff0688f5c367072643c06d1cc4ec6380d01b076f494792d9"
+    },
+    {
+      "id": "en-spiritboy-pose-smash",
+      "file": "assets/v4b/clay/en-spiritboy-pose-smash.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 35268,
+      "src": "original-sheet/spiritboy.png",
+      "sourceSha256": "c62911fbb4673829ff0688f5c367072643c06d1cc4ec6380d01b076f494792d9"
+    },
+    {
+      "id": "en-spiritboy-pose-walk",
+      "file": "assets/v4b/clay/en-spiritboy-pose-walk.webp",
+      "w": 384,
+      "h": 384,
+      "bytes": 31600,
+      "src": "original-sheet/spiritboy.png",
+      "sourceSha256": "c62911fbb4673829ff0688f5c367072643c06d1cc4ec6380d01b076f494792d9"
     },
     {
       "id": "end-defeat",
@@ -627,6 +1131,105 @@
       "bytes": 54244,
       "src": "endings",
       "sourceSha256": "1afe2c9e92cc147e227b0acb8d384eae7299c083b502e73e90db0114cd5bab50"
+    },
+    {
+      "id": "fx-clay-bell",
+      "file": "assets/v4b/clay/fx-clay-bell.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 13838,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-bell.webp",
+      "sourceSha256": "03f7ee2d2fa351344f56bf0d7b4822255349f6e996639d0e25e718dadc49e411"
+    },
+    {
+      "id": "fx-clay-fire-puff",
+      "file": "assets/v4b/clay/fx-clay-fire-puff.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 12788,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-fire-puff.webp",
+      "sourceSha256": "119422e43f4e55d8d9630ddd40b71cbb5da85c225425e3d2069909897d3635ba"
+    },
+    {
+      "id": "fx-clay-greatsword",
+      "file": "assets/v4b/clay/fx-clay-greatsword.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 9824,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-greatsword.webp",
+      "sourceSha256": "6aca698a1f28119ea36518b9c558cac8d77f1eb81f42ae6ea65cef2c1882659b"
+    },
+    {
+      "id": "fx-clay-iceblock",
+      "file": "assets/v4b/clay/fx-clay-iceblock.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 15116,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-iceblock.webp",
+      "sourceSha256": "a8279745c5e66d8f9cefeed8d095c636547fd56266f3405ae3faa9367b573178"
+    },
+    {
+      "id": "fx-clay-qinglian",
+      "file": "assets/v4b/clay/fx-clay-qinglian.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 15728,
+      "src": "builtin-imagegen/fx-clay-qinglian",
+      "sourceSha256": "2599921bb14106802cac376749b276c81fe6838bc484d6922c7c32fb967f9108"
+    },
+    {
+      "id": "fx-clay-ring",
+      "file": "assets/v4b/clay/fx-clay-ring.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 15990,
+      "src": "builtin-imagegen/fx-clay-ring",
+      "sourceSha256": "156bdc6065b5518393b649d425dc0175ff219d783c9022ecd4371aff5c2c8792"
+    },
+    {
+      "id": "fx-clay-slash",
+      "file": "assets/v4b/clay/fx-clay-slash.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 13474,
+      "src": "builtin-imagegen/fx-clay-slash",
+      "sourceSha256": "b9feebb6fe1a57f2bb6a6825ab5501b405e3043abb0990659ba98c332aa18dd8"
+    },
+    {
+      "id": "fx-clay-stamp",
+      "file": "assets/v4b/clay/fx-clay-stamp.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 14560,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-stamp.webp",
+      "sourceSha256": "b8d95908425f7a94ea530d0ac2daaea5ccd760dd0f39c2b4195a320c2e427580"
+    },
+    {
+      "id": "fx-clay-thunder-cloud",
+      "file": "assets/v4b/clay/fx-clay-thunder-cloud.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 9388,
+      "src": "tools/v4b-art/poc/vfx-clay/fx-thunder-cloud.webp",
+      "sourceSha256": "4748b3a2d01577d1a0e44cff9504587c7e877ea64e0cd54f240d77443980962f"
+    },
+    {
+      "id": "fx-clay-venom",
+      "file": "assets/v4b/clay/fx-clay-venom.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 22350,
+      "src": "builtin-imagegen/fx-clay-venom",
+      "sourceSha256": "f1d7b1dfbb23420ebb76c6603e877b9b9ac378bf5b4e0e13a46b42df2fa91680"
+    },
+    {
+      "id": "fx-clay-wanfa",
+      "file": "assets/v4b/clay/fx-clay-wanfa.webp",
+      "w": 256,
+      "h": 256,
+      "bytes": 15732,
+      "src": "builtin-imagegen/fx-clay-wanfa",
+      "sourceSha256": "5f967f94f5c5789fe51f8a4d852e0fbb1d77fe7c7dd48dc33d8929e198d4d703"
     },
     {
       "id": "fx-cloud",

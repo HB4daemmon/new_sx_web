@@ -18,6 +18,9 @@ function offlineWidth(name) {
   if (name.startsWith('bg-')) return 372;
   if (name.startsWith('rl-')) return 96;
   if (name.startsWith('ic-')) return 192;
+  if (name.startsWith('fx-clay-')) return 128;
+  if (/^en-(boss|caveking|heartdemon)-pose-/.test(name)) return 160;
+  if (/^en-[a-z]+-pose-/.test(name)) return 128;
   if (/^en-[a-z]+-[a-z0-9]+\./.test(name)) return 160;
   if (name === 'en-furnace.webp') return 192;
   if (/^en-(boss|heartdemon|caveking)\./.test(name)) return 336;
@@ -26,8 +29,12 @@ function offlineWidth(name) {
 }
 
 export async function buildAtlas(destination, format = 'webp') {
+  // The three design-only monsters are previewed on the web before their encounter logic ships.
+  // Keep the old production base frames, but don't pay again for the long boss loop on WeChat.
+  const desktopOnly = /^(?:en-(?:spiritboy|lanternghost|burrower)-pose-|en-boss-(?:[wci]\d|p2))/;
   const files = (await readdir(source)).sort()
-    .filter(name => name.endsWith('.webp') && !name.startsWith('story-'))
+    .filter(name => name.endsWith('.webp') && !name.startsWith('story-') &&
+      (format !== 'png' || !desktopOnly.test(name)))
     .map(name => [name, path.join(source, name)]);
   const sprites = await Promise.all(files.map(async ([name, file]) => {
     const meta = await sharp(file).metadata();
@@ -56,6 +63,8 @@ export async function buildAtlas(destination, format = 'webp') {
     if (format === 'png') return 'all';
     if (id === 'bg-cover' || id === 'title-ink') return 'title';
     if (id.startsWith('mat-')) return 'materials';
+    if (/^en-(spiritboy|lanternghost|burrower)-pose-/.test(id)) return 'art-review';
+    if (/^en-[a-z]+-pose-/.test(id)) return 'motion';
     if (/^(ic-|rl-|ui-|fx-)/.test(id)) return 'items';
     return 'scenes';
   };

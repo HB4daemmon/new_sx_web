@@ -1,0 +1,144 @@
+import { CLAY_PHASE_BOSSES, CLAY_POSES, CLAY_ROSTER, clayMotion, clayPoseFrame, clayPreviewState,
+  isClayMonster, type ClayMonster, type ClayPose } from './clay-motion.js';
+
+type Frame = { x: number; y: number; w: number; h: number };
+type Sheet = { frames: Record<string, { frame: Frame }>; meta: { image: string } };
+const atlas = new Map<string, { page: string; frame: Frame }>();
+const images = new Map<string, Promise<HTMLImageElement>>();
+const select = document.querySelector<HTMLSelectElement>('#monster')!;
+const ascendedButton = document.querySelector<HTMLButtonElement>('#ascended')!;
+const status = document.querySelector<HTMLElement>('#status')!;
+const readout = document.querySelector<HTMLElement>('#readout')!;
+const canvas = document.querySelector<HTMLCanvasElement>('#stage')!;
+const context = canvas.getContext('2d')!;
+const clips = document.querySelector<HTMLElement>('#clips')!;
+const phases = new Set<string>(CLAY_PHASE_BOSSES);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let current: ClayMonster = 'crow', ascended = false, fixed: ClayPose | null = reduced ? 'walk' : null;
+let start = performance.now(), request = 0;
+const buttons = new Map<ClayPose | null, HTMLButtonElement>();
+for (const [id, row] of Object.entries(CLAY_ROSTER)) select.add(new Option(row.name, id));
+for (const [pose, label] of [[null, '连播'], ['walk', '移动'], ['charge', '蓄势'], ['smash', '出招'], ['hurt', '受击']] as const) {
+  const button = document.createElement('button');
+  button.textContent = label;
+  button.setAttribute('aria-pressed', String(fixed === pose));
+  buttons.set(pose, button);
+  button.onclick = () => {
+    fixed = pose;
+    start = performance.now();
+    for (const [value, pick] of buttons) pick.setAttribute('aria-pressed', String(value === fixed));
+  };
+  clips.append(button);
+}
+select.onchange = () => {
+  if (!isClayMonster(select.value)) return;
+  current = select.value;
+  ascended = false;
+  ascendedButton.hidden = !phases.has(current);
+  ascendedButton.setAttribute('aria-pressed', 'false');
+  start = performance.now();
+};
+ascendedButton.onclick = () => {
+  ascended = !ascended;
+  ascendedButton.setAttribute('aria-pressed', String(ascended));
+  start = performance.now();
+};
+ascendedButton.hidden = true;
+function loadImage(path: string) {
+  let job = images.get(path);
+  if (!job) {
+    const img = new Image();
+    img.src = path;
+    job = img.decode().then(() => img);
+    images.set(path, job);
+  }
+  return job;
+}
+
+function motionCue(pose: ClayPose, progress: number, ground: number) {
+  if (reduced) return;
+  const t = Math.max(0, Math.min(1, progress)), strength = Math.sin(t * Math.PI);
+  context.save();
+  context.lineCap = 'round';
+  if (current === 'spiritboy' && (pose === 'charge' || pose === 'smash')) {
+    // This is a reference lane for the preview, not a simulation of the jade wheel.
+    context.strokeStyle = '#da86ff';
+    context.lineWidth = 2 + strength * 4;
+    context.globalAlpha = .6 + strength * .3;
+    context.setLineDash([5, 8]);
+    context.lineDashOffset = -t * 35;
+    context.beginPath();
+    context.moveTo(256, 121);
+    context.quadraticCurveTo(344 - 55 * strength, 254, 420, 395);
+    context.stroke();
+  }
+  const color = pose === 'hurt' && current === 'golem' ? '#d9ae6b' :
+    pose === 'hurt' && current === 'lanternGhost' ? '#ff765b' :
+    pose === 'hurt' && current === 'spiritboy' ? '#ec9eff' :
+    pose === 'smash' && current === 'burrower' ? '#c98941' :
+    pose === 'smash' && current === 'furnace' ? '#fe8238' :
+    pose === 'smash' && current === 'fox' ? '#fd622a' : null;
+  if (color) {
+    context.fillStyle = color;
+    context.globalAlpha = Math.min(1, (1 - t) * 1.65);
+    for (let i = 0; i < 11; i++) {
+      const side = i % 2 ? -1 : 1, x = 256 + side * (54 + t * (42 + i * 7));
+      const y = ground - (current === 'golem' ? 130 : current === 'lanternGhost' ? 105 : 21) -
+        (12 + 5 * i) * strength + i % 3 * 14;
+      context.beginPath();
+      context.arc(x, y, 2 + ((i * 7) % 5) * (1 - t), 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+  context.restore();
+}
+async function loadJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(url + ': HTTP ' + response.status);
+  return response.json();
+}
+
+async function draw(now: number) {
+  const clock = (now - start) / 1000;
+  const { pose, progress } = fixed ? { pose: fixed, progress: Math.min(1, clock / .55) } : clayPreviewState(clock);
+  const id = clayPoseFrame(current, pose, ascended);
+  const token = ++request;
+  try {
+    const data = atlas.get(id);
+    if (!data) throw new Error('缺少姿态：' + id);
+    const image = await loadImage(data.page);
+    if (token !== request) return;
+    const step = clayMotion(pose, clock, 1, false, reduced, current, progress, ascended);
+    const { x, y, w, h } = data.frame;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    const ground = 376, size = 316;
+    context.fillStyle = '#10101895';
+    context.beginPath();
+    context.ellipse(256 + step.shift, ground - 5, 89, 13, 0, 0, 2 * Math.PI);
+    context.fill();
+    context.save();
+    context.translate(256 + step.shift * 2, ground - step.lift * 2);
+    context.rotate(step.rotation);
+    context.scale(1 + step.stretch, 1 - step.stretch);
+    context.drawImage(image, x, y, w, h, -size / 2, -size, size, size);
+    context.restore();
+    motionCue(pose, progress, ground);
+    if (canvas.dataset.sprite !== id) canvas.dataset.sprite = id;
+    const caption = CLAY_ROSTER[current].actions[CLAY_POSES.indexOf(pose)] +
+      (ascended ? ' · 半血形态' : '');
+    if (readout.textContent !== caption) readout.textContent = caption;
+    status.textContent = '';
+  } catch (error) {
+    status.textContent = (error as Error).message;
+  }
+  requestAnimationFrame(draw);
+}
+
+void (async () => {
+  const { pages } = await loadJson<{ pages: string[] }>('./atlas/index.json');
+  const sheets = await Promise.all(pages.map(file => loadJson<Sheet>('./atlas/' + file)));
+  for (const { frames, meta } of sheets) for (const [id, { frame }] of Object.entries(frames)) {
+    atlas.set(id, { frame, page: './atlas/' + meta.image });
+  }
+  requestAnimationFrame(draw);
+})().catch((error: Error) => { status.textContent = error.message; });

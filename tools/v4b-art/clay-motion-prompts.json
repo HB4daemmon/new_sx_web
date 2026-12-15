@@ -1,0 +1,12 @@
+{
+  "generator": "built-in image_gen",
+  "canvas": "transparent PNG, then 256 × 256 runtime WebP",
+  "shared": "Use case: stylized-concept. Asset type: single transparent real-time 2D game VFX sprite. Match boutique Chinese fantasy stop-motion collectible polymer clay miniatures, hand-molded bevels and restrained fine clay texture, soft key from upper left. Clean high contrast silhouette at 40 px. One centered isolated object, clear padding all edges, square, actual transparent background including every gap. No text, signature, ground plane, backdrop or cast shadow outside the object.",
+  "prompts": {
+    "ring": "A thick turquoise jade circular shockwave made of polished sculpted clay, one ring, tilted slightly to reveal depth, split into several chunky raised sections, central hole transparent.",
+    "slash": "A single sweeping emerald jade crescent slash, solid sculpted clay with a thick-to-thin tapered curved profile; blade wave only, no sword or hilt.",
+    "qinglian": "One turquoise celadon lotus blossom at its peak, leaf-like raised petals open, subtle mint and gold center; isolated sculpted clay lotus icon used for a spiritual burst.",
+    "wanfa": "One compact gold ancient Taoist arcane medallion, octagonal silhouette and three radiating sculpted energy fins, hand-pressed bamboo-gold clay, small cream center, not a flat UI icon. No glyphs.",
+    "venom": "One compact burst of bright lime and deep plum poisonous clay droplets, clustered central splash, compact recognizable silhouette, no bottle, no cloud backdrop."
+  }
+}
