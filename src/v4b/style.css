@@ -104,8 +104,8 @@ canvas { display: block; width: 100%; height: 100%; touch-action: none; user-sel
   #trial-launch:not([data-scene="title"], [data-scene="map"], [data-scene="event"], [data-scene="battle"]) { display: none; }
 }
 @media (max-width: 1140px) {
-  #trial-tools { top: calc(101px + var(--safe-top)); }
-  #trial-actions { max-height: calc(var(--viewport-height, 100dvh) - 146px - min(66vw, 282px) - var(--safe-top) - var(--safe-bottom)); }
+  #trial-tools { top: calc(138px + var(--safe-top)); }
+  #trial-actions { max-height: calc(var(--viewport-height, 100dvh) - 183px - min(66vw, 282px) - var(--safe-top) - var(--safe-bottom)); }
 }
 @media (max-width: 359px) {
   #trial-drawer { font-size: 13px; }

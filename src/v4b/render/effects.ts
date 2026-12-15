@@ -2,6 +2,7 @@ import { Filter, GlProgram, defaultFilterVert, type Graphics } from 'pixi.js';
 import { FIRE_MIN_Z } from '../core/content.js';
 import type { Point } from '../game/components/index.js';
 import type { Lights } from './lights.js';
+import { thunderCloudLift } from './clay-impact.js';
 import { project, type Layout } from '../ui/layout.js';
 import { C } from '../ui/theme.js';
 
@@ -18,7 +19,7 @@ void main() {
     vec4 color = texture(uTexture, vTextureCoord);
     float grey = dot(color.rgb, vec3(0.2126, 0.7152, 0.0722));
     vec3 rgb = mix(color.rgb, vec3(grey), uGrey);
-    vec3 ice = mix(vec3(0.15, 0.31, 0.48) * color.a, vec3(0.55, 0.9, 1.0) * color.a, grey / max(color.a, 0.001));
+    vec3 ice = mix(vec3(0.38, 0.6, 0.78) * color.a, vec3(0.86, 0.98, 1.0) * color.a, grey / max(color.a, 0.001));
     rgb = mix(rgb, ice, uIce);
     rgb = mix(rgb, vec3(1.0, 0.99, 0.96) * color.a, uFlash);
     finalColor = vec4(rgb, color.a);
@@ -57,7 +58,7 @@ export class ParticleBudget {
 export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost'
   | 'qinglian' | 'wanfa' | 'stamp' | 'venom';
 type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
-type ImpactSprite = (impact: Readonly<Impact>, progress: number) => boolean;
+type ImpactSprite = (impact: Readonly<Impact>, progress: number) => boolean | { y: number };
 type Material = 'spark' | 'ink' | 'shard' | 'dust' | 'ember';
 type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: Material; spin: number };
 
@@ -99,26 +100,27 @@ export class ImpactField {
     const seed = this.sequence++ * 1.618;
     Object.assign(impact, { x: p.x, y: p.y, size, kind, color, seed, age: 0,
       life: kind === 'qinglian' || kind === 'wanfa' ? .58 : kind === 'stamp' || kind === 'venom' ? .4 :
-        kind === 'greatsword' ? .36 : kind === 'lightning' ? .22 : kind === 'bell' ? .45 :
+        kind === 'greatsword' ? .36 : kind === 'lightning' ? .38 : kind === 'bell' ? .45 :
         kind === 'fire' ? .32 : kind === 'slash' ? .2 : big ? .3 : .21 });
     if (simple) return;
     if (kind === 'greatsword') {
       const k = Math.max(1, Math.min(3, Math.round((size - 70) / 40)));
-      this.scatter(p, 'shard', 10 + 6 * k, '#fc9a24', 300 + 60 * k, 5 + k);
-      this.scatter(p, 'dust', 10 + 4 * k, '#ffe171', 160, 6);
-      this.scatter(p, 'spark', 12, '#fff', 420, 3.5);
+      this.scatter(p, 'shard', 8 + 5 * k, '#d18b52', 300 + 60 * k, 5 + k);
+      this.scatter(p, 'shard', 2 + k, '#3ad9b2', 260, 4 + k);
+      this.scatter(p, 'dust', 10 + 4 * k, '#ffe59a', 160, 6);
+      this.scatter(p, 'spark', 12, '#fffaf0', 420, 3.5);
     } else if (kind === 'fire') {
-      this.scatter(p, 'ember', 16, '#ffab32', 220, 4);
+      this.scatter(p, 'ember', 14, '#ffab32', 200, 4.5);
     } else if (kind === 'lightning') {
-      this.scatter(p, 'spark', 10, '#fff6b0', 300, 3);
+      this.scatter(p, 'spark', 10, '#ffe59a', 300, 3);
     } else if (kind === 'qinglian') {
-      this.scatter(p, 'spark', 12, '#75ffdb', 210, 3);
+      this.scatter(p, 'spark', 12, '#3ad9b2', 210, 3);
     } else if (kind === 'wanfa') {
-      this.scatter(p, 'ember', 16, '#ffe378', 260, 4);
+      this.scatter(p, 'ember', 14, '#ffe59a', 240, 4);
     } else if (kind === 'stamp') {
-      this.scatter(p, 'spark', 8, '#ffbe39', 250, 4);
+      this.scatter(p, 'spark', 8, '#ffe59a', 250, 4);
     } else if (kind === 'venom') {
-      this.scatter(p, 'ink', 7, '#89e547', 140, 4);
+      this.scatter(p, 'ink', 7, '#67c954', 140, 4);
     }
   }
 
@@ -159,7 +161,8 @@ export class ImpactField {
         lights?.add(x, y, size * 1.48 * spread, size * .9 * spread, color, light * .85);
         lights?.add(x, y, size * 1.36, 8 + size * .06, C.paperHi, light);
       }
-      const sculpted = clay?.(impact, t) ?? false;
+      const claySprite = clay?.(impact, t) ?? false;
+      const sculpted = !!claySprite;
       if (sculpted && (kind === 'slash' || kind === 'frost' || kind === 'venom' || kind === 'ring')) {
         shockwave(g, x, y, 7 + size * expand, kind === 'slash' ? .35 : .58, color, alpha * .7);
       } else if (kind === 'slash') {
@@ -174,25 +177,46 @@ export class ImpactField {
             .quadraticCurveTo(x - edge * .21, cy - r * .85 + width * r, x - edge, cy + r * .55)
             .fill({ color: tint, alpha: opacity });
         if (!simple) arc(glow, 1.1 * alpha, color, .35 * alpha);
-        arc(g, .82 * alpha, '#62ffd1', alpha);
-        arc(g, .62 * alpha, '#36ae96', alpha);
-        lights?.add(x, cy - r * .23, r * 1.42, 29, '#55f9e8', light, -side * .52);
-        arc(g, .32 * alpha, '#fffff1', alpha);
+        arc(g, .82 * alpha, '#177d6f', alpha);
+        arc(g, .66 * alpha, '#3ad9b2', alpha);
+        lights?.add(x, cy - r * .23, r * 1.42, 29, '#3ad9b2', light, -side * .52);
+        arc(g, .32 * alpha, C.paperHi, alpha);
         flashMark(g, x + edge * (2 * expand - 1), cy - r * .41, 13 * alpha, C.paperHi);
+      } else if (kind === 'lightning' && sculpted) {
+        // The bolt drops straight out of the actual (possibly HUD-clamped) thunder cloud underside.
+        const power = t > .35 && t < .5 ? .25 : 1 - .6 * t;
+        const cloudY = typeof claySprite === 'object' ? claySprite.y : y - thunderCloudLift(size);
+        const top = cloudY + 10;
+        const origin = x + Math.sin(seed) * 6;
+        if (top < y - 6) {
+          lightning(g, glow, origin, top, x, y, seed, (1 + size * .032) * power, power, simple);
+          lights?.add(x, (top + y) / 2, 46, (y - top) * .7, '#8a7aef', power * .8);
+        }
+        lights?.add(x, y, size * .9, size * .4, '#ffe59a', light);
+        shockwave(g, x, y, 8 + size * .72 * expand, .3, '#b9b0f2', alpha, 7);
+        if (!simple) shockwave(g, x, y, 5 + size * .46 * expand, .3, C.paperHi, alpha * .8, 4);
+        if (t < .45) flashMark(g, x, y - 2, (12 + size * .14) * (1 - t * 2), C.paperHi, alpha);
       } else if (kind === 'lightning') {
         const power = t > .35 && t < .5 ? .1 : 1 - .6 * t;
         const top = Math.max(78, Math.min(horizon - 62, y - 106));
-        const origin = x + Math.sin(seed + 1) * 68;
+        const origin = x + Math.sin(seed + 1) * 48;
         if (t < .2) shockwave(g, x, y, 34 * (1 - t * 4), .35, color, .95);
         lightning(g, glow, origin, top, x, y, seed + (t > .5 ? 12 : 0), (1 + size * .032) * power, power, simple);
-        lights?.add((origin + x) / 2, (top + y) / 2, 52, y - top, '#9671ff', power, Math.atan2(origin - x, y - top));
+        lights?.add((origin + x) / 2, (top + y) / 2, 52, y - top, '#8a7aef', power, Math.atan2(origin - x, y - top));
         if (!simple && size > 45 && t > .18 && t < .8) {
           for (const side of [-1, 1]) lightning(g, glow, (origin + x) / 2, (top + y) / 2,
-            x + side * 58, y - 6, seed + side * 9, .96, power * .83, true);
+            x + side * 58, y - 6, seed + side * 9, .6, power * .7, true);
           shockwave(g, x, y, 65 * expand, .27, color, alpha);
         }
+      } else if (kind === 'greatsword' && sculpted) {
+        // Sculpted landing: lacquer hoops, warm light and a single cream twinkle. No jagged shards.
+        lights?.add(x, y, 105, 42, '#ffcf50', alpha);
+        lights?.add(x, y - 6, size * .7, size * .36, '#ffe59a', light * .9);
+        shockwave(g, x, y, 10 + size * .66 * expand, .3, '#efc056', alpha, 10);
+        if (!simple) shockwave(g, x, y, 8 + size * .5 * Math.max(0, (t - .12) / .88), .32, '#3ad9b2', alpha, 5);
+        flashMark(g, x, y - 4, 34 * alpha ** 2, C.paperHi, alpha);
       } else if (kind === 'greatsword') {
-        if (!sculpted) greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
+        greatsword(g, x, y, Math.max(0, 1 - impact.age / .25), simple);
         lights?.add(x, y, 105, 42, '#ffba48', alpha);
         shockwave(g, x, y, 10 + size * .64 * expand, .39, C.goldBtn, alpha, 10);
         for (let i = 0; i < 9; i++) {
@@ -205,13 +229,19 @@ export class ImpactField {
         }
         if (!simple) shockwave(g, x, y, 6 + size * .43 * expand, .45, C.gold, alpha, 6);
         flashMark(g, x, y, 39 * alpha ** 3, C.paperHi, alpha);
+      } else if (kind === 'fire' && sculpted) {
+        // The sculpted puff carries the flame; underneath, a crimson-gold hoop and soft heat.
+        lights?.add(x, y - size * .3, size * .9, size * .8, '#ff7a2a', light * 1.2);
+        lights?.add(x, y - 6, size * .8, 30, '#ffcf50', light);
+        shockwave(g, x, y, 6 + size * .7 * expand, .3, '#e84d2c', alpha, 7);
+        if (!simple) shockwave(g, x, y, 4 + size * .45 * expand, .3, C.gold, alpha * .8, 4);
       } else if (kind === 'fire') {
         const rise = Math.min(1, .45 + t * 4);
         const h = size * (.11 + 1.58 * rise) * Math.min(1, alpha * 2);
         const r = size * (.26 + expand * .42);
         lights?.add(x, y - h * .42, 2 * r, h * 1.12, '#ff581d', light * 1.7);
 
-        const strands = sculpted ? 2 : simple ? 3 : 5;
+        const strands = simple ? 3 : 5;
         for (let i = 0; i < strands; i++) {
           const u = i / (strands - 1) - .5;
           const height = h * (1 - Math.abs(u)) * (.82 + .23 * Math.cos(i * 5 + t * 16));
@@ -229,10 +259,10 @@ export class ImpactField {
           g.moveTo(x, y)
             .quadraticCurveTo(x + dx * .65 - dy * .36, y + dy * .65 + dx * .36, x + dx, y + dy)
             .quadraticCurveTo(x + dx * .65 + dy * .36, y + dy * .65 - dx * .36, x, y)
-            .fill({ color: '#46fbc2', alpha: .44 * alpha }).stroke({ color: '#c4ffef', width: 1.8, alpha });
+            .fill({ color: '#3ad9b2', alpha: .44 * alpha }).stroke({ color: C.paperHi, width: 1.8, alpha });
         }
-        shockwave(g, x, y, r, 1, C.gold, alpha, 7);
-        if (!simple) shockwave(g, x, y, r * 1.42, .52, '#72ffda', alpha);
+        shockwave(g, x, y, r, .42, '#3ad9b2', alpha, 7);
+        if (!simple) shockwave(g, x, y, r * 1.32, .38, C.gold, alpha, 4);
       } else if (kind === 'wanfa') {
         const r = size * (.35 + .95 * expand);
         const height = Math.max(size * 1.6, y - horizon) * Math.min(1, t * 6);
@@ -241,36 +271,52 @@ export class ImpactField {
           const u = i - (columns - 1) / 2;
           const cx = x + u * r * .42, h = height * (1 - Math.abs(u) * .21);
           const w = size * (.05 + .1 * alpha);
-          g.poly([cx - w, y, cx - w * .5, y - h, cx + w * .5, y - h, cx + w, y], true)
-            .fill({ color: '#ffb226', alpha: .45 * alpha })
-            .moveTo(cx, y).lineTo(cx, y - h).stroke({ color: '#fff7b9', width: w * .55, alpha });
+          g.moveTo(cx, y).lineTo(cx, y - h).stroke({ color: '#ffcf6a', width: w * 2, alpha: .22 * alpha, cap: 'round' })
+            .moveTo(cx, y).lineTo(cx, y - h).stroke({ color: '#fff5d6', width: w * .5, alpha: .55 * alpha, cap: 'round' });
         }
-        shockwave(g, x, y, r, .4, C.goldBtn, alpha, 9);
-        if (!simple) shockwave(g, x, y - height * .25, r * .74, .35, C.gold, alpha, 6);
+        shockwave(g, x, y, r, .36, '#efc056', alpha, 9);
+        if (!simple) shockwave(g, x, y, r * .7, .34, C.paperHi, alpha * .7, 4);
       } else if (kind === 'stamp') {
         const r = size * (.22 + .38 * expand);
         if (!sculpted) g.moveTo(x, y - r).lineTo(x + r * .8, y - r * .65)
           .quadraticCurveTo(x + r * .86, y + r * .44, x, y + r)
           .quadraticCurveTo(x - r * .86, y + r * .44, x - r * .8, y - r * .65).closePath()
           .fill({ color: '#ff9e23', alpha: .42 * alpha }).stroke({ color: C.gold, width: 4, alpha });
-        if (!simple) flashMark(g, x, y, r * .67, '#fff6b9', alpha);
-        shockwave(g, x, y + r * .6, size * (expand + .1), .35, C.goldBtn, alpha, 8);
+        if (sculpted) {
+          // Rings start when the falling seal touches down (see clayImpactPose).
+          const u = Math.max(0, (t - .2) / .8), wave = 1 - (1 - u) ** 2;
+          if (t >= .2) {
+            shockwave(g, x, y, size * (.15 + .85 * wave), .32, '#e84d2c', alpha, 10);
+            if (!simple) shockwave(g, x, y + 3, size * (.1 + .62 * wave), .3, C.gold, alpha, 5);
+            flashMark(g, x, y - 2, size * .32 * (1 - u), C.paperHi, alpha);
+          }
+        } else {
+          if (!simple) flashMark(g, x, y, r * .67, '#fff6b9', alpha);
+          shockwave(g, x, y + r * .6, size * (expand + .1), .35, C.goldBtn, alpha, 8);
+        }
       } else if (kind === 'venom') {
         const r = size * (.25 + .68 * expand);
         const clouds = simple ? 3 : 6;
         for (let i = 0; i < clouds; i++) {
           const a = i * Math.PI * 2 / clouds + seed;
-          g.circle(x + Math.cos(a) * r * .57, y + Math.sin(a) * r * .33 - r * t * .62, r * .48)
-            .fill({ color: i % 2 ? '#67d742' : '#135c44', alpha: .5 * alpha });
+          const cx = x + Math.cos(a) * r * .57, cy = y + Math.sin(a) * r * .33 - r * t * .62;
+          g.circle(cx, cy, r * .48).fill({ color: i % 2 ? '#67c954' : '#2f6b3a', alpha: .45 * alpha })
+            .circle(cx - r * .14, cy - r * .18, r * .14).fill({ color: '#fff5d6', alpha: .5 * alpha });
         }
-        g.ellipse(x, y, r, r * .4).stroke({ color: '#b9ff42', alpha, width: 2 });
+        shockwave(g, x, y, r, .4, '#67c954', alpha, 4);
       } else if (kind === 'bell') {
         const r = size * (.37 + .37 * Math.min(1, t * 5));
         const base = y - 18 * Math.max(0, 1 - t * 6);
         if (!sculpted) bell(g, x, base, r, color, alpha, simple);
-        lights?.add(x, base - r * .24, r * 1.7, r * 1.35, '#53d7c6', light);
-        shockwave(g, x, y, 30 + (size >= 100 ? 390 : size * 2.5) * expand, .32, color, alpha, 12);
-        if (!simple) shockwave(g, x, y, 10 + (size >= 100 ? 290 : 110) * expand, .32, C.paperHi, alpha, 6);
+        lights?.add(x, base - r * .24, r * 1.7, r * 1.35, '#3ad9b2', light);
+        if (sculpted) {
+          lights?.add(x, base - size * .4, size * 1.2, size * .9, '#ffe59a', light * .8);
+          shockwave(g, x, y, 20 + size * 1.5 * expand, .3, '#3ad9b2', alpha, 9);
+          if (!simple) shockwave(g, x, y, 12 + size * 1.05 * Math.max(0, (t - .1) / .9), .3, C.gold, alpha, 5);
+        } else {
+          shockwave(g, x, y, 30 + (size >= 100 ? 390 : size * 2.5) * expand, .32, color, alpha, 12);
+          if (!simple) shockwave(g, x, y, 10 + (size >= 100 ? 290 : 110) * expand, .32, C.paperHi, alpha, 6);
+        }
       } else {
         shockwave(g, x, y, 5 + size * expand, kind === 'frost' ? .78 : .42, color, alpha);
         if (size > 52) shockwave(g, x, y, 8 + size * expand * .73, .4, C.paperHi, alpha * .65);
@@ -296,16 +342,26 @@ export class ImpactField {
           .circle(x - r * .13, y - r * .21, .82 * r).fill({ color: p.color, alpha })
           .ellipse(x - .3 * r, y - .45 * r, r * .43, r * .26).fill({ color: '#fff4c9', alpha: .65 * alpha });
       } else if (spark) {
-        const sx = x - p.vx * Math.exp(-drag * t) * .045;
-        const sy = y - p.vy * Math.exp(-dy * t) * .045;
-        g.moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size + 1, alpha: .5 * alpha, cap: 'round' })
-          .moveTo(sx, sy).lineTo(x, y).stroke({ color: '#fffae4', width: size * .56, alpha, cap: 'round' });
+        // Warm rounded streak; every fifth spark flares into a four-point twinkle.
+        const sx = x - p.vx * Math.exp(-drag * t) * .04;
+        const sy = y - p.vy * Math.exp(-dy * t) * .04;
+        g.moveTo(sx, sy).lineTo(x, y).stroke({ color: p.color, width: size + 1.4, alpha: .55 * alpha, cap: 'round' })
+          .moveTo(sx, sy).lineTo(x, y).stroke({ color: '#fff5d6', width: size * .56, alpha, cap: 'round' });
+        if (Math.floor(p.spin * 7) % 5 === 0) flashMark(g, x, y, size * 1.7 * (1 - k * .6), C.paperHi, alpha);
         continue;
       } else if (p.kind === 'ember') {
-        g.rect(x, y, size, size).fill({ color: p.color, alpha });
+        // Glossy rising clay bead with a gentle sway.
+        const r = Math.max(1, size * .72 * (1 - .4 * k));
+        const ex = x + Math.sin(t * 9 + p.spin) * 4;
+        g.circle(ex, y, r).fill({ color: '#9c4324', alpha })
+          .circle(ex - r * .12, y - r * .16, r * .8).fill({ color: p.color, alpha })
+          .circle(ex - r * .34, y - r * .4, r * .28).fill({ color: '#fff5cc', alpha: .9 * alpha });
       } else {
+        // Soft layered clay puff: warm sand base, colour body, cream top highlight.
         const r = size * (1 - .5 * k);
-        g.circle(x, y, r).fill({ color: p.color, alpha: alpha * .72 });
+        g.circle(x, y + r * .2, r).fill({ color: '#b9814f', alpha: alpha * .32 })
+          .circle(x, y, r * .92).fill({ color: p.color, alpha: alpha * .62 })
+          .circle(x - r * .18, y - r * .28, r * .55).fill({ color: '#fff2cc', alpha: alpha * .55 });
       }
     }
   }
@@ -317,27 +373,36 @@ export function flashMark(g: Graphics, x: number, y: number, r: number, color: s
     .fill({ color, alpha });
 }
 
+/** A lacquer hoop: bronze underside, gold rim, coloured core and a cream specular line (vfx-clay PoC). */
 export function shockwave(g: Graphics, x: number, y: number, r: number, flatten: number, color: string, alpha: number, weight = 4) {
-  g.ellipse(x, y, r, r * flatten).stroke({ color: '#ffebb2', width: weight * alpha + 1, alpha: (.36) * alpha })
-    .ellipse(x, y, r, r * flatten).stroke({ color, width: Math.max(.5, weight * alpha - 2), alpha });
+  if (alpha <= 0 || r <= 0) return;
+  const w = Math.max(.6, weight * alpha + .6), ry = r * flatten;
+  g.ellipse(x, y + 2, r, ry).stroke({ color: '#9c5b28', width: w + 2, alpha: .55 * alpha })
+    .ellipse(x, y, r, ry).stroke({ color: C.gold, width: w + 2, alpha })
+    .ellipse(x, y, r, ry).stroke({ color, width: Math.max(.5, w - 1), alpha })
+    .ellipse(x, y - w * .23, r, ry).stroke({ color: C.paperHi, width: Math.max(.6, w * .24), alpha: .85 * alpha });
 }
 
+const WARM_BLADE = new Set(['#ffe59a', '#ffcea0', '#efb556', '#ffcf6a']);
+
+/** Celadon ribbon trail: dark jade rim, jade body, cream core, tapered by layering shorter, wider strokes. */
 export function blade(g: Graphics, glow: Graphics, x: number, y: number, theta: number, length: number, width: number,
   color: string, alpha: number, trail: boolean) {
+  if (!trail) return;
   const fx = Math.cos(theta), fy = Math.sin(theta);
-  const dx = -fy * width, dy = fx * width;
-  const rx = x - length * fx, ry = y - length * fy;
-  if (trail) for (const factor of [.88, .58, .29]) {
-    const w = factor * 2.5;
-    const a = x - fx * length * (1 + factor * 1.9), b = y - fy * length * (1 + factor * 1.9);
-    glow.poly([x, y, rx + dx * w, ry + dy * w, a, b, rx - dx * w, ry - dy * w], true)
-      .fill({ color, alpha: alpha * (.27 - factor * .2) });
-  }
-  if (trail) {
-    const tail = length * 2.15;
-    g.moveTo(rx, ry).quadraticCurveTo(rx - fx * length + dx, ry - fy * length + dy,
-      x - tail * fx, y - tail * fy).stroke({ color: '#dffff1', width: 2, alpha: .84, cap: 'round' });
-  }
+  const warm = WARM_BLADE.has(color);
+  const rim = warm ? '#9c5b28' : '#177d6f', body = warm ? color : '#3ad9b2';
+  const tail = length * 2.15, bend = width * .9;
+  const nx = -fy * bend, ny = fx * bend;
+  const ribbon = (target: Graphics, reach: number, stroke: number, tint: string, opacity: number) =>
+    target.moveTo(x, y).quadraticCurveTo(x - fx * reach * .5 + nx, y - fy * reach * .5 + ny, x - fx * reach, y - fy * reach)
+      .stroke({ color: tint, width: stroke, alpha: opacity, cap: 'round', join: 'round' });
+  ribbon(glow, tail * .8, width * 2.4, body, alpha * .16);
+  ribbon(g, tail, width * .7, rim, alpha * .35);
+  ribbon(g, tail * .62, width * 1.25, rim, alpha * .6);
+  ribbon(g, tail * .62, width * .82, body, alpha * .72);
+  ribbon(g, tail * .3, width * 1.5, body, alpha * .85);
+  ribbon(g, tail * .5, width * .38, C.paperHi, alpha * .9);
 }
 
 /** The weight is in the long, near-black spine. A thin hot bevel outlasts the flare. */
@@ -394,18 +459,28 @@ export function fireLane(g: Graphics, layout: Layout, lane: number, age: number,
   const far = project(layout, lane, FIRE_MIN_Z), near = project(layout, lane, 1);
   const w = layout.laneGap * .47, f = far.x - project(layout, lane - .47, FIRE_MIN_Z).x;
   const alpha = Math.min(1, (.5 - age) * 5);
+  // Soft warm carpet; the sculpted fire puffs (battle-view) carry the flames themselves.
   g.poly([far.x - f, far.y, far.x + f, far.y, near.x + w, near.y, near.x - w, near.y], true)
-    .fill({ color: '#f8470c', alpha: alpha * .33 }).stroke({ color: '#ffad46', width: 2, alpha: alpha * .72 });
-  g.moveTo(far.x - f, far.y).lineTo(far.x + f, far.y).stroke({ color: '#ffeb88', width: 3, alpha });
+    .fill({ color: '#c62d19', alpha: alpha * .24 });
   const rows = simple ? 3 : 5;
   for (let i = 0; i < rows; i++) {
     const t = (i + .5) / rows;
-    const y = far.y + (near.y - far.y) * t;
-    const x = far.x + (near.x - far.x) * t;
-    const r = f + (w - f) * t;
-    const phase = age * 18 + lane * 7 + i * 3;
-    flame(g, x + r * Math.cos(phase * .18) * .56, y, r * (.52 + .24 * Math.sin(phase)), r * .21,
-      Math.sin(phase) * 9, alpha * .82);
+    const cx = far.x + (near.x - far.x) * t, cy = far.y + (near.y - far.y) * t, r = f + (w - f) * t;
+    g.ellipse(cx, cy, r * .62, r * .16).fill({ color: '#ff8a3a', alpha: alpha * .12 });
+  }
+  // Warm golden far edge: the actual damage boundary.
+  g.moveTo(far.x - f, far.y + 2).lineTo(far.x + f, far.y + 2).stroke({ color: '#9c5b28', width: 5, alpha: alpha * .5, cap: 'round' })
+    .moveTo(far.x - f, far.y).lineTo(far.x + f, far.y).stroke({ color: C.gold, width: 3.2, alpha, cap: 'round' })
+    .moveTo(far.x - f * .7, far.y - .8).lineTo(far.x + f * .7, far.y - .8).stroke({ color: C.paperHi, width: 1, alpha: alpha * .8, cap: 'round' });
+  const bead = (x: number, y: number, r: number) => g.circle(x, y + r * .2, r).fill({ color: '#9c4324', alpha })
+    .circle(x, y, r * .82).fill({ color: '#ffb44a', alpha }).circle(x - r * .3, y - r * .32, r * .3).fill({ color: '#fff5cc', alpha });
+  for (const u of [-.55, 0, .55]) bead(far.x + f * u, far.y, 2.4);
+  // Rune beads drift towards the hero along both side edges.
+  const ticks = simple ? 3 : 5;
+  for (let i = 0; i < ticks; i++) {
+    const t = ((i + .5) / ticks + age * .9) % 1;
+    const cy = far.y + (near.y - far.y) * t, cx = far.x + (near.x - far.x) * t, r = f + (w - f) * t;
+    for (const side of [-1, 1]) bead(cx + side * r * .92, cy, 1.8 + 2.2 * t);
   }
 }
 
@@ -471,9 +546,9 @@ export function runeShield(g: Graphics, x: number, y: number, r: number, layers:
 }
 
 const ORB_COLORS = {
-  normal: ['#801653', '#fc549c', '#ffcef2'],
+  normal: ['#8a2039', '#e84d5e', '#ffe3c4'],
   bossWave: ['#b62516', '#ff7f24', '#ffed87'],
-  venom: ['#104733', '#54bd42', '#cbff64'],
+  venom: ['#1b5239', '#5ab84a', '#d7f27a'],
   soulOrb: ['#260f2a', '#911130', '#ff4d56'],
 } as const;
 
@@ -509,23 +584,26 @@ export function spiritOrb(g: Graphics, x: number, y: number, radius: number, tai
   flashMark(g, x, y, radius * .97, '#fff4d9');
 }
 
+/** A chunky three-bend porcelain bolt: bronze shadow, gold bevel, violet body and a milk-white core. */
 export function lightning(g: Graphics, glow: Graphics, fromX: number, fromY: number, x: number, y: number,
   seed: number, width: number, alpha: number, simple: boolean) {
-  const draw = (target: Graphics, color: string, stroke: number, opacity: number) => {
-    target.moveTo(fromX, fromY);
-    for (let j = 1; j < 21; j++) {
-      const t = j / 21;
-      target.lineTo(fromX + (x - fromX) * t + (Math.sin(seed + j * .81) * 16 + Math.sin(seed * 7.23 + j * 4.14) * 11) * (1 - t * .69), fromY + (y - fromY) * t);
-    }
-    target.lineTo(x, y).stroke({ color, width: stroke, alpha: opacity, join: 'bevel' });
-  };
-  if (!simple) {
-    draw(glow, '#926bf7', width * 5, alpha * .33);
-    draw(glow, '#906dff', width * 2.6, alpha * .49);
-  }
-  draw(g, '#ad8cff', width + 1.7, alpha);
-  draw(g, '#fff9ec', width, alpha);
-  flashMark(g, x, y, width * 3, C.paperHi, alpha);
+  const dx = x - fromX, length = y - fromY;
+  const side = Math.sin(seed * 3.7) < 0 ? -1 : 1;
+  const a = side * Math.max(8, Math.min(34, Math.abs(length) * .22));
+  const p1x = fromX + dx * .5 - a, p1y = fromY + length * .49;
+  const p2x = fromX + dx * .42 + a * .45, p2y = fromY + length * .41;
+  const m = Math.max(.35, width * .5);
+  const bolt = (target: Graphics, offset: number, stroke: number, color: string, opacity: number) =>
+    target.moveTo(fromX + offset, fromY).lineTo(p1x + offset, p1y).lineTo(p2x + offset, p2y).lineTo(x + offset, y)
+      .stroke({ color, width: stroke * m, alpha: opacity, join: 'round', cap: 'round' });
+  if (!simple) bolt(glow, 0, 20, '#8a7aef', alpha * .22);
+  bolt(g, 0, 12, '#9c5b28', alpha);
+  bolt(g, 0, 11, C.gold, alpha);
+  bolt(g, 0, 8.4, '#574ab5', alpha);
+  bolt(g, -.4, 7, '#8a7aef', alpha);
+  bolt(g, -.9, 2.6, '#e5deff', alpha);
+  bolt(g, -1.2, 1.2, C.paperHi, alpha);
+  flashMark(g, x, y, Math.max(6, width * 3.2), C.paperHi, alpha);
 }
 
 type DomainTimer = 'invincibleUntil' | 'timeStopUntil' | 'omniChargeUntil' | 'swordDomainUntil';
@@ -540,11 +618,11 @@ export function remainingMs(beat: { elapsedMs: number } | null | undefined, key:
 export function lotusGuard(g: Graphics, L: Layout, time: number, simple: boolean) {
   const x = L.cx, y = L.lineY, r = L.laneGap + 57;
   const crest = 58 + 3 * Math.sin(time * 3);
-  const jade = '#74ffdb';
+  const jade = '#3ad9b2';
   g.moveTo(x - r, y).quadraticCurveTo(x, y - 2 * crest, x + r, y)
-    .fill({ color: '#13ddbc', alpha: .17 }).stroke({ color: jade, width: simple ? 3 : 6, alpha: .55 })
+    .fill({ color: jade, alpha: .15 }).stroke({ color: '#177d6f', width: simple ? 4 : 7, alpha: .45 })
     .moveTo(x - r, y).quadraticCurveTo(x, y - 2 * crest, x + r, y)
-    .stroke({ color: C.gold, width: 2 });
+    .stroke({ color: C.gold, width: 2.4 });
   for (let i = -4; i <= 4; i++) {
     const u = i / 4.6, px = x + r * u;
     const py = y - crest * (1 - u * u);
@@ -552,23 +630,23 @@ export function lotusGuard(g: Graphics, L: Layout, time: number, simple: boolean
     const base = x + r * .78 * u;
     g.moveTo(base, y).quadraticCurveTo(px - 28, py + 13, px, py)
       .quadraticCurveTo(px + 28, py + 13, base, y)
-      .fill({ color: jade, alpha: .11 + pulse * .22 }).stroke({ color: C.gold, width: 1.4, alpha: .5 + pulse * .5 });
-    if (!simple) flashMark(g, px, py, 3 + pulse * 6, '#fffad8', .5 + pulse * .5);
+      .fill({ color: jade, alpha: .12 + pulse * .2 }).stroke({ color: C.gold, width: 1.5, alpha: .55 + pulse * .45 });
+    if (!simple) flashMark(g, px, py, 3 + pulse * 6, C.paperHi, .5 + pulse * .5);
   }
 }
 
 export function timeCompass(g: Graphics, L: Layout, time: number, simple: boolean) {
   const x = L.cx, y = (L.horizonY + L.lineY) / 2;
-  g.rect(-15, -15, L.bg.w + 30, L.lineY + 15).fill({ color: '#191448', alpha: .43 });
+  g.rect(-15, -15, L.bg.w + 30, L.lineY + 15).fill({ color: '#1d234a', alpha: .34 });
   for (let i = 0; i < 12; i++) {
-    g.rect(-15, L.lineY + 5 * i, L.bg.w + 30, 5).fill({ color: '#191448', alpha: .43 * (1 - i / 12) });
+    g.rect(-15, L.lineY + 5 * i, L.bg.w + 30, 5).fill({ color: '#1d234a', alpha: .34 * (1 - i / 12) });
   }
   const radius = Math.min(136, (L.lineY - L.horizonY) * .46);
   for (let i = 0; i < (simple ? 1 : 3); i++) {
     const t = (time * .34 + i / 3) % 1;
     g.circle(x, y, radius * (.34 + t)).stroke({ color: C.gold, width: 2, alpha: .75 * (1 - t) });
   }
-  g.circle(x, y, radius).stroke({ color: '#aeabff', width: 2, alpha: .7 });
+  g.circle(x, y, radius).stroke({ color: '#b9b0f2', width: 2.4, alpha: .75 });
   const count = simple ? 12 : 48;
   for (let i = 0; i < count; i++) {
     const a = i * Math.PI * 2 / count - time * .16;
@@ -584,12 +662,13 @@ export function reflectedOrb(g: Graphics, head: Point, from: Point, simple: bool
   const dx = from.x - x, dy = from.y - head.y;
   const k = Math.min(1, 52 / Math.max(1, Math.hypot(dx, dy)));
   const tx = x + dx * k, ty = y + dy * k;
-  if (!simple) g.circle(x, y, 17).fill({ color: '#49ffba', alpha: .3 });
-  g.moveTo(tx, ty).lineTo(x, y).stroke({ color: '#58ffc9', width: 8, alpha: .66 })
-    .moveTo(tx, ty).lineTo(x, y).stroke({ color: C.gold, width: 2 })
-    .circle(x, y, 8).fill('#20d39a').stroke({ color: C.gold, width: 2 })
-    .circle(x, y, 5).fill('#fffad8');
-  flashMark(g, x, y, 12, '#fffadd');
+  if (!simple) g.circle(x, y, 17).fill({ color: '#3ad9b2', alpha: .26 });
+  g.moveTo(tx, ty).lineTo(x, y).stroke({ color: '#3ad9b2', width: 8, alpha: .6, cap: 'round' })
+    .moveTo(tx, ty).lineTo(x, y).stroke({ color: C.gold, width: 2, cap: 'round' })
+    .circle(x, y + 1, 8.5).fill('#177d6f')
+    .circle(x, y, 8).fill('#3ad9b2').stroke({ color: C.gold, width: 2 })
+    .circle(x - 2.4, y - 2.6, 3).fill(C.paperHi);
+  flashMark(g, x, y, 12, C.paperHi);
 }
 
 export function chargeRay(g: Graphics, rays: Graphics, x: number, y: number, p: Point, radius: number,

@@ -1,6 +1,6 @@
 import { Container, Sprite, Text } from 'pixi.js';
 import { BOSS_KINDS, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
-import { BANNER_CAST, BOSS_CAST, FOX_DASH } from '../core/content.js';
+import { BANNER_CAST, BOSS_CAST, FIRE_MIN_Z, FOX_DASH } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
 import type { ArtId } from '../core/ids.js';
@@ -19,7 +19,7 @@ import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
 import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
-import { CLAY_PHASE_BOSSES, CLAY_POSE_ROSTER, clayMotion, clayPose, clayPoseFrame, isClayMonster } from './clay-motion.js';
+import { CLAY_PHASE_BOSSES, CLAY_POSE_ROSTER, clayMotion, clayPose, clayPoseFrame, clayStepDust, isClayMonster } from './clay-motion.js';
 
 const CLAY_MONSTERS = new Set<string>(CLAY_POSE_ROSTER);
 const CLAY_PHASES = new Set<string>(CLAY_PHASE_BOSSES);
@@ -71,6 +71,10 @@ const RAIN_DRUM_LEFT_US = RAIN_LAND_US - 80_000;
 const SWORD_LAND_US = 260_000;
 const ORB_SECONDS = .42;
 const LOCK_SNAP_SECONDS = .22;
+/** Presentation-only pose holds (s): the release smash and the hit reaction. */
+const RELEASE_HOLD = .3;
+/** Clay pose frames are 384px with ~16px transparent foot padding (import-clay-motion.mjs). */
+const CLAY_FOOT = .958;
 const JADE = '#70edbc';
 const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string]>> = {
   sword: ['slash', JADE], splitSword: ['slash', JADE],
@@ -93,7 +97,7 @@ const INK_TINT: Record<Enemy['kind'], string> = {
 };
 type EnemySprite = { sprite: Sprite; kind: Enemy['kind']; entrance: number; trailingHp: number; squeeze: number; force: number; flash: number;
   tumble: number; kick: number; hurt: number; hurtMax: number; release: number; ascended: boolean; transform: number;
-  wasDashing: boolean };
+  wasDashing: boolean; wasFrozen: boolean };
 type Orb = Point & { age: number; wave: number; color: string };
 type NumberFx = Point & { heavy: boolean; side: number; age: number; text: Text };
 type Leg = SlotIndex | 'dantian' | 'pipe' | 'abacus';
@@ -106,8 +110,12 @@ export class BattleView {
   private readonly world = new Container();
   private readonly shadows = batch();
   private readonly fireAge = [1, 1, 1];
+  /** Rolling sculpted fire puffs over burning lanes; separate from clayFx impact sprites. */
+  private readonly firePuffs = new Container<Sprite>();
   private readonly trails = new Container<Sprite>();
   private readonly mobs = new Container();
+  /** Translucent iceblock encasing each frozen enemy; separate from clayFx impact sprites. */
+  private readonly iceCages = new Container<Sprite>();
   private readonly ink = batch();
   private readonly effectsLayer = new Container();
   private readonly clayFx = new Container<Sprite>();
@@ -142,7 +150,7 @@ export class BattleView {
   private readonly hint: Text;
   private readonly intro: Text;
   private readonly subtitle: Text;
-  private readonly ice = spriteEffect({ ice: .9 });
+  private readonly ice = spriteEffect({ ice: .38 });
   private readonly white = spriteEffect();
   private readonly foes = new Map<number, EnemySprite>();
   private readonly effects = new ImpactField();
@@ -197,10 +205,10 @@ export class BattleView {
     this.background = image(this.world, atlas, ['bg-dusk', 'bg-cave', 'bg-peak'][act - 1], 0, 0, 1, 1, true);
     this.clouds = cloudRow(this.cloudLayer, atlas, run.battle?.clouds.length ?? 0, { x: 0, y: 0, w: 360, h: 48 });
     this.hero = image(this.world, atlas, 'hero', 0, 0, 121, 121);
-    this.lights = new Lights(atlas, 24);
+    this.lights = new Lights(atlas, 30);
     this.rainLights = new Lights(atlas, 13);
     this.glow.blendMode = 'add';
-    this.world.addChild(this.cloudLayer, this.shadows, this.trails, this.mobs, this.ink, this.hero, this.shade, this.domains, this.lights.root, this.glow, this.magic);
+    this.world.addChild(this.cloudLayer, this.shadows, this.firePuffs, this.trails, this.mobs, this.iceCages, this.ink, this.hero, this.shade, this.domains, this.lights.root, this.glow, this.magic);
     this.world.addChild(this.clayFx);
     this.numbers = Array.from({ length: 12 }, () => {
       const text = label(this.world, '', 0, 0, { size: 25, kai: true, color: C.gold, outline: 5 });
@@ -375,7 +383,7 @@ export class BattleView {
       const blastPose = this.atlas.get(clayPoseFrame('furnace', 'smash'));
       if (vis && !event.fizzled && vis.sprite.visible && blastPose && blastPose !== this.atlas.get('en-furnace')) {
         vis.sprite.texture = blastPose;
-        vis.release = .19;
+        vis.release = RELEASE_HOLD;
       }
       if (event.fizzled) {
         this.effects.burst(at, 42, 'ring', '#b8f4ff', false, this.simple);
@@ -392,6 +400,11 @@ export class BattleView {
       const boss = event.kind === 'boss' || event.kind === 'caveKing' || event.kind === 'heartDemon';
       const elite = boss || event.kind === 'golem' || event.kind === 'banner';
       if (vis) {
+        if (vis.wasFrozen && !this.simple) {
+          this.effects.scatter(at, 'shard', 8, '#b8f3ff', 230, 4.5);
+          this.effects.scatter(at, 'spark', 4, C.paperHi, 200, 3);
+        }
+        vis.wasFrozen = false;
         if (isClayMonster(event.kind) && CLAY_MONSTERS.has(event.kind)) {
           vis.sprite.texture = this.atlas.get(clayPoseFrame(event.kind, 'hurt', vis.ascended)) ??
             this.atlas.get(clayPoseFrame(event.kind, 'hurt')) ?? vis.sprite.texture;
@@ -438,7 +451,7 @@ export class BattleView {
     }
     if (vis) {
       vis.flash = .055;
-      vis.hurt = vis.hurtMax = h >= 2 ? .16 : .095;
+      vis.hurt = vis.hurtMax = h >= 2 ? .28 : .14;
       if (vis.kind === 'golem' && event.armorBroken && !this.simple) {
         this.effects.scatter(at, 'shard', 10, '#b79d69', 265, 5, -Math.PI / 2);
       }
@@ -592,14 +605,16 @@ export class BattleView {
             if (!target) this.effects.burst(p, 65, 'lightning', '#d2a5ff', true, this.simple);
             this.play('thunder', true);
           } else if (art === 'bell') {
-            this.effects.burst({ x: L.cx, y: L.lineY - 28 }, 73 + tier * 9, 'bell', '#89eed7', true, this.simple);
+            const mid = { x: L.cx, y: (L.horizonY + L.lineY) * .58 };
+            this.effects.burst(foe ? p : mid, 73 + tier * 9, 'bell', '#89eed7', true, this.simple);
             if (tier === 3) { this.shake(.35); this.stamp(COPY.arts.bell.verb, 52); }
             this.play('bell');
           } else if (art === 'sword') this.play('sword');
           else if (art === 'fire') {
             if (target) this.effects.burst(p, 40 + tier * 8, 'fire', '#ffab32', false, this.simple);
           } else if (art === 'stamp') {
-            this.effects.burst({ x: L.cx, y: L.lineY - 22 }, 96 + tier * 10, 'stamp', C.gold, true, this.simple);
+            const mid = { x: L.cx, y: (L.horizonY + L.lineY) * .58 };
+            this.effects.burst(foe ? p : mid, 84 + tier * 8, 'stamp', C.gold, true, this.simple);
             this.stamp(COPY.arts.stamp.verb, 58);
             this.play('bell', true);
           } else if (art === 'pearl' || manual) {
@@ -623,7 +638,7 @@ export class BattleView {
             const release = this.atlas.get(clayPoseFrame(vis.kind, 'smash', vis.ascended)) ??
               this.atlas.get(clayPoseFrame(vis.kind, 'smash'));
             if (release && release !== this.atlas.get(`en-${vis.kind.toLowerCase()}`)) {
-              vis.release = .19;
+              vis.release = RELEASE_HOLD;
               vis.sprite.texture = release;
             }
           }
@@ -650,7 +665,7 @@ export class BattleView {
           const p = project(L, event.lane, event.z);
           const color = event.blocked ? '#85fff1' : '#ff4e7c';
           const venom = event.projectile === 'venom' && !event.blocked;
-          this.effects.burst(p, 62, venom ? 'venom' : 'ring', venom ? '#a4eb66' : color, true, this.simple);
+          this.effects.burst(p, 62, venom ? 'venom' : 'ring', venom ? '#67c954' : color, true, this.simple);
           if (!this.simple) this.effects.scatter(p, 'spark', 14, color, 290, 4);
           if (event.blocked) this.play('clank');
           break;
@@ -895,43 +910,79 @@ export class BattleView {
     }
     let clayCount = 0;
     const clayCap = this.simple ? 6 : 12;
+    const hudTop = stage.safe.y + 78 - this.world.y;
     for (const strike of this.pending) {
       if (strike.art !== 'greatsword') continue;
       const windup = strike.remaining / SWORD_LAND_US;
       const travel = 420 * windup ** 2;
+      const clayBlade = clayCount < clayCap ? this.atlas.get(CLAY_IMPACTS.greatsword.id) : undefined;
+      const rot = this.simple ? -.2 : -.22;
+      const landPose = clayImpactPose('greatsword', 70 + strike.tier * 40, 0, 0, this.simple);
+      const landScale = clayBlade ? landPose.width / clayBlade.orig.width : 0;
+      const landAbove = clayBlade
+        ? clayBlade.orig.height * landScale * landPose.scaleY * CLAY_IMPACTS.greatsword.anchorY * Math.abs(Math.cos(rot)) +
+          clayBlade.orig.width * landScale * landPose.scaleX * .5 * Math.abs(Math.sin(rot))
+        : 0;
+      const landY = clayBlade ? Math.max(hudTop + landAbove, strike.point.y) : strike.point.y;
+      // Descend along the landing slant (-0.22 rad) straight into the clamped landing point.
+      const bx = strike.point.x - travel * .21, by = landY - travel;
       if (!this.simple) {
-        const tip = strike.point;
-        for (const side of [-1, 1]) for (let i = 0; i < 4; i++) {
-          const dx = (18 + i * 16) * side * windup;
-          const base = tip.y - travel * .18 - i * 5;
-          fx.poly([tip.x + dx, base, tip.x + dx * 1.4 - 12, base - 60,
-            tip.x + dx - 2, base - 12], true).fill({ color: C.gold, alpha: .88 * (1 - windup) });
+        for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+          const ox = bx + side * (16 + i * 13), oy = by - 40 - i * 22;
+          const reach = 34 + 40 * (1 - windup);
+          const topY = Math.max(hudTop, oy - reach);
+          if (oy <= topY + 2) continue;
+          const span = oy - topY;
+          fx.moveTo(ox, oy).lineTo(ox + span * .21, topY)
+            .stroke({ color: C.gold, width: 4 - i, alpha: .7 * (1 - windup), cap: 'round' })
+            .moveTo(ox, oy).lineTo(ox + span * .1, oy - span * .5)
+            .stroke({ color: C.paperHi, width: 1.4, alpha: .8 * (1 - windup), cap: 'round' });
         }
       }
-      const clayBlade = clayCount < clayCap ? this.atlas.get(CLAY_IMPACTS.greatsword.id) : undefined;
       if (clayBlade) {
         const sprite = this.clayFx.children[clayCount++] ?? this.clayFx.addChild(new Sprite(clayBlade));
-        const width = Math.max(28, Math.min(215, (70 + strike.tier * 40) * CLAY_IMPACTS.greatsword.scale));
         sprite.texture = clayBlade;
-        sprite.anchor.set(.5, .92);
-        sprite.position.set(strike.point.x - travel * .18, strike.point.y - travel);
-        sprite.scale.set(width / clayBlade.orig.width);
-        sprite.rotation = -.12 * windup;
+        sprite.anchor.set(.5, CLAY_IMPACTS.greatsword.anchorY);
+        sprite.position.set(bx, by);
+        sprite.scale.set(landScale);
+        sprite.rotation = rot;
         sprite.alpha = 1;
         sprite.visible = true;
       } else {
-        greatsword(fx, strike.point.x - travel * .18, strike.point.y - travel, 1, this.simple);
+        greatsword(fx, bx, by, 1, this.simple);
       }
     }
     this.cinematic(stage);
     const geometry = this.wheel.draw(stage, this.run, this.clock, dt, lift, drag, { order, simple: this.simple });
     const g = this.ink.clear();
     const shadows = this.shadows.clear();
+    let puffs = 0;
+    const puffTexture = this.atlas.get(CLAY_IMPACTS.fire.id);
     for (let lane = 0; lane < 3; lane++) {
       if (this.fireAge[lane] >= .5) continue;
-      fireLane(shadows, L, lane, this.fireAge[lane], this.simple);
+      const age = this.fireAge[lane];
+      fireLane(shadows, L, lane, age, this.simple);
+      if (puffTexture) for (let i = 0; i < (this.simple ? 2 : 3); i++) {
+        // Three staggered puffs roll from the far damage edge towards the hero line.
+        const u = Math.max(0, Math.min(1, age / .5 * 1.25 - i * .12));
+        const z = FIRE_MIN_Z + (.92 - FIRE_MIN_Z) * ((i / 3 + u * .55) % 1);
+        const at = project(L, lane, z);
+        const sprite = this.firePuffs.children[puffs++] ?? this.firePuffs.addChild(new Sprite(puffTexture));
+        const wobble = this.simple ? 0 : Math.sin(this.clock * 15 + i * 2.1 + lane);
+        const grow = Math.min(1, age * 9 - i * .4);
+        const w = Math.min(84, 58 * at.s * 1.45) * Math.max(0, grow);
+        sprite.texture = puffTexture;
+        sprite.anchor.set(.5, .84);
+        sprite.position.set(at.x + (this.simple ? 0 : 5 * Math.sin(this.clock * 7 + i + lane)), at.y);
+        sprite.scale.set(w / puffTexture.orig.width * (1 - .11 * wobble), w / puffTexture.orig.width * (1 + .14 * wobble));
+        sprite.rotation = this.simple ? 0 : .15 * Math.sin(this.clock * 10 + i + lane);
+        sprite.alpha = Math.min(1, (.5 - age) * 5) * (grow > 0 ? 1 : 0);
+        sprite.visible = w > 1;
+        if (!this.simple && i === 1) this.lights.add(at.x, at.y - w * .35, w * 1.4, w * 1.1, '#ff8a3a', .6 * sprite.alpha);
+      }
       this.fireAge[lane] += dt;
     }
+    for (let i = puffs; i < this.firePuffs.children.length; i++) this.firePuffs.children[i].visible = false;
     contact(shadows, L.heroX - 5, L.heroY + 54, 47, 11);
     const color = C.ink;
     if (active && !this.simple) {
@@ -980,6 +1031,7 @@ export class BattleView {
     const foes = [...(beat?.enemies ?? [])].sort((a, b) => a.z - b.z);
     const now = beat?.elapsedMs ?? 0;
     let ghostCount = 0;
+    let cages = 0;
     let flashing = 0;
     this.castTag.visible = false;
     for (const [index, enemy] of foes.entries()) {
@@ -989,7 +1041,8 @@ export class BattleView {
         const sprite = image(this.mobs, this.atlas, `en-${enemy.kind.toLowerCase()}`, 0, 0, 1, 1);
         sprite.anchor.set(.5, 1);
         vis = { sprite, kind: enemy.kind, entrance: 0, trailingHp: enemy.hp / enemy.maxHp, squeeze: 0, force: 0, flash: 0,
-          tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0, wasDashing: false };
+          tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0, wasDashing: false,
+          wasFrozen: false };
         this.foes.set(enemy.uid, vis);
       }
       const { sprite } = vis;
@@ -997,6 +1050,8 @@ export class BattleView {
       const animation = ANIMATIONS[enemy.kind];
       const hot = !frozen && animation?.hot?.active(enemy) ? animation.hot : undefined;
       let motion;
+      let dust: ReturnType<typeof clayStepDust> | undefined;
+      let charging = -1;
       if (isClayMonster(enemy.kind) && CLAY_MONSTERS.has(enemy.kind)) {
         const base = this.atlas.get(`en-${enemy.kind.toLowerCase()}`);
         const rage = CLAY_PHASES.has(enemy.kind) ? this.atlas.get(clayPoseFrame(enemy.kind, 'walk', true)) : undefined;
@@ -1009,7 +1064,9 @@ export class BattleView {
           vis.hurt = vis.hurtMax = .28;
         }
         vis.wasDashing = dash;
-        const chargeProgress = (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
+        const chargeProgress = enemy.kind === 'fox' && enemy.breakUntil <= now
+          ? 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs
+          : (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
         const pose = clayPose({ kind: enemy.kind, now, frozen, slow: enemy.slowUntil > now,
           breakUntil: enemy.breakUntil, nextActionMs: enemy.nextActionMs, dashUntil: enemy.dashUntil,
           overheat: isFurnaceOverheat(enemy), hit: vis.hurt > 0, release: vis.release > 0 });
@@ -1018,8 +1075,10 @@ export class BattleView {
         if (texture && texture !== base) {
           sprite.texture = texture;
           const progress = pose === 'smash' ? dash ? 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs :
-            1 - vis.release / .19 : pose === 'hurt' ? 1 - vis.hurt / Math.max(.001, vis.hurtMax) : chargeProgress;
+            1 - vis.release / RELEASE_HOLD : pose === 'hurt' ? 1 - vis.hurt / Math.max(.001, vis.hurtMax) : chargeProgress;
           motion = clayMotion(pose, this.clock, enemy.uid, frozen, this.simple, enemy.kind, progress, vis.ascended);
+          dust = clayStepDust(pose, this.clock, enemy.uid, enemy.kind, frozen, this.simple);
+          charging = pose === 'charge' ? Math.max(0, Math.min(1, progress)) : -1;
         }
       }
       vis.hurt = Math.max(0, vis.hurt - dt);
@@ -1051,7 +1110,10 @@ export class BattleView {
       vis.entrance = Math.min(1, Math.max(vis.entrance + dt / .45, enemy.z / .06));
       const fade = vis.entrance ** 2 * (3 - 2 * vis.entrance);
       sprite.alpha = fade;
-      const scale = size * p.s * (.78 + .22 * fade) * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) / sprite.texture.orig.width;
+      // Clay pose frames stand on their padded foot line and read a touch larger on phones.
+      sprite.anchor.set(.5, motion ? CLAY_FOOT : 1);
+      const scale = size * p.s * (.78 + .22 * fade) * (size < 100 ? 1.5 : size < 150 ? 1.19 : 1.05) *
+        (motion ? 1.08 : 1) / sprite.texture.orig.width;
       const width = sprite.texture.orig.width * scale;
       const height = sprite.texture.orig.height * scale;
       const rise = motion ? ((flying ? 22 : 0) + motion.lift) * p.s :
@@ -1060,7 +1122,11 @@ export class BattleView {
       const headroom = clouds.length ? 184 : this.shades.children.length ? 173 : 113;
       const foot = Math.max(p.y, stage.safe.y + headroom + height + rise);
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
-      contact(shadows, p.x, foot, width * .45, width * .135, fade * (flying ? .75 : 1.2));
+      // The contact shadow shrinks and softens as the body leaves the ground, and spreads on a stomp.
+      const airborne = Math.min(1, Math.max(0, (motion ? Math.max(0, motion.lift) * p.s : 0) + flight * 40) / 48);
+      const spread = 1 + Math.max(0, motion?.stretch ?? 0) * 1.6 - airborne * .38;
+      contact(shadows, p.x + (motion?.shift ?? 0) * .5, foot, width * .45 * spread, width * .135 * spread,
+        fade * (flying ? .75 : 1.2) * (1 - airborne * .45));
       sprite.position.set(p.x + (motion?.shift ?? animate * (flying ? 7 : animation ? 1.1 : 2)) + flight * vis.kick * 31,
         foot - rise - flight * 40);
       const compression = vis.squeeze / .17;
@@ -1070,7 +1136,7 @@ export class BattleView {
       vis.squeeze = Math.max(0, vis.squeeze - dt);
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
       sprite.rotation = (motion?.rotation ?? (animation ? 0 : animate * (flying ? .13 : .04))) + flight * vis.kick * .64;
-      sprite.tint = frozen ? '#9eeaff' : '#ffffff';
+      sprite.tint = frozen ? '#d8f4ff' : '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.72, vis.flash / .07));
         sprite.filters = [this.white.filter];
@@ -1083,6 +1149,60 @@ export class BattleView {
       vis.tumble = Math.max(0, vis.tumble - dt);
       const sx = sprite.x, sy = sprite.y;
       const centerY = sy - height * .48;
+      if (dust?.active && !this.simple) {
+        // Landing puffs synced to the stomp footfall.
+        const u = dust.progress, dx = p.x + dust.side * width * .16;
+        for (let i = 0; i < 5; i++) {
+          const a = i * 2.4 + enemy.uid, d = (.5 + .5 * Math.abs(Math.sin(i * 17))) * width * .22 * (.35 + Math.sqrt(u));
+          const r = Math.max(1.5, 6 * p.s * (1 + .4 * Math.cos(i * 8)) * (1 - u * .6));
+          const px = dx + d * Math.cos(a), py = foot - Math.sin(Math.PI * u) * r * 1.2 + d * .12 * Math.sin(a);
+          g.circle(px, py + 1, r).fill({ color: '#c7864a', alpha: .5 * (1 - u) * fade })
+            .circle(px - r * .15, py - r * .25, r * .7).fill({ color: '#fff2cc', alpha: .6 * (1 - u) * fade });
+        }
+      }
+      const winding = enemy.breakUntil > now || enemy.kind === 'fox' && charging >= 0;
+      if (winding && !frozen && !this.simple) {
+        // Warm golden charge aura: pulsing ground ring, amber backlight and rising star sparkles.
+        const read = charging >= 0 ? charging :
+          (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
+        const c = Math.max(.15, Math.min(1, read)), ring = width * (.5 + .06 * Math.sin(c * Math.PI * 8));
+        this.lights.add(sx, centerY, width * (.7 + .3 * c), height * (.55 + .25 * c), '#ffb51b', (.35 + .5 * c) * fade);
+        shadows.ellipse(sx, foot - 2, ring, ring * .2).stroke({ color: '#ffb51b', width: 3.5, alpha: .85 * fade })
+          .ellipse(sx, foot - 2, ring, ring * .2).stroke({ color: '#fff8c8', width: 1.4, alpha: fade });
+        for (let i = 0; i < 6; i++) {
+          const u = (c * (1.1 + c) + i * .382 + this.clock * .6) % 1;
+          const px = sx + Math.sin(i * 78 + u) * width * .48, py = foot - u * height * 1.02;
+          flashMark(g, px, py, (2 + 3.5 * c) * Math.sin(u * Math.PI) * Math.max(.6, p.s), '#ffde56', fade);
+        }
+      }
+      if (frozen) {
+        // The clay monster stays readable through a translucent sculpted iceblock.
+        const cage = this.atlas.get(CLAY_IMPACTS.frost.id);
+        if (cage) {
+          const block = this.iceCages.children[cages++] ?? this.iceCages.addChild(new Sprite(cage));
+          const w = Math.max(width, height) * 1.05;
+          block.texture = cage;
+          block.anchor.set(.5);
+          block.position.set(sx, sy - height * .46);
+          block.scale.set(w / cage.orig.width);
+          block.rotation = 0;
+          block.alpha = .45 * fade;
+          block.visible = true;
+          if (!this.simple) for (let i = 0; i < 5; i++) {
+            const a = this.clock * 1.6 + i * Math.PI * 2 / 5 + enemy.uid;
+            const twinkle = .5 + .5 * Math.sin(this.clock * 6 + i * 1.7);
+            flashMark(g, sx + Math.cos(a) * w * .5, sy - height * .46 + Math.sin(a) * w * .42,
+              (3 + 4 * twinkle) * Math.max(.6, p.s), i % 2 ? '#c8f6ff' : C.paperHi, (.45 + .55 * twinkle) * fade);
+          }
+        }
+      }
+      // Glossy ice-candy shards when the encasement breaks.
+      if (vis.wasFrozen && !frozen && !this.simple) {
+        const at = { x: sx, y: sy - height * .46 };
+        this.effects.scatter(at, 'shard', 8, '#b8f3ff', 230, 4.5);
+        this.effects.scatter(at, 'shard', 4, C.paperHi, 190, 3.5);
+      }
+      vis.wasFrozen = frozen;
       if (vis.transform > 0) {
         const t = 1 - vis.transform / .44;
         const colors = enemy.kind === 'heartDemon' ? ['#ffcf65', '#73dcfd', '#b58bff'] :
@@ -1116,7 +1236,7 @@ export class BattleView {
             const echo = this.trails.children[ghostCount++] ?? this.trails.addChild(new Sprite(sprite.texture));
             echo.texture = sprite.texture;
             const back = project(L, enemy.lane, enemy.z - FOX_DASH.distance * Math.min(phase, j * .26));
-            echo.anchor.set(.5, 1);
+            echo.anchor.set(.5, sprite.anchor.y);
             echo.position.set(sx + back.x - p.x, sy + back.y - p.y);
             echo.scale.set(scale * back.s / p.s);
             echo.tint = '#ff934d';
@@ -1173,15 +1293,17 @@ export class BattleView {
       }
       const w = Math.max(44, sprite.width);
       const h = Math.max(44, sprite.height);
-      this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (sprite.height + h) / 2 + this.world.y, w, h });
+      const body = sprite.height * sprite.anchor.y;
+      this.enemies.push({ uid: enemy.uid, x: sx - w / 2 + this.world.x, y: sy - (body + h) / 2 + this.world.y, w, h });
     }
     for (let i = ghostCount; i < this.trails.children.length; i++) this.trails.children[i].visible = false;
+    for (let i = cages; i < this.iceCages.children.length; i++) this.iceCages.children[i].visible = false;
 
     for (const [uid, vis] of this.foes) {
       if (live.has(uid) || this.held.has(uid)) continue;
       if (vis.release > 0 && !vis.tumble && active) {
         vis.release = Math.max(0, vis.release - dt);
-        vis.sprite.alpha = Math.min(vis.sprite.alpha, vis.release / .19);
+        vis.sprite.alpha = Math.min(vis.sprite.alpha, vis.release / RELEASE_HOLD);
       } else if (vis.tumble > 0 && active) {
         vis.release = 0;
         vis.tumble -= dt;
@@ -1221,13 +1343,18 @@ export class BattleView {
         const sprite = this.clayFx.children[clayCount++] ?? this.clayFx.addChild(new Sprite(texture));
         sprite.texture = texture;
         const pose = clayImpactPose(kind, size, progress, seed, this.simple);
-        sprite.anchor.set(.5);
-        sprite.position.set(x, Math.max(stage.safe.y + 124 - this.world.y + pose.width * .36, y - pose.lift));
-        sprite.scale.set(pose.width / texture.orig.width);
+        const baseScale = pose.width / texture.orig.width;
+        sprite.anchor.set(.5, pose.anchorY);
+        sprite.scale.set(baseScale * pose.scaleX, baseScale * pose.scaleY);
+        // Only clamp when the rotated sprite's top edge would reach the HUD rows.
+        const above = texture.orig.height * baseScale * pose.scaleY * pose.anchorY * Math.abs(Math.cos(pose.rotation)) +
+          texture.orig.width * baseScale * pose.scaleX * .5 * Math.abs(Math.sin(pose.rotation));
+        const spriteY = Math.max(hudTop + above, y - pose.lift);
+        sprite.position.set(x + pose.offsetX, spriteY);
         sprite.rotation = pose.rotation;
         sprite.alpha = pose.alpha;
         sprite.visible = true;
-        return true;
+        return { y: spriteY };
       });
     for (let i = clayCount; i < this.clayFx.children.length; i++) this.clayFx.children[i].visible = false;
     const screen = this.screenFx.clear();

@@ -1,5 +1,5 @@
 import { CLAY_PHASE_BOSSES, CLAY_POSES, CLAY_ROSTER, clayMotion, clayPoseFrame, clayPreviewState,
-  isClayMonster, type ClayMonster, type ClayPose } from './clay-motion.js';
+  clayStepDust, isClayMonster, type ClayMonster, type ClayPose } from './clay-motion.js';
 
 import { CLAY_IMPACTS, clayImpactPose } from '../render/clay-impact.js';
 import type { ImpactKind } from '../render/effects.js';
@@ -105,11 +105,13 @@ async function drawImpact(now: number) {
   if (!data) return;
   const image = await loadImage(data.page);
   const pose = clayImpactPose(fxKind, 100, t, 1, reduced), { x, y, w, h } = data.frame;
+  const dw = pose.width, dh = pose.width * h / w;
   context.save();
   context.globalAlpha = pose.alpha;
-  context.translate(256, 300 - pose.lift);
+  context.translate(256 + pose.offsetX, 300 - pose.lift);
   context.rotate(pose.rotation);
-  context.drawImage(image, x, y, w, h, -pose.width / 2, -pose.width * h / w / 2, pose.width, pose.width * h / w);
+  context.scale(pose.scaleX, pose.scaleY);
+  context.drawImage(image, x, y, w, h, -dw / 2, -dh * pose.anchorY, dw, dh);
   context.restore();
 }
 async function loadJson<T>(url: string): Promise<T> {
@@ -132,15 +134,38 @@ async function draw(now: number) {
     const { x, y, w, h } = data.frame;
     context.clearRect(0, 0, canvas.width, canvas.height);
     const ground = 376, size = 316;
+    // Contact shadow shrinks while airborne and spreads on a stomp, as in the live battle view.
+    const airborne = Math.min(1, Math.max(0, step.lift * 2) / 48);
+    const spread = 1 + Math.max(0, step.stretch) * 1.6 - airborne * .38;
     context.fillStyle = '#10101895';
+    context.globalAlpha = 1 - airborne * .45;
     context.beginPath();
-    context.ellipse(256 + step.shift, ground - 5, 89, 13, 0, 0, 2 * Math.PI);
+    context.ellipse(256 + step.shift, ground - 5, 89 * spread, 13 * spread, 0, 0, 2 * Math.PI);
     context.fill();
+    context.globalAlpha = 1;
+    const dust = clayStepDust(pose, clock, 1, current, false, reduced);
+    if (dust.active) {
+      const u = dust.progress, fx = 256 + step.shift * 2 + dust.side * size * .16;
+      for (let layer = 0; layer < 2; layer++) {
+        context.fillStyle = layer ? '#fff2cc' : '#c7864a';
+        context.globalAlpha = (.7 - layer * .05) * (1 - u);
+        context.beginPath();
+        for (let i = 0; i < 9; i++) {
+          const a = i * 2.4, d = (.73 + .27 * Math.sin(i * 17)) * 52 * (.34 + Math.sqrt(u));
+          const b = 7 * (1 + .48 * Math.cos(i * 8)) * (1 - u * .7);
+          const px = fx + d * Math.cos(a), py = ground - 4 + d * .16 * Math.sin(a) - Math.sin(Math.PI * u) * b * 1.3 - layer * 3;
+          context.moveTo(px + b, py);
+          context.ellipse(px, py, b, b * .68, 0, 0, 2 * Math.PI);
+        }
+        context.fill();
+      }
+      context.globalAlpha = 1;
+    }
     context.save();
     context.translate(256 + step.shift * 2, ground - step.lift * 2);
     context.rotate(step.rotation);
     context.scale(1 + step.stretch, 1 - step.stretch);
-    context.drawImage(image, x, y, w, h, -size / 2, -size, size, size);
+    context.drawImage(image, x, y, w, h, -size / 2, -size * .958, size, size);
     context.restore();
     motionCue(pose, progress, ground);
     await drawImpact(now);

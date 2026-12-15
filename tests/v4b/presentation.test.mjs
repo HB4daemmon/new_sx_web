@@ -12,8 +12,8 @@ import { artBook, artEntry, bagEntry, bagTray, offerEntry, tuneLayout, tuneRows,
 import { WheelView } from '../../build/v4b/game/wheel.js';
 import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
 import { BattleView } from '../../build/v4b/game/battle-view.js';
-import { CLAY_PHASE_BOSSES, clayMotion, clayPoseFrame, clayPreviewState } from '../../build/v4b/game/clay-motion.js';
-import { CLAY_IMPACTS } from '../../build/v4b/render/clay-impact.js';
+import { CLAY_PHASE_BOSSES, clayMotion, clayPoseFrame, clayPreviewState, clayStepDust } from '../../build/v4b/game/clay-motion.js';
+import { CLAY_IMPACTS, clayImpactPose } from '../../build/v4b/render/clay-impact.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
 import { enemyOrb, ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
@@ -671,6 +671,74 @@ test('featured clay motions distinguish falling, digging and rolling; reduced mo
   assert.ok(clayMotion('smash', 1, 1, false, false, 'burrower', .5).lift > 20);
   assert.ok(clayMotion('hurt', 1, 1, false, false, 'fox', .5).rotation < -.2);
   assert.deepEqual(clayMotion('hurt', 1, 1, false, true, 'fox', .5), { shift: 0, lift: 0, rotation: 0, stretch: 0 });
+});
+
+test('heavy clay gaits stomp with landing dust; sculpted impacts plant, hover and stay translucent', () => {
+  const lifts = Array.from({ length: 90 }, (_, i) => clayMotion('walk', i / 90, 1, false, false, 'boss').lift);
+  assert.ok(Math.max(...lifts) > 14 && Math.min(...lifts) === 0, 'the tiger leaves the ground and lands flat');
+  let dusty = 0;
+  for (let i = 0; i < 200; i++) {
+    const dust = clayStepDust('walk', i / 100, 3, 'boss', false, false);
+    assert.ok(dust.progress >= 0 && dust.progress < 1);
+    if (dust.active) { dusty++; assert.ok(Math.abs(dust.side) === 1); }
+  }
+  assert.ok(dusty > 10 && dusty < 120);
+  for (const args of [['walk', 1, 1, 'crow', false, false], ['charge', 1, 1, 'boss', false, false],
+    ['walk', 1, 1, 'boss', true, false], ['walk', 1, 1, 'boss', false, true]]) {
+    assert.equal(clayStepDust(...args).active, false);
+  }
+  const charge = [0, .5, 1].map(p => clayMotion('charge', 2, 1, false, false, 'boss', p).stretch);
+  assert.ok(charge[2] > charge[0] && charge[2] <= .15);
+  for (const reduced of [false, true]) {
+    const sword = clayImpactPose('greatsword', 190, .3, 1, reduced);
+    assert.equal(sword.anchorY, .9);
+    assert.equal(sword.lift, 0);
+    assert.ok(sword.width <= 162);
+    assert.ok(clayImpactPose('stamp', 120, .5, 1, reduced).width <= 126);
+    for (const size of [20, 60, 140]) {
+      const cloud = clayImpactPose('lightning', size, .3, 1, reduced);
+      assert.ok(cloud.lift >= 58 && cloud.lift <= 92);
+    }
+    for (const t of [0, .1, .4]) assert.ok(clayImpactPose('frost', 120, t, 1, reduced).alpha <= .54);
+  }
+});
+
+test('frozen enemies wear a translucent ice cage and burning lanes roll fire puffs, outside the clay impact pool', () => {
+  const adapter = mockTextMetrics();
+  try {
+    for (const simple of [false, true]) {
+      const run = new Run(11);
+      const battle = run.battle = new Battle({ groups: [], minMs: 60_000 }, { slots: [] }, createStreams(11));
+      const view = new BattleView({ get: () => Texture.WHITE }, run, () => {});
+      view.setEffects(simple);
+      const foe = battle.spawn('golem', 1);
+      foe.z = .5;
+      foe.controlledUntil = battle.elapsedMs + 5000;
+      const hash = run.hash();
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(run.hash(), hash);
+      assert.equal(view.iceCages.children.filter(sprite => sprite.visible).length, 1);
+      assert.ok(view.iceCages.children[0].alpha <= .46);
+      assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, 0);
+      foe.controlledUntil = 0;
+      const thawed = run.hash();
+      const before = view.effects.activeParticles;
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(view.iceCages.children.filter(sprite => sprite.visible).length, 0);
+      assert.equal(view.effects.activeParticles > before, !simple);
+
+      view.events([{ type: 'fireField', lanes: [0, 2] }]);
+      view.draw(portrait, .1, 0, null, true); // puffs pop in from zero size
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(view.firePuffs.children.filter(sprite => sprite.visible).length, simple ? 4 : 6);
+      assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, 0);
+      view.draw(portrait, .6, 0, null, true);
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(view.firePuffs.children.filter(sprite => sprite.visible).length, 0);
+      assert.equal(run.hash(), thawed);
+      view.destroy();
+    }
+  } finally { DOMAdapter.set(adapter); }
 });
 
 test('both detail levels snap bold red lock brackets on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
