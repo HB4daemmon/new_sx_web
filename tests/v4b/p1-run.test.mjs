@@ -723,11 +723,21 @@ test('a full artifact bag never drops an artifact: occupied-slot and bank offers
   const occupied = fresh();
   const taken = occupied.state.slots.findIndex(slot => slot.art);
   assert.equal(occupied.apply({ op: 'choose_offer', index: 0, slotIdx: taken }), false);
-  assert.equal(occupied.apply({ op: 'choose_offer', index: 0 }), false);
-  assert.deepEqual(occupied.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);
-  const open = fresh();
-  const empty = open.state.slots.findIndex(slot => !slot.art);
+  // With a full bag, an unpinned offer still auto-equips when an empty legal wheel slot exists.
+  const autoOpen = fresh();
+  const empty = autoOpen.state.slots.findIndex(slot => !slot.art);
   assert.ok(empty >= 0);
+  assert.equal(autoOpen.apply({ op: 'choose_offer', index: 0 }), true);
+  assert.equal(autoOpen.state.slots[empty].art, 'pearl');
+  assert.deepEqual(autoOpen.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);
+  // When both the wheel and the bag are full, banking is refused and no artifact is dropped.
+  const fullWheel = fresh();
+  fullWheel.state.slots[2].art = 'fire';
+  fullWheel.state.slots[3].art = 'swordStele';
+  fullWheel.state.slots[4].art = 'turtleShell';
+  assert.equal(fullWheel.apply({ op: 'choose_offer', index: 0 }), false);
+  assert.deepEqual(fullWheel.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);
+  const open = fresh();
   assert.equal(open.apply({ op: 'choose_offer', index: 0, slotIdx: empty }), true);
   assert.equal(open.state.slots[empty].art, 'pearl');
   assert.deepEqual(open.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);

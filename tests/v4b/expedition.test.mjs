@@ -448,7 +448,15 @@ test('the clay map and decision cards fit above the live wheel on a short portra
           assert.ok(buttons.every(a => a === b || a.x >= b.x + b.w || a.y >= b.y + b.h ||
             b.x >= a.x + a.w || b.y >= a.y + a.h), b.id);
           b.press();
+          assert.equal(chosen.slotIdx, chosen.op === 'buy' ? undefined : 2);
+        }
+        if (run.currentNode.kind === 'market') {
+          const pinnedLayer = new Container(), pinnedButtons = [];
+          eventScreen(pinnedLayer, atlas, stage, run, 2, (id, title, box, press) => pinnedButtons.push({ id, press }),
+            command => { chosen = command; }, null, undefined, true);
+          pinnedButtons.find(b => b.id === 'buy-0').press();
           assert.equal(chosen.slotIdx, 2);
+          pinnedLayer.destroy({ children: true });
         }
         layer.destroy({ children: true });
       }

@@ -174,6 +174,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let vibrationAt = -Infinity;
   let vibrationMs = 0;
   let eventSlot: SlotIndex = 0;
+  let eventSlotPinned = false;
   let selectedCard: number | null = null;
   let selectedStarter: StarterArtId | null = null;
   let detailModal: ((offset: number) => void) | null = null;
@@ -223,7 +224,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     play(trial) {
       platform.audio.unlock();
       if (!restoreExpedition) {
-        const previous = { run, stats, streak: { ...streak }, lastVoidedMilli, tune, bagPage, eventSlot,
+        const previous = { run, stats, streak: { ...streak }, lastVoidedMilli, tune, bagPage, eventSlot, eventSlotPinned,
           selectedCard, stagedSlots, swaps: [...swaps], timeScale, holdPresentation };
         const destination = scene === 'battle' && !run?.battle ? afterBattle : scene === 'loading' ? 'title' : scene;
         restoreExpedition = () => {
@@ -233,7 +234,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
           simBacklog = simResidue = simStall = 0;
           pause(destination === 'battle');
           void show(destination, () => {
-            ({ tune, bagPage, eventSlot, selectedCard, stagedSlots } = previous);
+            ({ tune, bagPage, eventSlot, eventSlotPinned, selectedCard, stagedSlots } = previous);
             swaps.splice(0, swaps.length, ...previous.swaps);
           });
         };
@@ -734,21 +735,37 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       hudUpdate = hud(content, stage, run, add, () => pause(true));
       eventScreen(content, art, stage, run, eventSlot, add, command => {
         notice = null;
+        const bought = command.op === 'buy' ? run?.state.offers[command.index] : undefined;
+        const buyTarget = command.op === 'buy' && bought && run ? (command.slotIdx ?? run.defaultSlotFor(bought)) : undefined;
         if (!dispatch(command) && run) {
           const id = command.op === 'choose_event' ? command.optionId : 'buy';
           const item = command.op === 'buy' ? run.state.offers[command.index] : id === 'reforge' ? run.state.offers[0] : null;
+          const slotCheck = command.op === 'buy' ? buyTarget : eventSlot;
           if (id === 'refresh' || (id === 'buy' && item && run.state.spiritStones < run.price(item))) notice = '灵石不足';
-          else if (item?.kind === 'mod' && !run.canEquipMod(item.id, eventSlot)) notice = COPY.ui.passiveModForbidden;
-          else if (item?.kind === 'art' && !run.canEquipArt(item.id, eventSlot)) notice = COPY.ui.passiveLimit;
+          else if (item?.kind === 'mod' && slotCheck !== undefined && !run.canEquipMod(item.id, slotCheck)) notice = COPY.ui.passiveModForbidden;
+          else if (item?.kind === 'art' && slotCheck !== undefined && !run.canEquipArt(item.id, slotCheck)) notice = COPY.ui.passiveLimit;
           else if (item?.kind === 'art') notice = COPY.hints.bagFull; else if (id === 'hone') notice = '请选择尚未开锋的法宝';
           else if (id === 'salvage') notice = '须保留至少一件攻击法宝';
           else if (id === 'heal') notice = '山门气血已满，可选吐纳或散劫';
           else if (id === 'restTune') notice = '已无劫云';
           else notice = COPY.hints.bagFull;
           noticeUntil = age + 1.8;
+        } else if (bought && run) {
+          const itemName = offerFace(bought).copy.name;
+          if (bought.kind === 'relic') notice = `已购入奇珍【${itemName}】，已生效（见图鉴）`;
+          else if (bought.kind === 'ult') notice = `已换修丹田【${itemName}】`;
+          else if (bought.kind === 'art' && bought.upgrade) notice = `【${itemName}】已升至${bought.nextTier ?? 2}阶`;
+          else if (bought.kind === 'art') {
+            notice = buyTarget !== undefined ? `已将【${itemName}】装入 ${buyTarget + 1} 号槽` : `已将【${itemName}】收入行囊`;
+          } else {
+            notice = buyTarget !== undefined ? `已将【${itemName}】铭入 ${buyTarget + 1} 号槽` : `已将【${itemName}】收入行囊`;
+          }
+          noticeUntil = age + 2.4;
+          eventSlotPinned = false;
+          eventSlot = run.state.slots.find(slot => !slot.art)?.index ?? run.state.activeSlotIndex;
         }
         if (scene === 'event') { refresh(); animate(0); }
-      }, notice, openDetail);
+      }, notice, openDetail, eventSlotPinned);
       wheelView = new WheelView(art);
       content.addChild(wheelView.root);
       return;
@@ -770,7 +787,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         (selected.kind === 'art' && !!selected.upgrade));
       const hint = !selected ? COPY.ui.offerHint : selected.kind === 'ult' ? '再点一次卡片，直接换修此丹田' :
         selected.kind === 'art' && selected.upgrade ? '再点一次卡片，直接升阶强化' :
-        directTake ? COPY.ui.relicHint : COPY.ui.equipHint;
+        directTake ? COPY.ui.relicHint : run.defaultSlotFor(selected) !== undefined ? COPY.ui.equipHint : COPY.ui.equipFullHint;
       const name = selected ? offerFace(selected).copy.name : COPY.ui.pickOne;
       label(content, name, cx, head, { size: 28, kai: true, color: C.gold, outline: 6 }).anchor.y = .5;
       image(content, art, 'prize', cx - Math.min(129, name.length * 14 + 33), head, 52, 52);
@@ -822,6 +839,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     bagPage = 0;
     if (next === 'event' && run) {
       const kind = run.currentNode?.kind;
+      eventSlotPinned = false;
       eventSlot = (kind === 'market' ?
         run.state.slots.find(slot => !slot.art)?.index : undefined) ?? run.state.activeSlotIndex;
     }
@@ -998,7 +1016,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     } else if ((scene === 'map' || scene === 'event') && wheelView) {
       const { scale, center } = routeWheel(stage, scene === 'map');
       wheel = wheelView.draw(stage, run, age, dt, stage.layout.wheelY - center, null,
-        { selected: scene === 'event' ? eventSlot : null, simple });
+        { selected: scene === 'event' && (run.currentNode?.kind !== 'market' || eventSlotPinned) ? eventSlot : null, simple });
       wheelView.root.pivot.copyFrom(wheel.center);
       wheelView.root.position.copyFrom(wheel.center);
       wheelView.root.scale.set(scale);
@@ -1253,6 +1271,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     if (paused || !run) return;
     const slot = slotAt(p);
     if (scene === 'event' && slot) {
+      if (run.currentNode?.kind === 'market') {
+        eventSlotPinned = eventSlotPinned && eventSlot === slot.index ? false : true;
+      }
       eventSlot = slot.index;
       notice = null;
       play('tap');

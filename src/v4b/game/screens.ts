@@ -250,7 +250,8 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
 
 type Decision = Extract<RunCommand, { op: 'choose_event' | 'buy' }>;
 export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slotIdx: SlotIndex,
-  add: AddButton, choose: (command: Decision) => void, notice: string | null, onDetail?: (entry: Entry) => void) {
+  add: AddButton, choose: (command: Decision) => void, notice: string | null, onDetail?: (entry: Entry) => void,
+  marketPinned = false) {
   const { x, y, w, h } = s.safe;
   const state = run.state, node = run.currentNode!, slot = state.slots[slotIdx];
   const cx = x + w / 2;
@@ -267,7 +268,7 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   }
   const ruins = state.ruins;
   const hints: Partial<Record<NodeKind, string>> = {
-    market: '先点槽位再购宝，点「详」看细则',
+    market: '购宝自动装入空槽，满槽自动收入行囊',
     forge: '点下方槽位选宝，未满3阶先升阶',
     spring: '选一项机缘，立即生效',
     ruins: '已得 ' + RUINS_STONES + ' 灵石和' + (ruins ? COPY.mods[ruins.mod].name : ''),
@@ -308,8 +309,9 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   if (node.kind === 'market') {
     state.offers.forEach((offer, i) => {
       const face = offerFace(offer), price = run.price(offer);
+      const buyCmd: Decision = marketPinned ? { op: 'buy', index: i, slotIdx } : { op: 'buy', index: i };
       row(i, 3, face.icon ?? 'ui-tier', face.copy.name, face.copy.desc, '购入 ' + price + '石',
-        'buy-' + i, { op: 'buy', index: i, slotIdx }, state.spiritStones >= price, 51, offerEntry(offer, run));
+        'buy-' + i, buyCmd, state.spiritStones >= price, 51, offerEntry(offer, run));
     });
     if (!state.offers.length) label(root, '货架已空，可换一架', cx, body + space / 3, { size: 17, outline: true });
     const width = (w - 6) / 2;
@@ -369,8 +371,10 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   ceramic(root, { x: x + 7, y: wheelTop - 26, w: w - 14, h: 25 }, 'gilt');
   const tierTag = slot.art && !isPassiveArt(slot.art) ? `·${slot.maxTier}阶` : '';
   const equipped = slot.art ? COPY.arts[slot.art].name + tierTag + (slot.honed ? '·锋' : '') : '空槽';
-  label(root, '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod),
-    cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
+  const slotBar = node.kind === 'market' && !marketPinned
+    ? '自动入空槽（满则入行囊）· 点轮指定槽位'
+    : '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod);
+  label(root, slotBar, cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
 }
 
 export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, selected: StarterArtId | null) {

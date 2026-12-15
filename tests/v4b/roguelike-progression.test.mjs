@@ -110,25 +110,79 @@ test('duplicates raise the equipped tier twice without a target and a full artif
 test('banking and swapping keep the tier of the artifact, including a passive', () => {
   const storage = new Map();
   const run = opening(4, storage);
+  // Picking a new artifact without a slot auto-equips into the first empty wheel slot.
   take(run, 1);
-  assert.equal(run.state.artTiers.fire, 1);
-  act(run, 'equip', { kind: 'art', index: 0, slotIdx: 2 });
+  assert.equal(run.state.slots[2].art, 'fire');
   assert.equal(run.state.slots[2].maxTier, 1);
+  assert.equal(run.state.artTiers.fire, 1);
+  assert.deepEqual(run.state.bagArtifacts, []);
   win(run, 'n2a_crowTide');
   const passive = run.state.offers.findIndex(o => o.kind === 'art' && isPassiveArt(o.id));
+  const passiveId = run.state.offers[passive].id;
   take(run, passive);
+  assert.equal(run.state.slots[3].art, passiveId);
+  assert.equal(run.state.slots[3].maxTier, 3);
   enter(run, 'a1_forge');
   event(run, 'hone', 2);
   assert.equal(run.state.slots[2].maxTier, 2);
   assert.equal(run.state.slots[2].honed, false);
+  act(run, 'unequip', { kind: 'art', slotIdx: 3 });
+  assert.deepEqual(run.state.bagArtifacts, [passiveId]);
   act(run, 'equip', { kind: 'art', index: 0, slotIdx: 2 });
+  assert.equal(run.state.slots[2].art, passiveId);
   assert.equal(run.state.slots[2].maxTier, 3);
   assert.equal(run.state.artTiers.fire, 2);
+  assert.deepEqual(run.state.bagArtifacts, ['fire']);
   const restored = resume(run, storage);
   act(restored, 'equip', { kind: 'art', index: 0, slotIdx: 0 });
   assert.equal(restored.state.slots[0].art, 'fire');
   assert.equal(restored.state.slots[0].maxTier, 2);
   resume(restored, storage);
+});
+
+test('unpinned market purchases auto-equip onto empty legal slots and cleanly bank into the bag when full', () => {
+  const storage = new Map();
+  const run = maxSword(2, storage);
+  enter(run, 'a1_market');
+  // First verify a real unmutated market buy without slotIdx resumes and replays identically.
+  const artIdx = run.state.offers.findIndex(o => o.kind === 'art' && !o.upgrade);
+  if (artIdx >= 0) {
+    const artId = run.state.offers[artIdx].id;
+    act(run, 'buy', { index: artIdx });
+    assert.equal(run.state.slots[2].art, artId);
+    assert.deepEqual(run.state.bagArtifacts, []);
+    resume(run, storage);
+  }
+  // Verify full matrix of auto-equip vs bag fallback on synthetic shelves.
+  const sim = maxSword(2);
+  sim.state.spiritStones = 600;
+  enter(sim, 'a1_market');
+  sim.state.offers = [
+    { kind: 'art', id: 'fire', resonance: [] },
+    { kind: 'mod', id: 'swift', resonance: [] },
+    { kind: 'mod', id: 'breaker', resonance: [] },
+  ];
+  act(sim, 'buy', { index: 0 });
+  assert.equal(sim.state.slots[2].art, 'fire');
+  assert.deepEqual(sim.state.bagArtifacts, []);
+  // Mods mount onto equipped weapons without mods first, never empty weaponless slots.
+  act(sim, 'buy', { index: 0 });
+  assert.equal(sim.state.slots[0].mod, 'swift');
+  assert.deepEqual(sim.state.bagMods, []);
+  sim.state.slots[1].mod = 'retain';
+  sim.state.slots[2].mod = 'ward';
+  act(sim, 'buy', { index: 0 });
+  assert.equal(sim.state.slots[3].mod, null);
+  assert.deepEqual(sim.state.bagMods, ['breaker']);
+  // When all 5 wheel slots are full, buying a new art goes cleanly into bagArtifacts without displacing slot 0.
+  sim.state.slots[3].art = 'bell';
+  sim.state.slots[4].art = 'pearl';
+  sim.state.artTiers.bell = 1;
+  sim.state.artTiers.pearl = 1;
+  sim.state.offers = [{ kind: 'art', id: 'stamp', resonance: [] }];
+  act(sim, 'buy', { index: 0 });
+  assert.equal(sim.state.slots[0].art, 'sword');
+  assert.deepEqual(sim.state.bagArtifacts, ['stamp']);
 });
 
 test('both breakthroughs raise exactly one lowest-tier art, preferring the first slot then automatic weapons', () => {

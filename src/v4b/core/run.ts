@@ -844,7 +844,7 @@ export class Run {
     this.changeStones(-price);
     s.offers.splice(index, 1);
     // A new purchase may have displaced the target of another upgrade on this shelf.
-    if (offer.kind === 'art' && !offer.upgrade && slotIdx !== undefined) {
+    if (offer.kind === 'art' && !offer.upgrade) {
       s.offers = s.offers.filter(item => item.kind !== 'art' || !item.upgrade || !s.bagArtifacts.includes(item.id));
     }
     this.checkpointPending = true;
@@ -1064,6 +1064,19 @@ export class Run {
     return true;
   }
 
+  /** Default destination when acquiring an art or mod without a manual slot pick:
+   *  arts fill the first empty legal wheel slot; mods mount onto the first equipped weapon without a mod.
+   *  Returns undefined when the wheel cannot accept it without displacing an item (caller banks into bag). */
+  defaultSlotFor(offer: Offer): SlotIndex | undefined {
+    if (offer.kind === 'art' && !offer.upgrade) {
+      return this.state.slots.find(slot => !slot.art && this.canEquipArt(offer.id, slot.index))?.index;
+    }
+    if (offer.kind === 'mod') {
+      return this.state.slots.find(slot => !!slot.art && !slot.mod && this.canEquipMod(offer.id, slot.index))?.index;
+    }
+    return undefined;
+  }
+
   private earnOffer(offer: Offer | undefined, index?: SlotIndex) {
     if (!offer || (index !== undefined && !isSlot(index))) return false;
     if (offer.kind === 'relic') return this.addRelic(offer.id);
@@ -1075,6 +1088,7 @@ export class Run {
       carry.pipeMilli = Math.min(carry.pipeMilli, P.DANTIAN_CAP - carry.dantianChargeMilli);
       return true;
     }
+    const target = index ?? this.defaultSlotFor(offer);
     if (offer.kind === 'art') {
       if (offer.upgrade) {
         const slot = this.state.slots.find(s => s.art === offer.id);
@@ -1083,15 +1097,15 @@ export class Run {
       if (!availableArts(this.inventory, [offer.id]).length) return false;
       const bag = this.state.bagArtifacts;
       // Never drop an artifact: a full bag refuses both banking the offer and displacing an equipped one.
-      if (bag.length >= BAG_ART_MAX && (index === undefined || this.state.slots[index].art)) return false;
-      if (index !== undefined && !this.canEquipArt(offer.id, index)) return false;
+      if (bag.length >= BAG_ART_MAX && (target === undefined || this.state.slots[target].art)) return false;
+      if (target !== undefined && !this.canEquipArt(offer.id, target)) return false;
       this.state.artTiers[offer.id] = isPassiveArt(offer.id) ? 3 : 1;
       bag.push(offer.id);
-      return index === undefined || this.equip('art', bag.length - 1, index);
+      return target === undefined || this.equip('art', bag.length - 1, target);
     }
-    if (index !== undefined && !this.canEquipMod(offer.id, index)) return false;
+    if (target !== undefined && !this.canEquipMod(offer.id, target)) return false;
     this.state.bagMods.push(offer.id);
-    return index === undefined || this.equip('mod', this.state.bagMods.length - 1, index);
+    return target === undefined || this.equip('mod', this.state.bagMods.length - 1, target);
   }
 
   private addRelic(id: RelicId) {
