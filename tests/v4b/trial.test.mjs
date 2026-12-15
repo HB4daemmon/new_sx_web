@@ -29,7 +29,7 @@ test('the WeChat entry graph excludes both the DOM drawer and the trial simulato
 });
 
 test('the furnace is summonable from the far end of all three lanes without changing fight groups', () => {
-  assert.deepEqual(SPAWNS, ['crow', 'fox', 'golem', 'banner', 'furnace', 'boss']);
+  assert.deepEqual(SPAWNS, ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon']);
   const { battle } = new TrialRun(loadout([]), 'training');
   for (let i = 0; i < 4; i++) battle.summon('furnace');
   assert.deepEqual(battle.enemies.map(e => [e.lane, e.z, e.hp]), [1, 2, 0, 1].map(lane => [lane, .12, 210]));
@@ -218,4 +218,44 @@ test('heart demon retains the opening lock until the target is cleared, closing 
   assert.equal(wheel.slots[0].chargeMilli, 0);
   run.advanceFrames(25);
   audit(run);
+});
+
+test('solo summon, half-hp and cast triggers inspect every monster one at a time', () => {
+  const { battle } = new TrialRun(loadout([]), 'sandbox');
+  battle.summon('bat');
+  assert.equal(battle.enemies.filter(e => e.kind === 'bat').length, 4);
+  for (const kind of SPAWNS) {
+    battle.soloSummon(kind);
+    assert.equal(battle.enemies.length, 1, kind);
+    assert.equal(battle.enemies[0].kind, kind);
+    assert.equal(battle.enemies[0].lane, 1);
+  }
+  for (const kind of ['caveKing', 'heartDemon', 'boss']) {
+    battle.soloSummon(kind);
+    assert.equal(battle.halfHpTarget(), 1);
+    const [e] = battle.enemies;
+    assert.equal(e.hp, Math.floor(e.maxHp * .5));
+    e.hp = 3;
+    battle.halfHpTarget();
+    assert.equal(e.hp, 3);
+    assert.equal(battle.triggerCast(), 1);
+    assert.equal(e.nextActionMs, battle.elapsedMs + 50);
+  }
+  battle.soloSummon('furnace');
+  assert.equal(battle.triggerCast(), 1);
+  assert.ok(battle.enemies[0].z >= .58);
+  battle.soloSummon('golem');
+  assert.equal(battle.triggerCast(), 0);
+});
+
+test('clay-effect presets are valid sandbox loadouts that leave the profile untouched', () => {
+  const clay = PRESETS.filter(p => p.name.startsWith('黏土特效'));
+  assert.equal(clay.length, 2);
+  for (const preset of clay) {
+    const run = new TrialRun(preset, preset.scenario, true);
+    assert.equal(preset.scenario, 'sandbox');
+    assert.equal(run.battle.enemies.length, 0);
+    assert.ok(preset.slots.every(s => s.art && s.honed && s.maxTier === 3));
+    run.advanceFrames(30);
+  }
 });

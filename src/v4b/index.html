@@ -10,6 +10,7 @@
 <style>
   #trial-drawer .trial-pair label:last-child { grid-column: 1 / -1; }
   #trial-slots > div { grid-template-columns: 12px minmax(0, 1.4fr) minmax(0, 1fr) 62px auto; }
+  #trial-motion-link, #trial-motion { color: #ffdb8c; }
   #trial-slots select:disabled { opacity: .55; }
   @media (max-width: 410px) {
     #trial-slots > div { grid-template-columns: 12px minmax(0, 1fr) 68px auto; }
@@ -29,6 +30,7 @@
   <div class="trial-scroll">
     <p id="trial-result" role="status" hidden></p>
     <h2>体验预设</h2>
+    <p><a id="trial-motion-link" href="./monster-motion.html">妖谱动作台（11怪·半血·11特效）</a></p>
     <div id="trial-presets"></div>
     <p id="trial-hint"></p>
     <div class="trial-pair">
@@ -67,7 +69,15 @@
     <div class="trial-row">
       <select id="trial-enemy" aria-label="刷怪种类"></select>
       <button id="trial-spawn">刷怪</button>
+      <button id="trial-solo">换此怪</button>
+    </div>
+    <div class="trial-row">
       <button id="trial-clear">清场</button>
+      <button id="trial-half">目标半血</button>
+      <button id="trial-cast">立即读条</button>
+    </div>
+    <div class="trial-row">
+      <a id="trial-motion" href="./monster-motion.html" target="_blank" rel="noopener">动作台</a>
       <button id="trial-back">返回配装</button>
     </div>
   </div>

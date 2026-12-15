@@ -182,6 +182,9 @@ export function mountWorkbench(host: Host) {
   for (const tier of TRIAL_TIERS) el('tiers').append(action(tier + ' 阶', () => trial?.battle?.inject(tier)));
   for (const id of SPAWNS) enemy.add(new Option(id === 'crow' ? '墨鸦群' : COPY.enemies[id].name, id));
   button('spawn').onclick = () => trial?.battle?.summon(enemy.value as typeof SPAWNS[number]);
+  button('solo').onclick = () => trial?.battle?.soloSummon(enemy.value as typeof SPAWNS[number]);
+  button('half').onclick = () => trial?.battle?.halfHpTarget();
+  button('cast').onclick = () => trial?.battle?.triggerCast();
 
   function open() {
     if (drawer.open) return;

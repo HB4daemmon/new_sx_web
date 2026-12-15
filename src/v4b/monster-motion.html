@@ -12,9 +12,14 @@
   button[aria-pressed=true] { border-color:#fcd690; color:#ffdfa0; background:#453624 }
   canvas { display:block; width:min(100%,32rem); height:auto; margin:0 auto; border:1px solid #52565f;
     border-radius:1rem; background:radial-gradient(ellipse at 50% 56%,#41404d,#272936 64%,#191b25 100%) }
+  a { color:#ffdb9a }
+  #fx { display:grid; grid-template-columns:repeat(auto-fill,minmax(6.2rem,1fr)); gap:.5em; margin:.5em 0 }
+  #fx button { display:grid; justify-items:center; gap:.2em; padding:.4em; font-size:.85rem }
+  #fx img, #fx canvas { width:64px; height:64px; object-fit:contain }
   #readout { text-align:center; color:#ffdc9e; min-height:1.5em; margin-top:.5em }
 </style>
 <main>
+  <p><a href="./?debug=1">← 返回试剑台</a></p>
   <h1>妖谱 · 黏土动作预览</h1>
   <p>独立美术验收台。姿态与半血切换演示不改变正式战斗数值或编排。</p>
   <fieldset aria-label="怪物和阶段"><select id="monster" aria-label="怪物"></select>
@@ -22,6 +27,9 @@
   <canvas id="stage" width="512" height="416" aria-label="怪物姿态"></canvas>
   <div id="readout"></div>
   <fieldset id="clips" aria-label="动作"></fieldset>
+  <h2>11 件黏土技能特效检视</h2>
+  <p>点击任一特效件，在画布上回放其弹出、缩放与淡出。</p>
+  <div id="fx" role="group" aria-label="黏土技能特效"></div>
   <p role="status" id="status">正在加载图集…</p>
 </main>
 <script type="module" src="./monster-motion.js"></script>

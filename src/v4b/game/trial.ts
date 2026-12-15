@@ -1,7 +1,7 @@
 // Only the Web workbench imports this module. Trials have their own profile, RNG and command log.
 import { Battle, type BattleSetup, type BattleSpec, type Enemy } from '../core/battle.js';
 import type { RelicStacks } from '../core/bus.js';
-import { isPassiveArt, RELIC } from '../core/content.js';
+import { BANNER_CAST, BOSS_CAST, isPassiveArt, RELIC } from '../core/content.js';
 import { RELIC_IDS, type ArtId, type BodyId, type ModId, type NodeId, type RealmId, type RelicId, type UltId } from '../core/ids.js';
 import { createMap, isFight } from '../core/map.js';
 import { createStreams } from '../core/rng.js';
@@ -14,7 +14,11 @@ import {
 export const FIGHTS = createMap(true, createStreams(0)).filter(isFight);
 export type Scenario = NodeId | 'training' | 'sandbox' | 'dao';
 export const TRIAL_TIERS = [3, 5, 8, 10] as const;
-export const SPAWNS = ['crow', 'fox', 'golem', 'banner', 'furnace', 'boss'] as const;
+export const SPAWNS = ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon'] as const;
+const ENEMY_STOP: Partial<Record<string, number>> = {
+  banner: BANNER_CAST.stopZ, boss: BOSS_CAST.boss.stopZ, caveKing: BOSS_CAST.caveKing.stopZ, heartDemon: BOSS_CAST.heartDemon.stopZ,
+};
+const BOSSES: readonly string[] = ['boss', 'caveKing', 'heartDemon'];
 
 export function trialSlot(art: ArtId | null, mod: ModId | null = null, honed = false, maxTier: MaxTier = 3) {
   if (!art || isPassiveArt(art)) maxTier = 3;
@@ -85,6 +89,20 @@ export const PRESETS: (Loadout & { name: string; hint: string; scenario?: Scenar
     slots: [slot(null), slot(null), slot(null), slot(null), slot(null)],
     relics: {},
   },
+  {
+    name: '黏土特效 · 重剑钟印冰火', hint: '空场不刷怪：点「满红封」「满丹田」，再自行召唤怪物验重剑、玉钟、铜印、明珠、离火与青莲的黏土冲击件。',
+    bodyId: 'sanxiu', ultId: 'qinglian', realm: 'jindan', scenario: 'sandbox',
+    slots: [slot('greatsword', null, true), slot('bell', null, true), slot('stamp', null, true),
+      slot('pearl', null, true), slot('fire', null, true)],
+    relics: {},
+  },
+  {
+    name: '黏土特效 · 飞剑天雷万法', hint: '空场不刷怪：召唤怪物后点「满红封」「满丹田」，验飞剑玉斩、九天雷云与万法玄盘。',
+    bodyId: 'leigu', ultId: 'wanfa', realm: 'jindan', scenario: 'sandbox',
+    slots: [slot('sword', null, true), slot('thunder', null, true), slot('greatsword', null, true),
+      slot('stamp', null, true), slot('fire', null, true)],
+    relics: {},
+  },
 ];
 
 type Injection = 'dantian' | 'seals' | typeof TRIAL_TIERS[number];
@@ -143,10 +161,49 @@ export class TrialBattle extends Battle {
   summon(kind: typeof SPAWNS[number]) {
     if (kind === 'crow') {
       for (let i = 0; i < 6; i++) this.spawn(kind, i % 3, i < 3 ? .38 : .15);
+    } else if (kind === 'bat') {
+      for (let i = 0; i < 4; i++) this.spawn(kind, i % 3, i < 3 ? .3 : .15);
     } else if (kind === 'furnace') {
       this.spawn(kind, this.furnaceLane, .12);
       this.furnaceLane = (this.furnaceLane + 1) % 3;
-    } else this.spawn(kind, 1, kind === 'banner' ? .2 : kind === 'boss' ? .12 : .35);
+    } else this.spawn(kind, 1, kind === 'banner' ? .2 : BOSSES.includes(kind) ? .12 : .35);
+  }
+
+  /** 清场后在中路只刷一只，方便逐个检视。 */
+  soloSummon(kind: typeof SPAWNS[number]) {
+    this.clearField();
+    this.spawn(kind, 1, kind === 'banner' ? .2 : kind === 'furnace' || BOSSES.includes(kind) ? .12 : .3);
+  }
+
+  private focus() {
+    const locked = this.enemies.filter(e => e.uid === this.lockId);
+    return locked.length ? locked : null;
+  }
+
+  /** 把锁定目标（无锁则所有首领，再无则全部敌人）压到半血，触发半血变身。返回受影响数量。 */
+  halfHpTarget() {
+    const targets = this.focus() ?? (this.enemies.some(e => BOSSES.includes(e.kind)) ?
+      this.enemies.filter(e => BOSSES.includes(e.kind)) : this.enemies);
+    for (const enemy of targets) {
+      enemy.hp = Math.max(1, Math.min(enemy.hp, Math.floor(enemy.maxHp * .5)));
+    }
+    return targets.length;
+  }
+
+  /** 立即推进锁定目标（无锁则首领/幡主/赤狐/爆傀）的蓄力。返回触发数量。 */
+  triggerCast() {
+    const castable = (e: Enemy) => BOSSES.includes(e.kind) || e.kind === 'banner' || e.kind === 'fox' || e.kind === 'furnace';
+    let targets = this.focus()?.filter(castable) ?? [];
+    if (!targets.length) targets = this.enemies.filter(castable);
+    for (const enemy of targets) {
+      if (enemy.kind === 'furnace') enemy.z = Math.max(enemy.z, .58);
+      else {
+        enemy.nextActionMs = this.elapsedMs + 50;
+        enemy.controlledUntil = Math.min(enemy.controlledUntil, this.elapsedMs);
+        if (enemy.kind !== 'fox') enemy.z = Math.max(enemy.z, ENEMY_STOP[enemy.kind] ?? enemy.z);
+      }
+    }
+    return targets.length;
   }
 }
 

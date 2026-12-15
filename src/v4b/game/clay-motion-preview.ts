@@ -1,6 +1,9 @@
 import { CLAY_PHASE_BOSSES, CLAY_POSES, CLAY_ROSTER, clayMotion, clayPoseFrame, clayPreviewState,
   isClayMonster, type ClayMonster, type ClayPose } from './clay-motion.js';
 
+import { CLAY_IMPACTS, clayImpactPose } from '../render/clay-impact.js';
+import type { ImpactKind } from '../render/effects.js';
+
 type Frame = { x: number; y: number; w: number; h: number };
 type Sheet = { frames: Record<string, { frame: Frame }>; meta: { image: string } };
 const atlas = new Map<string, { page: string; frame: Frame }>();
@@ -16,6 +19,8 @@ const phases = new Set<string>(CLAY_PHASE_BOSSES);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let current: ClayMonster = 'crow', ascended = false, fixed: ClayPose | null = reduced ? 'walk' : null;
 let start = performance.now(), request = 0;
+let fxKind: ImpactKind | null = null, fxStart = 0;
+const FX_MS = 900;
 const buttons = new Map<ClayPose | null, HTMLButtonElement>();
 for (const [id, row] of Object.entries(CLAY_ROSTER)) select.add(new Option(row.name, id));
 for (const [pose, label] of [[null, '连播'], ['walk', '移动'], ['charge', '蓄势'], ['smash', '出招'], ['hurt', '受击']] as const) {
@@ -92,6 +97,21 @@ function motionCue(pose: ClayPose, progress: number, ground: number) {
   }
   context.restore();
 }
+async function drawImpact(now: number) {
+  if (!fxKind) return;
+  const t = (now - fxStart) / FX_MS;
+  if (t >= 1) { fxKind = null; return; }
+  const data = atlas.get(CLAY_IMPACTS[fxKind].id);
+  if (!data) return;
+  const image = await loadImage(data.page);
+  const pose = clayImpactPose(fxKind, 100, t, 1, reduced), { x, y, w, h } = data.frame;
+  context.save();
+  context.globalAlpha = pose.alpha;
+  context.translate(256, 300 - pose.lift);
+  context.rotate(pose.rotation);
+  context.drawImage(image, x, y, w, h, -pose.width / 2, -pose.width * h / w / 2, pose.width, pose.width * h / w);
+  context.restore();
+}
 async function loadJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(url + ': HTTP ' + response.status);
@@ -123,6 +143,7 @@ async function draw(now: number) {
     context.drawImage(image, x, y, w, h, -size / 2, -size, size, size);
     context.restore();
     motionCue(pose, progress, ground);
+    await drawImpact(now);
     if (canvas.dataset.sprite !== id) canvas.dataset.sprite = id;
     const caption = CLAY_ROSTER[current].actions[CLAY_POSES.indexOf(pose)] +
       (ascended ? ' · 半血形态' : '');
@@ -139,6 +160,21 @@ void (async () => {
   const sheets = await Promise.all(pages.map(file => loadJson<Sheet>('./atlas/' + file)));
   for (const { frames, meta } of sheets) for (const [id, { frame }] of Object.entries(frames)) {
     atlas.set(id, { frame, page: './atlas/' + meta.image });
+  }
+  const grid = document.querySelector<HTMLElement>('#fx')!;
+  for (const kind of Object.keys(CLAY_IMPACTS) as ImpactKind[]) {
+    const data = atlas.get(CLAY_IMPACTS[kind].id);
+    const button = document.createElement('button');
+    button.dataset.fx = kind;
+    const thumb = document.createElement('canvas');
+    thumb.width = thumb.height = 64;
+    if (data) void loadImage(data.page).then(image => {
+      const { x, y, w, h } = data.frame, k = Math.min(64 / w, 64 / h);
+      thumb.getContext('2d')!.drawImage(image, x, y, w, h, (64 - w * k) / 2, (64 - h * k) / 2, w * k, h * k);
+    });
+    button.append(thumb, kind);
+    button.onclick = () => { fxKind = kind; fxStart = performance.now(); };
+    grid.append(button);
   }
   requestAnimationFrame(draw);
 })().catch((error: Error) => { status.textContent = error.message; });
