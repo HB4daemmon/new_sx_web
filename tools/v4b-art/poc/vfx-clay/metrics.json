@@ -1,0 +1,221 @@
+{
+  "title": "随时修仙 · 墨焰聚灵 / V4-B 阶段 1",
+  "wallSecondsToVerification": 1270.438,
+  "imageGeneration": {
+    "cli": "image_gen.py edit",
+    "model": "gpt-image-2.6",
+    "quality": "high",
+    "requestedSize": "1024x1024",
+    "reference": "work/ref.png",
+    "apiCalls": 2,
+    "successes": 2,
+    "automaticRetries": 2,
+    "requestAttemptsIncludingRetries": 4,
+    "billing": "两次 CLI edit 各返回一张图。SDK 日志各记录一次自动重试。服务端未提供扣费明细，无法确认重试是否计费。",
+    "parallelWallSec": 112.598,
+    "jobs": [
+      {
+        "sheet": "work/sheet1.png",
+        "startEpoch": 1797303353.9157722,
+        "endEpoch": 1797303466.513577,
+        "wallSec": 112.598,
+        "editSec": 108.9,
+        "automaticRetries": 1,
+        "prompt": "Create a new 2-by-2 game sprite sheet using image 1 as material, lighting and proportions reference. Precisely FOUR separate 3D toy objects, one in each equal quadrant of a 1024 square. Each fits inside a 414x414 area centered at its quadrant center. Transparent empty gutters and transparent outer margins. No tiger or characters. \nUpper left: redesign the reference sword into a heroic Chinese greatsword held VERTICAL with point straight DOWN and short handle UP. Wide long thick double beveled pale mint jade blade with antique bronze gold edges, raised gold central ridge, broad sculpted cloud-scroll gold crossguard inlaid with large vermilion gem and short dark jade grip. \nUpper right: a rich celadon jade green temple bell, raised ivory cloud scrolls, gold bands and studded heavy gold rim, gold ring on top and one golden clapper visible below. \nLower left: square heavy vermilion lacquer imperial seal with an adorable sculpted matte golden Chinese guardian lion on top, square gold relief cloud ornament on red front, gold bottom rim, subtle 3/4 perspective. \nLower right: replace entire tiger with ONE translucent pale cyan blue jade ice cube. Big chunky soft bevels, almost frontal square, slightly visible top & right face, pale milky clear center, a few bright white internal frost facets and tiny trapped bubbles especially near edges, translucent cast resin.\nAll exactly the reference blind-box style, subtly grainy hand-sculpted polymer clay with chunky rounded bevels, satin finish, warm gold, premium studio product lighting from upper left, crisp highlights and soft self-shadow. True transparent alpha background. No bases, floor, ground shadows, outer glows, particles, extra props, outlines, frames, text, letters or watermark.",
+        "returnedSize": [
+          1254,
+          1254
+        ]
+      },
+      {
+        "sheet": "work/sheet2.png",
+        "startEpoch": 1797303353.9162111,
+        "endEpoch": 1797303455.0215719,
+        "wallSec": 101.105,
+        "editSec": 97.6,
+        "automaticRetries": 1,
+        "prompt": "Create a brand new transparent game sprite sheet. Image 1 is a reference for clay material, color, sculptural style and lighting ONLY. Replace all subjects with TWO isolated toy effect sculptures, stacked vertically with a wide empty horizontal gap. No tiger, no weapons, no bell or seal, no faces.\nTOP HALF centered at (512,256): ONE puffy sculpted campfire flame, about 420 px wide and 395 px tall. A cluster of thick curved rounded tongues of fire all joined in one cute squat flame. Three distinct nested raised layers of hand molded clay: deep cinnabar lacquer red outer flame, saturated tangerine middle and golden creamy yellow inner flame. Rounded bottom. No smoke, no wood.\nBOTTOM HALF centered at (512,768): ONE wide puffy Chinese auspicious thundercloud, about 695px wide and 355px tall. Thick dark inky blue teal jade cloud with plump round lobes and sculpted spiral swirls, antique gold piping following the curls. A rich warm golden lightning glow tucked into the scalloped underside, NO dangling bolts.\nSame premium blind box 3D polymer clay as reference, plump rounded bevels and fine clay texture, satin celadon glaze, warm matte metallic gold, strong self shading, highlights from top left. Front view. Two complete separate solid silhouettes, generous transparent margins all sides. True transparent alpha everywhere else. No detached parts, no external aura, no shadows on background, no ground plane, no frames, text or watermark.",
+        "returnedSize": [
+          1254,
+          1254
+        ]
+      }
+    ]
+  },
+  "webpTotalBytes": 98806,
+  "webpTotalKiB": 96.4902,
+  "sprites": [
+    {
+      "name": "fx-greatsword",
+      "bytes": 12646,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        63,
+        11,
+        193,
+        245
+      ],
+      "sha256": "6aca698a1f28119ea36518b9c558cac8d77f1eb81f42ae6ea65cef2c1882659b"
+    },
+    {
+      "name": "fx-bell",
+      "bytes": 18008,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        28,
+        11,
+        227,
+        245
+      ],
+      "sha256": "03f7ee2d2fa351344f56bf0d7b4822255349f6e996639d0e25e718dadc49e411"
+    },
+    {
+      "name": "fx-stamp",
+      "bytes": 18792,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        39,
+        11,
+        217,
+        245
+      ],
+      "sha256": "b8d95908425f7a94ea530d0ac2daaea5ccd760dd0f39c2b4195a320c2e427580"
+    },
+    {
+      "name": "fx-iceblock",
+      "bytes": 19462,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        11,
+        14,
+        245,
+        242
+      ],
+      "sha256": "a8279745c5e66d8f9cefeed8d095c636547fd56266f3405ae3faa9367b573178"
+    },
+    {
+      "name": "fx-fire-puff",
+      "bytes": 17344,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        11,
+        21,
+        245,
+        235
+      ],
+      "sha256": "119422e43f4e55d8d9630ddd40b71cbb5da85c225425e3d2069909897d3635ba"
+    },
+    {
+      "name": "fx-thunder-cloud",
+      "bytes": 12554,
+      "width": 256,
+      "height": 256,
+      "alphaBounds": [
+        11,
+        76,
+        245,
+        179
+      ],
+      "sha256": "4748b3a2d01577d1a0e44cff9504587c7e877ea64e0cd54f240d77443980962f"
+    }
+  ],
+  "atlas": {
+    "width": 2048,
+    "height": 2048,
+    "allocatedPixels": 393216,
+    "occupancyPercent": 9.375,
+    "rgba8Bytes": 1572864,
+    "assumption": "按六个 256×256 槽位计算，包含切图透明边距，未另加图集挤出或 mipmap。复用的飞剑、背景和山君未计入新增贴图。"
+  },
+  "gif": {
+    "vfx_showcase": {
+      "width": 360,
+      "height": 420,
+      "durationMs": 8900,
+      "frames": 165,
+      "bytes": 4499914,
+      "loop": 0,
+      "impactHoldMs": 100,
+      "keyframesMs": [
+        480,
+        1970,
+        3300,
+        4720,
+        6280,
+        8070
+      ],
+      "sha256": "5da776152272c5758cf75161859da6639f1df355f1d517d37d6be83eddea7efc"
+    },
+    "vfx_before_after": {
+      "width": 640,
+      "height": 340,
+      "durationMs": 6000,
+      "frames": 109,
+      "bytes": 4115712,
+      "loop": 0,
+      "impactHoldMs": 100,
+      "keyframesMs": [
+        630,
+        2030,
+        3620,
+        5090
+      ],
+      "sha256": "84a4659c5560bca11655790efab6f447888c01836b3d7dc5f6056021df5849bf"
+    }
+  },
+  "demo": {
+    "bytes": 766778,
+    "checks": {
+      "sampledFrames": 892,
+      "offline": true,
+      "viewports": [
+        320,
+        375,
+        1024
+      ],
+      "errors": [],
+      "remote": [],
+      "singleReplay": true,
+      "autoAdvance": true,
+      "buttonTests": 12
+    }
+  },
+  "comparison": {
+    "old": "只读提取 effects.ts 中的 ImpactField、greatsword、bell、fireLane、flame、lightning、blade 等及 battle-view.ts 重剑下落逻辑，转译后通过 Canvas 2D 适配 Graphics 与加色光贴图。展示场景指定触发位置、次数与时刻，未运行 PixiJS 完整战斗或滤镜。",
+    "new": "六件透明 WebP 与原飞剑叠加圆边高光、玉带月牙、金边波纹、朱砂火阵、圆珠和带重力的碎冰。王冠从 pose_hurt 独立抠出后按抛物线旋转。",
+    "sync": "双屏共享镜头、背景、受击时钟与山君关键姿态，每项 1500 ms。重剑顿帧两边均为 100 ms。",
+    "showcase": [
+      "飞剑斩击",
+      "重剑天降",
+      "清心钟震",
+      "离火燎原",
+      "九天雷劫",
+      "玄冰封镇 → 镇山印"
+    ],
+    "dual": [
+      "重剑天降",
+      "清心钟震",
+      "离火燎原",
+      "九天雷劫"
+    ],
+    "limitations": "GIF 为索引色，渐变可能存在色阶，交互页保留 Canvas 全彩。"
+  },
+  "checks": {
+    "sheetRGBA": true,
+    "inspected": [
+      "fx_sheet.png",
+      "work/comparison.png",
+      "work/vfx_showcase-check.png",
+      "work/vfx_before_after-check.png"
+    ],
+    "sourceHashes": {
+      "render/effects.ts": "70032a081cd64ab0dec0a609ae4b785687c0ddb24848907217800afb15e7d967",
+      "game/battle-view.ts": "e3fad8bf439577a4ef2dd4b7b5fb0d17e8a6ec40146d58359f43377fbd145d4d"
+    }
+  }
+}

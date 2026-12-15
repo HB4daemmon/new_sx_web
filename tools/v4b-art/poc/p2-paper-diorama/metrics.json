@@ -1,0 +1,83 @@
+{
+  "scheme": "P2 · 2D 纸片立牌 / 盲盒微缩棋子（Paper Diorama）",
+  "wallTimeSec": 716.67,
+  "assetFiles": 1,
+  "rawPngBytes": 378608,
+  "gameWebpBytes": 77482,
+  "atlasPercentOf2048": 5.17730712890625,
+  "apiCalls": 0,
+  "apiModel": null,
+  "blenderRenderSec": 0,
+  "runtimeDrawCalls": 2,
+  "scalabilityNote": "每个角色输入一张透明正面原画，轮廓、纸背与底座程序化生成。多角色复用同一套动作和特效，异形轮廓需校对金印位置和足部锚点。",
+  "measurement": {
+    "startUtc": "2026-12-15T02:14:58.839Z",
+    "endUtc": "2026-12-15T02:26:55.509Z",
+    "wallTimeScope": "从首次工作区检查到本次离线测试及 GIF 解码验证完成，含制作、试样和复核。",
+    "assetScope": "只计新增棋子图集，正面、纸背、底座共用一张 WebP。未计入复用背景、演示产物和构建中间件。rawPngBytes 为同尺寸的无损图集。",
+    "inputPngBytes": 343897,
+    "atlasWidth": 624,
+    "atlasHeight": 348,
+    "drawCallScope": "单个 Canvas 每帧棋子纹理 drawImage 实测峰值。完全侧向时只绘制底座贴图。背景另一次，矢量特效和双预览不计入，非 GPU 提交次数。",
+    "sampleCallsTimePieceBg": [
+      [
+        0,
+        2,
+        1
+      ],
+      [
+        600,
+        2,
+        1
+      ],
+      [
+        1520,
+        1,
+        1
+      ],
+      [
+        1720,
+        2,
+        1
+      ],
+      [
+        2400,
+        2,
+        1
+      ],
+      [
+        3080,
+        2,
+        1
+      ],
+      [
+        3720,
+        2,
+        1
+      ],
+      [
+        3850,
+        2,
+        1
+      ],
+      [
+        5160,
+        2,
+        1
+      ]
+    ],
+    "actualPreviewHeightPx": 140,
+    "htmlBytes": 276410,
+    "sheetBytes": 1565923,
+    "gifBytes": 3184320,
+    "gifFrames": 129,
+    "gifDurationMs": 5000,
+    "gifHitStopMs": 120,
+    "gifHitAtMs": 3080,
+    "gifDelaysMs": [
+      20,
+      40,
+      120
+    ]
+  }
+}

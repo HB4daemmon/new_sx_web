@@ -1,0 +1,249 @@
+{
+  "scheme": "P4 · 镇岳山君 · Blender 3D 黏土定格 · 八式",
+  "wallTimeSec": 768.620421,
+  "wallTimeScope": "从输出目录开始计时至首次完整交付验收及本账单生成，含制作、渲染、返工、编码和浏览器测试",
+  "startUTC": "2026-12-15T02:14:57.700Z",
+  "finishUTC": "2026-12-15T02:27:46.321Z",
+  "assetFiles": 8,
+  "rawPngBytes": 1530181,
+  "gameWebpBytes": 225716,
+  "atlasPercentOf2048": 28.125,
+  "atlasScope": "8 张 384² 全帧的像素面积 ÷ 2048²，不含边距及背景",
+  "decodedRGBABytes": 4718592,
+  "apiCalls": 0,
+  "apiModel": null,
+  "apiScope": "只统计生成素材所用的外部模型服务，图像均由本地 Blender 与 sharp 生成",
+  "blenderRenderSec": 61.742703,
+  "blenderRenderScope": "8 张采用版本各自的 bpy.ops.render.render(write_still=True) 耗时之和，含降噪及写盘",
+  "blenderRenderSecIncludingRetakes": 108.067145,
+  "renderCountIncludingRetakes": 14,
+  "blenderProcessWallSecIncludingRetakes": 127.343251,
+  "blenderProcessRunsSec": [
+    67.743193,
+    33.609305,
+    12.910677,
+    13.080076
+  ],
+  "blenderProcessScope": "含正式渲染进程的启动、建模及退出，不含独立几何检查",
+  "runtimeDrawCalls": {
+    "actor": 1,
+    "mainNormal": 3,
+    "mainImpact": 4,
+    "previewAdditional": 1,
+    "totalNormal": 4,
+    "totalImpact": 5,
+    "unit": "每个更新节拍的 Canvas 2D drawImage 实测次数，非 GPU 批次"
+  },
+  "scalabilityNote": "每个角色新增 8 个 384² 帧位。独立 RGBA 解码为 4.5 MiB。共用战桥、阴影、波纹和时间轴。满幅 2048² 不留边距可排 5×5 格，容纳 3 套并余 1 格。新增角色仍需单独雕塑和渲染。",
+  "blender": {
+    "version": "4.2.9 LTS",
+    "threads": 6,
+    "device": "CPU",
+    "engine": "Cycles",
+    "spp": 72,
+    "denoiser": "OPENIMAGEDENOISE",
+    "strands": 395292,
+    "hdri": "Poly Haven Brown Photostudio 02 / photostudio_warm.hdr",
+    "orthoScale": 11.2
+  },
+  "encoding": {
+    "size": [
+      384,
+      384
+    ],
+    "quality": 92,
+    "alphaQuality": 100,
+    "smartSubsample": true,
+    "effort": 6
+  },
+  "baseline": {
+    "frames": 42,
+    "bytes": 1717502,
+    "source": "../../blender-boss-poc/v3_anim/webp/",
+    "webpSavedBytes": 1491786,
+    "webpSavedPercent": 86.85789,
+    "slotAreaSavedPercent": 80.952381
+  },
+  "animation": {
+    "size": [
+      320,
+      320
+    ],
+    "ticks": 33,
+    "delayMs": [
+      150,
+      150,
+      150,
+      150,
+      150,
+      140,
+      150,
+      150,
+      140,
+      150,
+      150,
+      140,
+      150,
+      150,
+      140,
+      160,
+      160,
+      160,
+      160,
+      160,
+      160,
+      160,
+      140,
+      150,
+      150,
+      150,
+      150,
+      150,
+      160,
+      160,
+      160,
+      150,
+      150
+    ],
+    "durationMs": 5000,
+    "hitStopMs": 150,
+    "interpolation": false
+  },
+  "files": [
+    {
+      "name": "sm_0_idle",
+      "rawPngBytes": 191617,
+      "gameWebpBytes": 27188,
+      "seconds": 7.633599
+    },
+    {
+      "name": "sm_1_step_l",
+      "rawPngBytes": 185204,
+      "gameWebpBytes": 27376,
+      "seconds": 6.961088
+    },
+    {
+      "name": "sm_2_step_r",
+      "rawPngBytes": 199341,
+      "gameWebpBytes": 29420,
+      "seconds": 7.37778
+    },
+    {
+      "name": "sm_3_charge_low",
+      "rawPngBytes": 170384,
+      "gameWebpBytes": 24800,
+      "seconds": 6.090129
+    },
+    {
+      "name": "sm_4_charge_high",
+      "rawPngBytes": 213103,
+      "gameWebpBytes": 31876,
+      "seconds": 9.237813
+    },
+    {
+      "name": "sm_5_swing_mid",
+      "rawPngBytes": 189245,
+      "gameWebpBytes": 28716,
+      "seconds": 7.433108
+    },
+    {
+      "name": "sm_6_smash_impact",
+      "rawPngBytes": 179281,
+      "gameWebpBytes": 26976,
+      "seconds": 9.183527
+    },
+    {
+      "name": "sm_7_hurt_stun",
+      "rawPngBytes": 202006,
+      "gameWebpBytes": 29364,
+      "seconds": 7.825658
+    }
+  ],
+  "previewBytes": {
+    "demo.gif": 851378,
+    "demo.html": 526709,
+    "sheet.png": 1171402
+  },
+  "bounds": [
+    {
+      "name": "sm_0_idle",
+      "margins": [
+        55,
+        91,
+        59,
+        34
+      ],
+      "meanLuma": 128.59
+    },
+    {
+      "name": "sm_1_step_l",
+      "margins": [
+        9,
+        104,
+        46,
+        34
+      ],
+      "meanLuma": 139.75
+    },
+    {
+      "name": "sm_2_step_r",
+      "margins": [
+        48,
+        68,
+        39,
+        34
+      ],
+      "meanLuma": 129.38
+    },
+    {
+      "name": "sm_3_charge_low",
+      "margins": [
+        24,
+        163,
+        50,
+        34
+      ],
+      "meanLuma": 141.72
+    },
+    {
+      "name": "sm_4_charge_high",
+      "margins": [
+        60,
+        17,
+        34,
+        34
+      ],
+      "meanLuma": 141.64
+    },
+    {
+      "name": "sm_5_swing_mid",
+      "margins": [
+        19,
+        102,
+        35,
+        34
+      ],
+      "meanLuma": 135.59
+    },
+    {
+      "name": "sm_6_smash_impact",
+      "margins": [
+        25,
+        129,
+        17,
+        23
+      ],
+      "meanLuma": 146.63
+    },
+    {
+      "name": "sm_7_hurt_stun",
+      "margins": [
+        11,
+        70,
+        24,
+        34
+      ],
+      "meanLuma": 133.46
+    }
+  ]
+}

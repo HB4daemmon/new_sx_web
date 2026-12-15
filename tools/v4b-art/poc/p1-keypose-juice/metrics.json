@@ -1,0 +1,177 @@
+{
+  "scheme": "方案 1 · 镇岳山君 · 顶配原画 4 关键姿态 + 60fps 程序化 Juice",
+  "wallTimeSec": 693.732,
+  "wallTimeScope": "Output directory initialization through final export, visual checks and runtime verification, including iteration and waits.",
+  "startedUtc": "2026-12-15T02:14:57.225+00:00",
+  "endUtc": "2026-12-15T02:26:30.957+00:00",
+  "assetFiles": 4,
+  "rawPngBytes": 6108271,
+  "gameWebpBytes": 221916,
+  "atlasPercentOf2048": 14.0625,
+  "atlasScope": "4 × 384 × 384 square cells, no packing gutters, no bridge or FX",
+  "decodedRGBABytes": 2359296,
+  "assetDetails": [
+    {
+      "name": "pose_walk",
+      "width": 384,
+      "height": 359,
+      "box": [
+        0,
+        0,
+        383,
+        358
+      ],
+      "bottom": 0.032552083333333336,
+      "rawPngBytes": 343897,
+      "gameWebpBytes": 55450
+    },
+    {
+      "name": "pose_charge",
+      "width": 1254,
+      "height": 1254,
+      "box": [
+        11,
+        9,
+        1242,
+        1203
+      ],
+      "bottom": 0.03987240829346093,
+      "rawPngBytes": 1997816,
+      "gameWebpBytes": 59494
+    },
+    {
+      "name": "pose_smash",
+      "width": 1254,
+      "height": 1254,
+      "box": [
+        17,
+        30,
+        1234,
+        1237
+      ],
+      "bottom": 0.012759170653907496,
+      "rawPngBytes": 1888138,
+      "gameWebpBytes": 50408
+    },
+    {
+      "name": "pose_hurt",
+      "width": 1254,
+      "height": 1254,
+      "box": [
+        37,
+        26,
+        1236,
+        1197
+      ],
+      "bottom": 0.044657097288676235,
+      "rawPngBytes": 1878420,
+      "gameWebpBytes": 56564
+    }
+  ],
+  "assetNotes": "Walk is byte-identical to the supplied PNG. Source box = inclusive alpha >= 64 bounds. WebP 384 square, contain, transparent padding, Q92 alpha Q100. bottom = baseline offset in normalized texture units.",
+  "apiCalls": 3,
+  "apiModel": "gpt-image-2.6",
+  "apiMode": "image_gen.py edit / high / transparent / 1024x1024 requested, 1254x1254 returned. Counts successful CLI edit operations, transport retries are not exposed.",
+  "apiTimings": [
+    {
+      "pose": "charge",
+      "cliStartUtc": "2026-12-15T02:15:36.387+00:00",
+      "cliEndUtc": "2026-12-15T02:16:53.267+00:00",
+      "cliElapsedSec": 76.88,
+      "editSec": 65.3
+    },
+    {
+      "pose": "smash",
+      "cliStartUtc": "2026-12-15T02:15:36.387+00:00",
+      "cliEndUtc": "2026-12-15T02:17:01.087+00:00",
+      "cliElapsedSec": 84.7,
+      "editSec": 60.3
+    },
+    {
+      "pose": "hurt",
+      "cliStartUtc": "2026-12-15T02:15:36.388+00:00",
+      "cliEndUtc": "2026-12-15T02:16:54.386+00:00",
+      "cliElapsedSec": 77.998,
+      "editSec": 64.3
+    }
+  ],
+  "parallelCliWallSec": 84.7,
+  "apiEditSecSum": 189.9,
+  "billing": "未返回计价或 token 明细，未估算费用。",
+  "blenderRenderSec": 0,
+  "runtimeDrawCalls": {
+    "frames": 300,
+    "min": 3,
+    "mean": 8.483,
+    "peak": 16,
+    "total": 2545,
+    "byPose": {
+      "pose_walk": {
+        "frames": 96,
+        "min": 3,
+        "mean": 3.875,
+        "peak": 5,
+        "total": 372
+      },
+      "pose_charge": {
+        "frames": 72,
+        "min": 12,
+        "mean": 12.222,
+        "peak": 14,
+        "total": 880
+      },
+      "pose_smash": {
+        "frames": 51,
+        "min": 7,
+        "mean": 11.941,
+        "peak": 16,
+        "total": 609
+      },
+      "pose_hurt": {
+        "frames": 81,
+        "min": 3,
+        "mean": 8.444,
+        "peak": 11,
+        "total": 684
+      }
+    },
+    "unit": "Canvas 2D drawImage + fill + stroke per frame including bridge, shadow and FX. Instrumented offline Chromium at 300 samples spaced 1/60 s. Not GPU submissions.",
+    "spriteDrawImagePerFrame": "1 + 1 during white flash",
+    "bridgeDrawImagePerFrame": 1
+  },
+  "browserTest": {
+    "engine": "Chromium 158 headless, offline, 1200x800, 960x960 Canvas; rAF draw counts, not display scanout",
+    "frames": 298,
+    "elapsedMs": 5000,
+    "observedFps": 59.6,
+    "hold": true,
+    "sizes": [
+      139.9999975953251,
+      140.00000207756608
+    ]
+  },
+  "gif": {
+    "width": 320,
+    "height": 320,
+    "frames": 182,
+    "durationMs": 5000,
+    "loop": 0,
+    "hitStopStartMs": 2950,
+    "hitStopMs": 120,
+    "delayHistogramMs": {
+      "30": 124,
+      "40": 1,
+      "20": 56,
+      "120": 1
+    },
+    "captureAndEncodeSec": 53.826,
+    "encoder": "sharp 0.34.3"
+  },
+  "fileBytes": {
+    "demo.html": 532866,
+    "demo.gif": 6618328,
+    "sheet.png": 1515863,
+    "work/bridge.webp": 167544
+  },
+  "scalabilityNote": "每个同规格角色占 4 格，解码后 RGBA 2.25 MiB。2048² 图集按 5×5 排列可容纳 6 个完整角色，余 1 格。背景和程序特效可复用。角色同屏增加时按实际可见数累加绘制开销，白闪遮罩另占 1 格等量的画布内存。"
+}

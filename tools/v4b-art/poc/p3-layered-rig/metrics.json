@@ -1,0 +1,107 @@
+{
+  "scheme": "方案 3 · 原画分层部件骨骼（轻量 Spine 2D 拼偶）",
+  "wallTimeSec": 1196.81,
+  "startedAt": "2026-12-15T02:14:58.517Z",
+  "finishedAt": "2026-12-15T02:34:55.327Z",
+  "assetFiles": 7,
+  "rawPngBytes": 346776,
+  "gameWebpBytes": 78516,
+  "atlasPercentOf2048": 5.478621,
+  "atlasPixels": 229790,
+  "apiCalls": 0,
+  "apiModel": null,
+  "blenderRenderSec": 0,
+  "runtimeDrawCalls": 7,
+  "scalabilityNote": "七张裁边 WebP 由肩、髋、颈与披风枢轴驱动。动作复用贴图，新增同构角色需要重新描边、补绘遮挡区并标定枢轴。大角度转身需增加视角素材。",
+  "accounting": "从新建目录到通过交付检查的墙钟时间。贴图文件数按单套七件计，PNG 与 WebP 分开求和。图集占比取七张裁边矩形像素和除以 2048²，未计边距、装箱空隙、战桥背景、特效或演示页。绘制次数为单角色每帧 Canvas drawImage 调用，含背景为 8，实尺预览另计。",
+  "benchmark": {
+    "browser": "Chromium headless, local file, 375px viewport, 640px main canvas and 140px preview",
+    "frames": 302,
+    "elapsedMs": 5016,
+    "meanFps": 60.21,
+    "armSweepDegrees": 120,
+    "hitStopVerified": true
+  },
+  "htmlBytes": 409830,
+  "sheetBytes": 1158449,
+  "gif": {
+    "demo.gif": {
+      "bytes": 9223549,
+      "width": 320,
+      "height": 320,
+      "frames": 293,
+      "totalDurationMs": 5000,
+      "hitStopStartMs": 2800,
+      "frameCountByDelayMs": {
+        "10": 97,
+        "20": 194,
+        "30": 1,
+        "120": 1
+      }
+    },
+    "demo-compatible.gif": {
+      "bytes": 7762151,
+      "width": 320,
+      "height": 320,
+      "frames": 244,
+      "totalDurationMs": 5000,
+      "hitStopStartMs": 2800,
+      "frameCountByDelayMs": {
+        "20": 241,
+        "30": 2,
+        "120": 1
+      }
+    }
+  },
+  "assets": [
+    {
+      "name": "part_arm_club.png",
+      "width": 161,
+      "height": 216,
+      "pngBytes": 53031,
+      "webpBytes": 14328
+    },
+    {
+      "name": "part_arm_left.png",
+      "width": 92,
+      "height": 88,
+      "pngBytes": 14487,
+      "webpBytes": 3728
+    },
+    {
+      "name": "part_body.png",
+      "width": 236,
+      "height": 206,
+      "pngBytes": 80487,
+      "webpBytes": 15866
+    },
+    {
+      "name": "part_cape.png",
+      "width": 383,
+      "height": 187,
+      "pngBytes": 87456,
+      "webpBytes": 15866
+    },
+    {
+      "name": "part_foot_l.png",
+      "width": 115,
+      "height": 105,
+      "pngBytes": 22247,
+      "webpBytes": 5812
+    },
+    {
+      "name": "part_foot_r.png",
+      "width": 72,
+      "height": 73,
+      "pngBytes": 9157,
+      "webpBytes": 2658
+    },
+    {
+      "name": "part_head.png",
+      "width": 235,
+      "height": 210,
+      "pngBytes": 79911,
+      "webpBytes": 20258
+    }
+  ]
+}
