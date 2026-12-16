@@ -1,4 +1,4 @@
-import { FOX_DASH } from '../core/content.js';
+import { FOX_DASH, LANTERN } from '../core/content.js';
 import type { EnemyId } from '../core/ids.js';
 
 /** Behaviour poses. A monster without a sculpted frame for a pose keeps its walk frame and plays the pose procedurally. */
@@ -32,8 +32,8 @@ export const CLAY_MONSTER_POSES = {
 } as const satisfies Record<ClayMonster, readonly ClayPose[]>;
 /** Monsters that fight in the live game. The rest are previewed on the web only. */
 export const CLAY_POSE_ROSTER: readonly (ClayMonster & EnemyId)[] =
-  ['crow', 'fox', 'banner', 'golem', 'furnace', 'boss', 'caveKing', 'heartDemon'];
-export const CLAY_PREVIEW_ROSTER = ['spiritboy', 'lanternGhost', 'burrower'] as const satisfies readonly ClayMonster[];
+  ['crow', 'fox', 'banner', 'golem', 'furnace', 'boss', 'caveKing', 'heartDemon', 'spiritboy', 'lanternGhost', 'burrower'];
+export const CLAY_PREVIEW_ROSTER = [] as const satisfies readonly ClayMonster[];
 export const CLAY_PHASE_BOSSES = ['boss', 'caveKing', 'heartDemon'] as const;
 export const isClayMonster = (kind: string): kind is ClayMonster => Object.prototype.hasOwnProperty.call(CLAY_ROSTER, kind);
 const hasSecondForm = (kind: string) => (CLAY_PHASE_BOSSES as readonly string[]).includes(kind);
@@ -48,9 +48,9 @@ export function clayTextureId(kind: ClayMonster, pose: ClayPose, ascended = fals
 export const clayBaseFrame = (kind: string) => isClayMonster(kind) ? clayPoseFrame(kind, 'walk') : `en-${kind.toLowerCase()}`;
 export const clayFrames = (kind: ClayMonster) => (hasSecondForm(kind) ? [false, true] : [false])
   .flatMap(rage => CLAY_MONSTER_POSES[kind].map(pose => clayPoseFrame(kind, pose, rage)));
-/** 22 live combat frames, packed for both web and WeChat. */
+/** 27 live combat frames, packed for both web and WeChat. */
 export const CLAY_ACTIVE_MONSTER_FRAMES: readonly string[] = [...CLAY_POSE_ROSTER.flatMap(clayFrames), 'en-bat'];
-/** 5 frames for the web motion bench only. */
+/** Frames for the web motion bench only (none at present: every sculpted monster fights). */
 export const CLAY_PREVIEW_ONLY_FRAMES: readonly string[] = CLAY_PREVIEW_ROSTER.flatMap(clayFrames);
 
 type PoseInput = { now: number; kind: EnemyId; frozen: boolean; slow: boolean; breakUntil: number;
@@ -62,7 +62,8 @@ export function clayPose(input: PoseInput): ClayPose {
   if (input.stagger || input.hit) return 'hurt';
   if (input.release || input.dashUntil > input.now) return 'smash';
   if (input.breakUntil > input.now ||
-      input.kind === 'fox' && !input.slow && input.nextActionMs - input.now <= FOX_DASH.windupMs) return 'charge';
+      input.kind === 'fox' && !input.slow && input.nextActionMs - input.now <= FOX_DASH.windupMs ||
+      input.kind === 'lanternGhost' && input.nextActionMs - input.now <= LANTERN.windupMs) return 'charge';
   return 'walk';
 }
 

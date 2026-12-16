@@ -438,8 +438,9 @@ test('⑨ 势区: one capped additive zone, halved against bosses; 雷印 + 镇�
     return battle.drainEvents().filter(event => event.type === 'hit' && event.uid === enemy.uid && event.src === 'thunder')
       .reduce((sum, event) => sum + event.damage, 0);
   };
-  const base = release([slot('thunder', 36_000), {}, {}, {}, {}], 'boss');
-  const sealed = release([slot('thunder', 36_000), {}, slot('sealStele', 70_000), {}, {}], 'boss');
+  // 血量给足，免得这一发打过半血触发转阶段的无敌演出。
+  const base = release([slot('thunder', 36_000), {}, {}, {}, {}], 'boss', 9000);
+  const sealed = release([slot('thunder', 36_000), {}, slot('sealStele', 70_000), {}, {}], 'boss', 9000);
   assert.ok(BOSS_KINDS.includes('boss'));
   assert.ok(Math.abs(base - 1080.72 * sealScale('thunder', 3) / 1.58) < 0.01, `base ${base}`);
   assert.ok(Math.abs(sealed / base - 1.125) < 1e-9);
@@ -448,7 +449,7 @@ test('⑨ 势区: one capped additive zone, halved against bosses; 雷印 + 镇�
   const both = [slot('thunder', 36_000), {}, slot('sealStele', 196_000), slot('thunderBanner', 198_000), {}];
   const mob = release(both, 'golem', 99_999) / release([slot('thunder', 36_000), {}, {}, {}, {}], 'golem', 99_999);
   assert.ok(Math.abs(mob - 1.6) < 1e-9, `mob ${mob}`);
-  assert.ok(Math.abs(release(both, 'boss') / base - 1.3) < 1e-9);
+  assert.ok(Math.abs(release(both, 'boss', 9000) / base - 1.3) < 1e-9);
   const wheel = new Wheel({ slots: [{}, {}, slot('swordStele', 999_999, 'breaker'), {}, {}] });
   assert.equal(passiveGain(wheel.slots[2]), 6_480, 'breaker lifts the own cap ×1.35');
   assert.equal(wheel.passiveBuffs().allBp, 6_480);

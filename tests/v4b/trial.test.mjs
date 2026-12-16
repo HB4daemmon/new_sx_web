@@ -29,7 +29,8 @@ test('the WeChat entry graph excludes both the DOM drawer and the trial simulato
 });
 
 test('the furnace is summonable from the far end of all three lanes; the expedition keeps it out of act 1', () => {
-  assert.deepEqual(SPAWNS, ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon']);
+  assert.deepEqual(SPAWNS, ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'spiritboy', 'lanternGhost', 'burrower',
+    'boss', 'caveKing', 'heartDemon']);
   const { battle } = new TrialRun(loadout([]), 'training');
   for (let i = 0; i < 4; i++) battle.summon('furnace');
   assert.deepEqual(battle.enemies.map(e => [e.lane, e.z, e.hp]), [1, 2, 0, 1].map(lane => [lane, .12, 210]));

@@ -1,7 +1,10 @@
-import { ART, BANNER_CAST, BELL_MIN_Z, BOSS_CAST, BOSS_WINDUP_MS, FIRE_MIN_Z, FOX_DASH } from './content.js';
+import {
+  AFFIX, ART, BANNER_CAST, BELL_MIN_Z, BOSS_CAST, BOSS_PHASE, BOSS_WINDUP_MS, BROOD_COCOON, BURROW, FATE_CLOUD_MS, FIRE_MIN_Z,
+  FOX_DASH, LANTERN, SIPHON, TIGER_POUNCE, TRIBULATION_CAST, TRIBULATION_SEVER_MS,
+} from './content.js';
 import { ENEMIES as BASE_ENEMIES } from './data.js';
 import { DAO_BREAK_DAMAGE, DAO_MS, DAO_STAGES, DAO_STELE, DAO_TIDE, daoTide, daoTideHp } from './dao.js';
-import type { ArtId, BossSkillId, EnemyId, UltId } from './ids.js';
+import type { AffixId, ArtId, BossSkillId, EnemyId, UltId } from './ids.js';
 import {
   assertLedger, Wheel, type BusEvent, type CastKind, type EffectId, type ProjectileKind, type TickLedger,
   type WheelCommand, type WheelSetup,
@@ -65,7 +68,11 @@ export const COMBAT_RULES = { bossBreakTier: 1, manualMarkBonus: 1.2 };
 export const BOSS_BREAK_TIER = COMBAT_RULES.bossBreakTier;
 export const MANUAL_MARK_BONUS = COMBAT_RULES.manualMarkBonus;
 /** 首领弹幕每发对山门的伤害（山岳震波三路、毒瘴三路、碎魂两路）。 */
-export const BOSS_SHOT = { mountainWave: 2, venomVolley: 5, soulRend: 8 } as const;
+export const BOSS_SHOT = { mountainWave: 2, venomVolley: 5, soulRend: 8, stormBrand: 3, tigerPounce: [5, 7] } as const;
+/** “还没到时候”的行动时刻（提灯鬼俯冲前、俯冲中）：有限大数，快照可序列化。 */
+const NEVER = 1e12;
+/** 贴地招式：打不着高飞的提灯鬼。 */
+export const GROUND_SOURCES: readonly string[] = ['fire', 'stamp', 'sealQuake', 'sealCrush', 'quakeDrum', 'furnace'];
 /** 首局首场保底：山门血量最低留这么多，不会战败；超时也按过关结算。 */
 export const FIRST_FIGHT_GATE_FLOOR = 1;
 export const FIRST_FIGHT_MAX_MS = 60_000;
@@ -82,6 +89,8 @@ export interface SpawnGroup {
   hitShield?: number;
   /** Tactical wave (1-based). Untagged groups count as wave 1; the HUD and pacing read it. */
   wave?: number;
+  /** 精英词缀：这一组每只都带；首领忽略。 */
+  affix?: AffixId;
 }
 
 export interface BattleSpec {
@@ -130,6 +139,9 @@ interface EnemyDef {
   elite?: boolean;
   hitShield?: number;
 }
+/** 首领出招表：天劫战沿用洞主实体，但有自己的一套。 */
+const castGroup = (tribulation: boolean | undefined, kind: keyof typeof BOSS_CAST) =>
+  tribulation ? TRIBULATION_CAST : BOSS_CAST[kind];
 
 // 推进速度上调：开战 1–2 秒内妖物便进入中场，攻防拉扯不再等远景慢走。
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
@@ -142,6 +154,10 @@ export const ENEMIES: Record<EnemyId, EnemyDef> = {
   boss: { ...BASE_ENEMIES.boss, hp: 1700, speed: .11 },
   caveKing: { hp: 3000, speed: .10, armor: 2, dmg: 16, stays: true, elite: true },
   heartDemon: { hp: 3500, speed: .09, armor: 2, dmg: 18, stays: true, elite: true },
+  // 噬灵童子：停在中场吸灵，不攻门；提灯鬼：高飞后俯冲撞门；穿山妖：潜行贴脸后捶门。
+  spiritboy: { hp: 150, speed: .13, armor: 0, dmg: 0, stays: true },
+  lanternGhost: { hp: 110, speed: .10, armor: 0, dmg: 10, stays: false },
+  burrower: { hp: 200, speed: .15, armor: 0, dmg: 7, stays: true },
 };
 
 export interface Enemy {
@@ -174,7 +190,25 @@ export interface Enemy {
   silhouetteIndex: number;
   telegraphedArt: ArtId | null;
   summons: number;
+  affix: AffixId | null;
+  /** 穿山妖潜行中：不可选中，只有带击退的招式能震出来。 */
+  hidden: boolean;
+  /** 首领阶段；shiftUntil 之前处于转阶段演出（无敌）。 */
+  phase: 1 | 2;
+  shiftUntil: number;
+  /** 山君重扑：>0 扑击截止时刻，<0 正在退回立定处。 */
+  lungeUntil: number;
+  /** 洞主蛊茧回血。 */
+  regenUntil: number;
+  regenNextMs: number;
 }
+
+/** 提灯鬼还在高处：贴地招式打不着。 */
+export function isAloft(enemy: Pick<Enemy, 'kind' | 'nextActionMs' | 'dashUntil'>) {
+  return enemy.kind === 'lanternGhost' && !enemy.dashUntil && enemy.nextActionMs >= NEVER / 2;
+}
+/** 提灯鬼俯冲中。 */
+export const isDiving = (enemy: Pick<Enemy, 'kind' | 'dashUntil'>) => enemy.kind === 'lanternGhost' && enemy.dashUntil > 0;
 
 export function isFurnaceOverheat(enemy: Pick<Enemy, 'kind' | 'z' | 'hp' | 'maxHp'>) {
   return enemy.kind === 'furnace' && (enemy.z >= .58 || enemy.hp <= enemy.maxHp * .55);
@@ -248,7 +282,7 @@ export interface InkCloud {
 
 /** Presentation-only metadata on spawn events: who called the enemy in. Never read by the simulation. */
 export interface SpawnOrigin {
-  source?: 'wave' | 'reinforce' | 'boss' | 'banner';
+  source?: 'wave' | 'reinforce' | 'boss' | 'banner' | 'split';
   summonerUid?: number;
   skill?: BossSkillId;
 }
@@ -256,7 +290,12 @@ export interface SpawnOrigin {
 export type BattleEvent =
   | BusEvent
   | { type: 'dantianDomain'; ult: UltId; untilMs: number }
-  | ({ type: 'spawn'; uid: number; kind: EnemyId; lane: number } & SpawnOrigin)
+  | ({ type: 'spawn'; uid: number; kind: EnemyId; lane: number; affix?: AffixId } & SpawnOrigin)
+  | { type: 'surface'; uid: number; lane: number; z: number; forced: boolean }
+  | { type: 'lanternBurst'; uid: number; lane: number; z: number; gate: boolean }
+  | { type: 'affixMend'; uid: number; lane: number; z: number; healed: number[] }
+  | { type: 'bossPhase'; uid: number; kind: EnemyId; tribulation: boolean }
+  | { type: 'bossLunge'; uid: number; lane: number; hit: boolean; blocked: boolean }
   | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
       projectileKind: ProjectileKind }
   | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
@@ -269,11 +308,12 @@ export type BattleEvent =
   | { type: 'telegraph'; uid: number; art: ArtId | null; untilMs: number }
   | { type: 'bossSkill'; uid: number; skill: BossSkillId }
   | { type: 'enemyRelease'; uid: number; skill?: BossSkillId }
-  | { type: 'status'; target: 'player' | 'enemies'; kind: 'erode' | 'sealPulse' | 'fury' | 'bossFrenzy'; untilMs: number; slotIdx?: SlotIndex }
+  | { type: 'status'; target: 'player' | 'enemies'; kind: 'erode' | 'sealPulse' | 'fury' | 'bossFrenzy' | 'spiritReturn'; untilMs: number; slotIdx?: SlotIndex }
   | { type: 'interruptReward'; uid: number; dantianMilli: number }
   | { type: 'break'; uid: number; slotIdx?: SlotIndex }
   | { type: 'cloud'; index: number; status: InkCloud['status'] }
   | { type: 'cloudSlash'; index: number }
+  | { type: 'cloudGather'; index: number; strikeMs: number }
   | { type: 'wall'; damage: number; lane: number }
   | { type: 'shield'; remaining: number }
   | { type: 'puzzleUnlocked'; puzzle: Puzzle }
@@ -308,6 +348,8 @@ export class Battle {
   buffs = { ...NO_FURY };
   private activeBuffs: (typeof NO_FURY)[] = [];
   debuffs = { erodeUntil: 0, sealedSlot: null as SlotIndex | null, sealedUntil: 0 };
+  /** 击杀噬灵童子后的回灵（入灵加成）截止时刻。 */
+  spiritReturnUntil = 0;
   lockId: number | null = null;
   lockSource: 'manual' | 'auto' | null = null;
   cloudLock: number | null = null;
@@ -395,7 +437,7 @@ export class Battle {
         this.spawns.push({
           atMs: group.atMs + i * group.gapMs, kind: group.kind,
           lane: group.lane ?? (startLane + i) % 3, hp: group.hp ?? this.scaledHp(group.kind),
-          hitShield: group.hitShield ?? (veteran ? 3 : undefined), wave: group.wave ?? 1,
+          hitShield: group.hitShield ?? (veteran ? 3 : undefined), wave: group.wave ?? 1, affix: group.affix,
         });
       }
     }
@@ -485,7 +527,7 @@ export class Battle {
     switch (command.op) {
       case 'tap_enemy': {
         const target = this.enemies.find(enemy => enemy.uid === command.enemyUid);
-        if (command.enemyUid !== null && !target) return false;
+        if (command.enemyUid !== null && (!target || target.hidden)) return false;
         // Puzzle taps are actions, never persistent target overrides.
         if (target && this.puzzleTargetUid === target.uid) {
           this.tapPuzzleTarget(target);
@@ -559,7 +601,7 @@ export class Battle {
       }
       this.spawns.shift();
       this.waveSpawned = Math.max(this.waveSpawned, spawn.wave);
-      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield, { source: 'wave' });
+      this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield, { source: 'wave' }, spawn.affix);
     }
     if (this.dao) this.daoFrame();
     if (stopped) this.nextBossCallMs += FRAME_MS;
@@ -672,10 +714,28 @@ export class Battle {
       debuffs.sealedSlot = null;
       debuffs.sealedUntil = 0;
     }
-    wheel.inflowBp = this.buffs.inflowBp - (debuffs.erodeUntil ? 3500 : 0);
+    if (this.spiritReturnUntil <= elapsedMs) this.spiritReturnUntil = 0;
+    wheel.inflowBp = this.buffs.inflowBp - (debuffs.erodeUntil ? 3500 : 0) -
+      Math.min(SIPHON.capBp, this.siphoning * SIPHON.drainBp) + (this.spiritReturnUntil ? SIPHON.refundBp : 0);
     wheel.autoSpeedMult = this.buffs.autoSpeedMult;
     wheel.omniChargeActive = elapsedMs < this.omniChargeUntil;
     wheel.sealedSlot = debuffs.sealedSlot;
+  }
+
+  /** 正在吸灵的噬灵童子数：到位、没被控住的才算。 */
+  get siphoning() {
+    let count = 0;
+    for (const enemy of this.enemies) {
+      if (enemy.kind === 'spiritboy' && enemy.z >= SIPHON.stopZ - 1e-9 && enemy.controlledUntil <= this.elapsedMs) count++;
+    }
+    return count;
+  }
+
+  /** 护卫词缀：身边（同路或邻路、纵深相近）有活着的护卫时受到的伤害打折。护卫自己不受庇护。 */
+  guarded(enemy: Enemy) {
+    if (isBoss(enemy.kind)) return false;
+    return this.enemies.some(other => other !== enemy && other.affix === 'guard' && !other.hidden && other.hp > 0 &&
+      Math.abs(other.lane - enemy.lane) <= 1 && Math.abs(other.z - enemy.z) <= AFFIX.guard.rangeZ);
   }
 
   private fury(duration: number, dmgBp: number, inflowBp: number, autoSpeedMult = 1) {
@@ -720,7 +780,7 @@ export class Battle {
     let casting: Enemy | null = null, banner: Enemy | null = null, boss: Enemy | null = null;
     let urgent: Enemy | null = null, windup: Enemy | null = null;
     for (const enemy of this.enemies) {
-      if (enemy.hp <= 0) continue;
+      if (enemy.hp <= 0 || enemy.hidden) continue;
       const open = enemy.breakUntil > this.elapsedMs;
       if (open && !isBoss(enemy.kind) && (!windup || enemy.breakUntil < windup.breakUntil ||
           (enemy.breakUntil === windup.breakUntil && enemy.uid < windup.uid))) windup = enemy;
@@ -763,19 +823,25 @@ export class Battle {
   }
 
   spawn(kind: EnemyId, lane: number, z = 0, hp?: number, carry?: Enemy['carry'], hitShield = ENEMIES[kind].hitShield ?? 0,
-    origin?: SpawnOrigin): Enemy {
+    origin?: SpawnOrigin, affix: AffixId | null = null): Enemy {
     const def = ENEMIES[kind];
-    const maxHp = hp ?? def.hp;
+    if (isBoss(kind)) affix = null;
+    const maxHp = Math.round((hp ?? def.hp) * (affix === 'thick' ? AFFIX.thick.hp : 1));
     if (kind === 'banner') z = Math.min(z, BANNER_CAST.stopZ);
+    if (kind === 'spiritboy') z = Math.min(z, SIPHON.stopZ);
     if (isBoss(kind)) z = Math.min(z, BOSS_CAST[kind].stopZ);
     const enemy: Enemy = {
-      uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp, armor: def.armor,
+      uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp,
+      armor: affix === 'thick' ? Math.max(def.armor, AFFIX.thick.armor) : def.armor,
       hitShield: Math.max(0, Math.floor(hitShield)),
       carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? KILL_STONES.elite : KILL_STONES.minion },
       controlledUntil: 0, immuneUntil: 0, slowUntil: 0, dashUntil: 0, vulnerableUntil: 0, zixiaoUntil: 0,
-      nextActionMs: this.elapsedMs + (kind === 'fox' ? FOX_DASH.intervalMs : kind === 'banner' ? 3400 : 4000),
+      nextActionMs: kind === 'lanternGhost' ? NEVER :
+        this.elapsedMs + (kind === 'fox' ? FOX_DASH.intervalMs : kind === 'banner' ? 3400 : 4000),
       castSkill: null, castStartMs: 0, frenzyUntil: 0, weakenUntil: 0, burnUntil: 0, burnNextMs: 0, shockUntil: 0,
       breakUntil: 0, silhouetteIndex: 0, telegraphedArt: null, summons: 0, nextGateAttackMs: 0,
+      affix, hidden: kind === 'burrower' && z < BURROW.surfaceZ, phase: 1, shiftUntil: 0, lungeUntil: 0,
+      regenUntil: 0, regenNextMs: 0,
     };
     this.enemies.push(enemy);
     this.stats.peakAlive = Math.max(this.stats.peakAlive, this.enemies.length);
@@ -783,7 +849,7 @@ export class Battle {
     const puzzleTargetKind = this.spec.puzzle === 'heartDemon' ? 'heartDemon' : this.spec.puzzleTargetKind;
     if (puzzle && puzzle.targetUid === null && (!puzzleTargetKind || kind === puzzleTargetKind)) puzzle.targetUid = enemy.uid;
     this.syncAutoLock();
-    this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane, ...origin });
+    this.events.push({ type: 'spawn', uid: enemy.uid, kind, lane, ...origin, ...(affix ? { affix } : {}) });
     return enemy;
   }
 
@@ -796,12 +862,94 @@ export class Battle {
   }
 
   primary(minZ = 0) {
-    return this.enemies.find(enemy => enemy.z >= minZ && enemy.uid === this.lockId) ??
+    return this.enemies.find(enemy => enemy.z >= minZ && enemy.uid === this.lockId && !enemy.hidden) ??
       this.enemies.find(enemy => enemy.z >= minZ && enemy.breakUntil > this.elapsedMs) ??
       this.targetList().find(enemy => enemy.z >= minZ);
   }
 
-  private targetList() { return [...this.enemies].sort((a, b) => b.z - a.z || a.uid - b.uid); }
+  /** 潜行中的穿山妖不在选敌名单里；`hidden` 为真时（带击退的横扫）才把它们算进来。 */
+  private targetList(hidden = false) {
+    const list = hidden ? [...this.enemies] : this.enemies.filter(enemy => !enemy.hidden);
+    return list.sort((a, b) => b.z - a.z || a.uid - b.uid);
+  }
+
+  /** 穿山妖破土：到位自己钻出来，或被带击退的招式震出来（多晕一会儿）。 */
+  private surface(enemy: Enemy, forced: boolean) {
+    if (!enemy.hidden) return;
+    enemy.hidden = false;
+    enemy.nextActionMs = this.elapsedMs + (forced ? BURROW.forcedPauseMs : BURROW.pauseMs);
+    this.events.push({ type: 'surface', uid: enemy.uid, lane: enemy.lane, z: enemy.z, forced });
+    this.syncAutoLock();
+  }
+
+  private burrowMovement(enemy: Enemy, walk: number) {
+    if (enemy.hidden) {
+      if (enemy.z < BURROW.surfaceZ) return walk;
+      this.surface(enemy, false);
+    }
+    return enemy.nextActionMs > this.elapsedMs ? 0 : walk * BURROW.walk;
+  }
+
+  /** 提灯鬼：高飞到位 → 鼓灯蓄势 → 俯冲。 */
+  private lanternMovement(enemy: Enemy, walk: number) {
+    if (enemy.dashUntil) return walk * LANTERN.diveSpeed;
+    if (isAloft(enemy)) {
+      if (enemy.z < LANTERN.diveZ) return walk;
+      enemy.nextActionMs = this.elapsedMs + LANTERN.windupMs;
+    }
+    if (enemy.nextActionMs > this.elapsedMs) return 0;
+    enemy.dashUntil = NEVER;
+    return walk * LANTERN.diveSpeed;
+  }
+
+  /** 新聚一朵劫云；云位已满时改为催动最近的一朵。 */
+  private conjureCloud(delayMs = FATE_CLOUD_MS) {
+    if (this.clouds.length >= P.CLOUDS_MAX) {
+      const cloud = this.clouds.filter(c => c.status === 'gathering').sort((a, b) => a.strikeMs - b.strikeMs)[0];
+      if (cloud) cloud.strikeMs -= 2500;
+      return;
+    }
+    const cloud: InkCloud = { index: this.clouds.length, hp: 95, strikeMs: this.elapsedMs + delayMs, status: 'gathering' };
+    this.clouds.push(cloud);
+    this.events.push({ type: 'cloudGather', index: cloud.index, strikeMs: cloud.strikeMs });
+  }
+
+  /** 血量过半：打断手头的招式，无敌演出一拍，换二阶段出招表。 */
+  private enterRage(enemy: Enemy) {
+    enemy.phase = 2;
+    enemy.breakUntil = enemy.regenUntil = 0;
+    enemy.castSkill = null;
+    enemy.telegraphedArt = null;
+    enemy.silhouetteIndex = 0;
+    if (enemy.lungeUntil > 0) enemy.lungeUntil = -1;
+    enemy.shiftUntil = this.elapsedMs + BOSS_PHASE.shiftMs;
+    enemy.controlledUntil = Math.min(enemy.controlledUntil, this.elapsedMs);
+    enemy.immuneUntil = Math.max(enemy.immuneUntil, enemy.shiftUntil + P.CC_IMMUNITY_AFTER_MS);
+    enemy.nextActionMs = this.elapsedMs + BOSS_PHASE.restMs;
+    enemy.armor = ENEMIES[enemy.kind].armor;
+    enemy.hitShield = Math.max(enemy.hitShield, BOSS_PHASE.shield);
+    enemy.burnUntil = 0;
+    if (this.spec.tribulation) for (let i = 0; i < BOSS_PHASE.clouds; i++) this.conjureCloud(BOSS_PHASE.cloudMs + i * 3000);
+    this.events.push({ type: 'bossPhase', uid: enemy.uid, kind: enemy.kind, tribulation: !!this.spec.tribulation });
+    this.syncAutoLock();
+  }
+
+  /** 山君重扑：扑到门前砸一记；窗口内没扑到就扑空，随后退回立定处。 */
+  private lunge(enemy: Enemy, stopZ: number) {
+    const step = FRAME_MS / 1000;
+    if (enemy.lungeUntil > 0) {
+      if (enemy.z >= TIGER_POUNCE.reachZ || this.elapsedMs >= enemy.lungeUntil) {
+        const hit = enemy.z >= TIGER_POUNCE.reachZ;
+        const blocked = this.shield > 0 || this.elapsedMs < this.invincibleUntil;
+        this.events.push({ type: 'bossLunge', uid: enemy.uid, lane: enemy.lane, hit, blocked });
+        if (hit) this.damageGate(BOSS_SHOT.tigerPounce[enemy.phase - 1], enemy.lane);
+        enemy.lungeUntil = -1;
+      } else enemy.z = Math.min(TIGER_POUNCE.reachZ, enemy.z + TIGER_POUNCE.speed * step);
+      return;
+    }
+    enemy.z = Math.max(stopZ, enemy.z - TIGER_POUNCE.retreat * step);
+    if (enemy.z <= stopZ) enemy.lungeUntil = 0;
+  }
 
   private cancelDash(enemy: Enemy, until: number) {
     enemy.dashUntil = 0;
@@ -819,10 +967,10 @@ export class Battle {
   }
 
   private fireEnemyShot(enemy: Enemy, kind: EnemyProjectile['kind'], lane: number, damage: number,
-    debuff?: EnemyProjectile['debuff']) {
+    debuff?: EnemyProjectile['debuff'], lagMs = 0) {
     this.enemyProjectiles.push({
       uid: this.nextId++, casterUid: enemy.uid, lane, kind, debuff, damage, fromZ: enemy.z, z: enemy.z,
-      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + BANNER_CAST.flightMs,
+      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + BANNER_CAST.flightMs + lagMs,
     });
   }
 
@@ -843,21 +991,39 @@ export class Battle {
       this.spawn(kind, (enemy.lane + i) % 3, Math.max(0, enemy.z - .04 * i), this.scaledHp(kind), { stones: 0 }, undefined,
         { source: 'boss', summonerUid: enemy.uid, skill });
     });
+    const rage = enemy.phase === 2;
     switch (skill) {
       case 'mountainWave':
         for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, BOSS_SHOT.mountainWave);
+        // 二阶段：两翼慢半拍再跟一叠。
+        if (rage) for (const lane of [0, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, BOSS_SHOT.mountainWave, undefined, 600);
         break;
       case 'rockFortify':
         enemy.armor = Math.max(enemy.armor, 2);
-        enemy.hitShield = Math.max(enemy.hitShield, 3);
+        enemy.hitShield = Math.max(enemy.hitShield, rage ? 4 : 3);
         summon('crow', 'crow', 'crow', 'crow');
+        break;
+      case 'tigerPounce':
+        enemy.lungeUntil = this.elapsedMs + TIGER_POUNCE.windowMs;
         break;
       case 'venomVolley':
         for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'venom', lane, BOSS_SHOT.venomVolley, 'erode');
         break;
+      case 'broodCocoon':
+        enemy.hitShield = Math.max(enemy.hitShield, BROOD_COCOON.layers[enemy.phase - 1]);
+        enemy.regenUntil = this.elapsedMs + BROOD_COCOON.durationMs;
+        enemy.regenNextMs = this.elapsedMs + BROOD_COCOON.tickMs;
+        break;
+      case 'fateCloud':
+        this.conjureCloud();
+        break;
+      case 'stormBrand':
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, BOSS_SHOT.stormBrand);
+        for (const cloud of this.clouds) if (cloud.status === 'gathering') cloud.strikeMs -= 1000;
+        break;
       case 'demonBanner': {
         summon('banner', 'fox', 'fox');
-        const untilMs = this.elapsedMs + 4000;
+        const untilMs = this.elapsedMs + (rage ? 6000 : 4000);
         for (const other of this.enemies) if (!isBoss(other.kind)) other.frenzyUntil = untilMs;
         this.events.push({ type: 'status', target: 'enemies', kind: 'bossFrenzy', untilMs });
         break;
@@ -866,7 +1032,7 @@ export class Battle {
         for (const offset of [1, 2]) this.fireEnemyShot(enemy, 'soulOrb', (enemy.lane + offset) % 3, BOSS_SHOT.soulRend, 'sealPulse');
         break;
       case 'tribulationOrb': {
-        enemy.hitShield = Math.max(enemy.hitShield, 4);
+        enemy.hitShield = Math.max(enemy.hitShield, rage ? 5 : 4);
         summon('fox', 'fox', 'bat', 'bat', 'bat');
         const cloud = this.clouds.filter(c => c.status === 'gathering').sort((a, b) => a.strikeMs - b.strikeMs)[0];
         if (cloud) cloud.strikeMs -= 2500;
@@ -929,9 +1095,10 @@ export class Battle {
     const { kind } = enemy;
     let duration = BANNER_CAST.windupMs;
     if (isBoss(kind)) {
-      const group = this.spec.tribulation ? BOSS_CAST.heartDemon : BOSS_CAST[kind];
+      const group = castGroup(this.spec.tribulation, kind);
+      const skills: readonly BossSkillId[] = enemy.phase === 2 ? group.rage : group.skills;
       const cycle = enemy.silhouetteIndex++;
-      const skill = enemy.castSkill = group.skills[cycle % group.skills.length];
+      const skill = enemy.castSkill = skills[cycle % skills.length];
       duration = BOSS_WINDUP_MS[skill];
       if (kind === 'heartDemon') enemy.telegraphedArt = this.silhouettes[cycle % Math.max(1, this.silhouettes.length)] ?? null;
       this.events.push({ type: 'bossSkill', uid: enemy.uid, skill });
@@ -948,7 +1115,8 @@ export class Battle {
         this.lockSource = 'auto';
       }
     }
-    enemy.nextActionMs = this.elapsedMs + (kind === 'banner' ? BANNER_CAST.intervalMs : 7000);
+    enemy.nextActionMs = this.elapsedMs + (kind === 'banner' ? BANNER_CAST.intervalMs :
+      isBoss(kind) ? BOSS_PHASE.intervalMs[enemy.phase - 1] : 7000);
     this.events.push({ type: 'telegraph', uid: enemy.uid, art: enemy.telegraphedArt, untilMs: enemy.breakUntil });
   }
 
@@ -972,9 +1140,21 @@ export class Battle {
         if (enemy.nextGateAttackMs) enemy.nextGateAttackMs += FRAME_MS;
         if (enemy.dashUntil) enemy.dashUntil += FRAME_MS;
         if (enemy.frenzyUntil) enemy.frenzyUntil += FRAME_MS;
+        if (enemy.shiftUntil) enemy.shiftUntil += FRAME_MS;
+        if (enemy.lungeUntil > 0) enemy.lungeUntil += FRAME_MS;
+        if (enemy.regenUntil) { enemy.regenUntil += FRAME_MS; enemy.regenNextMs += FRAME_MS; }
         continue;
       }
       const def = ENEMIES[enemy.kind];
+      if (enemy.regenUntil) {
+        // 蛊茧：茧碎或到时即止。
+        if (!enemy.hitShield || enemy.regenUntil < this.elapsedMs) enemy.regenUntil = 0;
+        else if (enemy.regenNextMs <= this.elapsedMs) {
+          enemy.regenNextMs += BROOD_COCOON.tickMs;
+          enemy.hp = Math.min(enemy.maxHp, enemy.hp + enemy.maxHp * BROOD_COCOON.healBp / 10_000);
+        }
+      }
+      if (enemy.shiftUntil > this.elapsedMs) continue;
       const controlled = enemy.controlledUntil > this.elapsedMs && this.spec.puzzle !== 'treasure';
       const banner = enemy.kind === 'banner';
       if (banner && controlled) {
@@ -993,12 +1173,21 @@ export class Battle {
         enemy.castSkill = null;
         enemy.telegraphedArt = null;
       }
-      if (def.elite && !enemy.breakUntil && enemy.nextActionMs <= this.elapsedMs) this.beginTelegraph(enemy);
+      if (def.elite && !enemy.breakUntil && !enemy.lungeUntil && enemy.nextActionMs <= this.elapsedMs) this.beginTelegraph(enemy);
       if (controlled) continue;
       const walk = def.speed * FRAME_MS / 1000 * (enemy.slowUntil > this.elapsedMs ? .4 : 1);
-      const speed = (enemy.frenzyUntil > this.elapsedMs ? 1.35 : 1) * (enemy.weakenUntil > this.elapsedMs ? .55 : 1);
-      const stopZ = banner ? BANNER_CAST.stopZ : isBoss(enemy.kind) ? BOSS_CAST[enemy.kind].stopZ : 1;
-      enemy.z = Math.min(stopZ, enemy.z + speed * (enemy.kind === 'fox' ? this.foxMovement(enemy, walk) : walk));
+      const speed = (enemy.frenzyUntil > this.elapsedMs ? 1.35 : 1) * (enemy.weakenUntil > this.elapsedMs ? .55 : 1) *
+        (enemy.affix === 'swift' ? AFFIX.swift.speed : 1);
+      const stopZ = banner ? BANNER_CAST.stopZ : isBoss(enemy.kind) ? BOSS_CAST[enemy.kind].stopZ :
+        enemy.kind === 'spiritboy' ? SIPHON.stopZ : 1;
+      if (enemy.lungeUntil) {
+        this.lunge(enemy, stopZ);
+        continue;
+      }
+      const stride = enemy.kind === 'fox' ? this.foxMovement(enemy, walk) :
+        enemy.kind === 'lanternGhost' ? this.lanternMovement(enemy, walk) :
+        enemy.kind === 'burrower' ? this.burrowMovement(enemy, walk) : walk;
+      enemy.z = Math.min(stopZ, enemy.z + speed * stride);
       if (enemy.z < 1) continue;
       if (def.stays) {
         if (enemy.nextGateAttackMs <= this.elapsedMs) {
@@ -1015,6 +1204,9 @@ export class Battle {
         this.events.push({ type: 'furnaceBlast', uid: enemy.uid, lane: enemy.lane, z: 1, friendlyFire: false, fizzled: false });
       } else {
         this.events.push({ type: 'enemyRelease', uid: enemy.uid });
+        if (enemy.kind === 'lanternGhost') {
+          this.events.push({ type: 'lanternBurst', uid: enemy.uid, lane: enemy.lane, z: 1, gate: true });
+        }
         this.damageGate(def.dmg, enemy.lane);
         this.removeEnemy(enemy);
       }
@@ -1390,7 +1582,7 @@ export class Battle {
         }
         break;
       case 'jiuzhuan': {
-        const victims = this.enemies.filter(enemy => !isBoss(enemy.kind) && enemy.uid !== this.dao?.steleUid)
+        const victims = this.enemies.filter(enemy => !isBoss(enemy.kind) && !enemy.hidden && enemy.uid !== this.dao?.steleUid)
           .sort((a, b) => a.hp - b.hp || a.uid - b.uid).slice(0, 3);
         for (const victim of victims) {
           this.hit(victim, { ...attack, power: victim.hp });
@@ -1431,7 +1623,7 @@ export class Battle {
   }
 
   private sweep(attack: Attack, filter: (target: Enemy) => boolean = () => true) {
-    for (const enemy of this.targetList()) if (filter(enemy)) this.hit(enemy, attack);
+    for (const enemy of this.targetList(!!attack.knock)) if (filter(enemy)) this.hit(enemy, attack);
     this.hitCloud(attack);
   }
 
@@ -1541,12 +1733,21 @@ export class Battle {
       cloud.status = 'severed';
       if (this.cloudLock === index) this.cloudLock = null;
       this.events.push({ type: 'cloud', index, status: cloud.status });
+      // 天劫妖王与劫云相连：斩断一朵，妖王露出破绽。
+      const lord = this.spec.tribulation ? this.enemies.find(enemy => enemy.kind === this.spec.boss) : undefined;
+      if (lord) lord.vulnerableUntil = Math.max(lord.vulnerableUntil, this.elapsedMs + TRIBULATION_SEVER_MS);
     }
     return true;
   }
 
   private hit(enemy: Enemy, attack: Attack) {
     if (enemy.z < (attack.minZ ?? 0) || !this.enemies.includes(enemy)) return;
+    if (enemy.shiftUntil > this.elapsedMs) return;
+    if (isAloft(enemy) && GROUND_SOURCES.includes(attack.src)) return;
+    if (enemy.hidden) {
+      if (!attack.knock) return;
+      this.surface(enemy, true);
+    }
     // 雷旗在命中前读取目标状态，同一击新附加的异常只作用于后续攻击。
     const abnormal = enemy.burnUntil > this.elapsedMs || enemy.slowUntil > this.elapsedMs ||
       enemy.weakenUntil > this.elapsedMs || enemy.shockUntil > this.elapsedMs ||
@@ -1599,7 +1800,8 @@ export class Battle {
     const base = zone ? attack.power * (10_000 + zone) / 10_000 : attack.power;
     const marked = this.lockSource === 'manual' && this.lockId === enemy.uid && attack.src !== 'puzzleTap';
     const power = attack.src === 'jiuzhuan' ? enemy.hp : base * this.damageMultiplier() * (marked ? COMBAT_RULES.manualMarkBonus : 1) * (weakened ? 1.15 : 1) * (shocked ? 1.2 : 1) *
-      (vulnerable ? (zixiao ? 1.4 : VULNERABLE_FACTOR) : 1) * (shielded ? SHIELD_CHIP : 1) * (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP);
+      (vulnerable ? (zixiao ? 1.4 : VULNERABLE_FACTOR) : 1) * (shielded ? SHIELD_CHIP : 1) * (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP) *
+      (this.guarded(enemy) ? 1 - AFFIX.guard.reduce : 1);
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;
@@ -1613,6 +1815,9 @@ export class Battle {
       enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind, amount: damage });
     if (puzzle && puzzle.condition !== 'firstBreak' && (++puzzle.hits >= PUZZLE_BREAK_HITS || enemy.hp <= 0)) {
       this.unlockPuzzle();
+    }
+    if (enemy.hp > 0 && enemy.phase === 1 && isBoss(enemy.kind) && !this.dao && enemy.hp <= enemy.maxHp * BOSS_PHASE.at) {
+      this.enterRage(enemy);
     }
     if (enemy.hp <= 0) {
       if (enemy.kind === this.spec.boss && this.bossSlain === null) this.bossSlain = enemy.uid;
@@ -1632,6 +1837,7 @@ export class Battle {
         enemy.carry.stones = 0;
       }
       this.removeEnemy(enemy);
+      this.deathRattle(enemy);
       if (enemy.kind === 'furnace') {
         const { uid, lane, z } = enemy;
         const fizzled = enemy.controlledUntil > this.elapsedMs;
@@ -1662,6 +1868,39 @@ export class Battle {
       if (!visited.has(next.uid)) this.hit(next, {
         ...attack, src: 'thunderArc', power: attack.power * 0.4, chainDepth: attack.chainDepth + 1,
       });
+    }
+  }
+
+  /** 新怪与词缀的身后事：回灵、爆灯、分裂、回春。 */
+  private deathRattle(enemy: Enemy) {
+    const { uid, lane, z } = enemy;
+    if (enemy.kind === 'spiritboy') {
+      this.spiritReturnUntil = this.elapsedMs + SIPHON.refundMs;
+      this.syncStatuses();
+      this.events.push({ type: 'status', target: 'player', kind: 'spiritReturn', untilMs: this.spiritReturnUntil });
+    }
+    if (enemy.kind === 'lanternGhost') {
+      this.events.push({ type: 'lanternBurst', uid, lane, z, gate: false });
+      // 灯火砸向身下：只烧同一路、纵深相近的妖物。
+      const blast: Attack = { ...this.wheel.cause(), src: 'furnace', power: LANTERN.blast };
+      for (const other of [...this.enemies]) {
+        if (other.lane === lane && Math.abs(other.z - z) <= LANTERN.blastZ) this.hit(other, blast);
+      }
+    }
+    if (enemy.affix === 'split') {
+      for (let i = 0; i < AFFIX.split.count; i++) {
+        this.spawn(enemy.kind, (lane + 1 + i) % 3, Math.max(0, z - .03 * i), Math.max(1, Math.round(enemy.maxHp * AFFIX.split.hp)),
+          { stones: 0 }, 0, { source: 'split', summonerUid: uid });
+      }
+    }
+    if (enemy.affix === 'mend') {
+      const healed: number[] = [];
+      for (const other of this.enemies) {
+        if (isBoss(other.kind) || other.hp <= 0 || other.hp >= other.maxHp) continue;
+        other.hp = Math.min(other.maxHp, other.hp + other.maxHp * AFFIX.mend.heal);
+        healed.push(other.uid);
+      }
+      this.events.push({ type: 'affixMend', uid, lane, z, healed });
     }
   }
 

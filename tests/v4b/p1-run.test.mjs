@@ -312,7 +312,8 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
     // 第十八步两张精英牌按种子轮着走：走到心魔的那几趟必须解开封印。
     assert.equal(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'),
       run.state.visitedNodeIds.includes('n10_heartDemon'), `seed ${seed}`);
-    assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
+    // 开场的三朵劫云各结算一次；妖王二阶段再聚的云另算。
+    assert.equal(milestones.filter(event => event.type === 'cloud' && event.index < 3).length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.tribulationClouds, 3);
     // 二十一步、十五场战斗：整局战斗合计十到十四分钟。
     assert.ok(run.state.frame * 10 >= 560_000 && run.state.frame * 10 <= 860_000, `seed ${seed}: ${run.state.frame / 100}s`);

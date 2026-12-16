@@ -2,7 +2,7 @@
 // Templates use {name} placeholders filled by the UI. Keep every string short enough for a 393-logical-px portrait screen:
 // titles ≤ 8 字, card names ≤ 6 字, one-line descriptions ≤ 28 字, bubbles ≤ 18 字.
 import type {
-  ArtId, BodyId, BossSkillId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
+  AffixId, ArtId, BodyId, BossSkillId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
 } from '../core/ids.js';
 
 export interface NamedDesc {
@@ -112,9 +112,13 @@ export interface Copy {
   lots: Record<LotId, NamedDesc & { grade: string }>;
   enemies: Record<EnemyId, { name: string; line?: string }>;
   bossSkills: Record<BossSkillId, { name: string; short: string }>;
+  affixes: Record<AffixId, { name: string; line: string }>;
+  /** 首领转二阶段时的题字；tribulation 为终局天劫妖王。 */
+  bossPhases: Record<'boss' | 'caveKing' | 'heartDemon' | 'tribulation', string>;
   statuses: {
     erode: string; sealPulse: string; fury: string; bossFrenzy: string; breakReward: string;
     invincible: string; timeStop: string; omniCharge: string; swordDomain: string;
+    siphon: string; spiritReturn: string;
   };
   /** Copy for the redesigned 5 universal Spirit Runes (灵纹). */
   runes: Record<'swift' | 'breaker' | 'retain' | 'wellspring' | 'ward', NamedDesc>;
