@@ -2,7 +2,11 @@ import { COPY } from '../content/copy.js';
 import type { Run } from '../core/run.js';
 import type { Diagnosis } from '../core/diagnostics.js';
 import { ART, type RelicEngine } from '../core/content.js';
-import type { Offer, Resonance } from '../core/offers.js';
+import { offerSet, type Offer, type Resonance } from '../core/offers.js';
+import {
+  damageShares, loadoutOf, SET_IDS, setCount, type DamageShare, type Loadout, type SetId, type SourceKey,
+} from '../core/sets.js';
+import type { ModId, RelicId } from '../core/ids.js';
 import {
   isPassiveSlot, nextPassiveMilestone, passiveCum, passiveDecay, passiveGain, passiveIntakeCap, passiveMaxTier, passiveTierOf,
   tierOf, tierStep, WHEEL_PHYSICS, type MaxTier, type WheelSlot,
@@ -80,10 +84,55 @@ export function ultFace(id: UltId) {
   return { copy: { name, desc, role, tag: COPY.ui.dantianTag }, form: 'plain' as const, icon: 'ic-dantian' };
 }
 
-export function offerFace(offer: DisplayOffer) {
+/** 奖励卡底部红标：「凑成万剑流 2/3」。不沾任何套路时为 undefined。 */
+export function setTag(offer: DisplayOffer, loadout: Loadout) {
+  const gain = Array.isArray(offer.resonance) ? offerSet(offer as Offer, loadout) : null;
+  if (!gain) return undefined;
+  const template = gain.count > 3 ? COPY.build.tagMore : gain.count >= 2 ? COPY.build.tagDone : COPY.build.tag;
+  return { ...gain, text: format(template, { set: COPY.sets[gain.id].name, n: gain.count }) };
+}
+
+/** 详情里的两行成套说明。 */
+export function setLines(id: SetId) {
+  const { name, two, three } = COPY.sets[id];
+  return [format(COPY.build.line, { set: name, n: 2, desc: two.desc }), format(COPY.build.line, { set: name, n: 3, desc: three.desc })];
+}
+
+export function sourceName(key: SourceKey) {
+  const [kind, id] = key.split(':');
+  return kind === 'art' ? COPY.arts[id as ArtId].short : kind === 'relic' ? COPY.relics[id as RelicId].name :
+    kind === 'ult' ? COPY.ults[id as UltId].name : kind === 'set' ? COPY.sets[id as SetId].name :
+    COPY.build.misc[id] ?? COPY.build.miscOther;
+}
+
+export type ShareRow = DamageShare & { name: string };
+export function shareRows(reports: Parameters<typeof damageShares>[0], top = 3): ShareRow[] {
+  return damageShares(reports, top).map(row => ({ ...row, name: sourceName(row.key) }));
+}
+
+/** 本趟构筑的称号：成套报套路名，没成套给一句温和的提示。 */
+export function buildTitle(run: Run) {
+  const loadout = loadoutOf(run.state.slots, run.state.relics);
+  const ranked = SET_IDS.map(id => ({ id, count: setCount(id, loadout) })).filter(set => set.count >= 2)
+    .sort((a, b) => b.count - a.count);
+  const [first, second] = ranked;
+  if (!first) return { title: COPY.build.titleNone, sub: COPY.build.hintNone, sets: ranked };
+  const name = COPY.sets[first.id].name;
+  const effects = (set: typeof first) => [COPY.sets[set.id].two.name, ...(set.count >= 3 ? [COPY.sets[set.id].three.name] : [])];
+  const title = second && second.count >= 3 ? format(COPY.build.titleDual, { a: name, b: COPY.sets[second.id].name }) :
+    first.count >= 3 ? format(COPY.build.titleFull, { set: name, n: first.count }) : format(COPY.build.titleHalf, { set: name });
+  return { title, sub: ranked.slice(0, 2).flatMap(effects).join(' · '), sets: ranked };
+}
+
+export function offerFace(offer: DisplayOffer, loadout?: Loadout) {
   if (offer.kind === 'ult') return ultFace(offer.id);
+  if (offer.kind === 'stones') {
+    const { name, desc } = COPY.build.stones;
+    return { copy: { name, desc: format(desc, { n: offer.amount }), role: undefined, tag: undefined, badge: undefined },
+      form: 'bamboo' as Form, icon: undefined };
+  }
   const match = offer.resonance?.[0];
-  let tag = match && resonance(match);
+  let tag = (loadout && setTag(offer, loadout)?.text) ?? (match && resonance(match));
   if (offer.kind === 'art') {
     if ('upgrade' in offer && offer.upgrade) {
       const next = ('nextTier' in offer && offer.nextTier) ? offer.nextTier : typeof offer.upgrade === 'number' ? offer.upgrade : undefined;
@@ -91,7 +140,7 @@ export function offerFace(offer: DisplayOffer) {
     }
     return artFace(offer.id, tag);
   }
-  const item = offer.kind === 'mod' ? COPY.mods[offer.id] : COPY.relics[offer.id];
+  const item = offer.kind === 'mod' ? COPY.mods[offer.id as ModId] : COPY.relics[offer.id as RelicId];
   const form: Form = offer.kind === 'relic' ? 'octagon' : 'engraved';
   const icon = offer.kind === 'relic' ? `rl-${offer.id}` : undefined;
   return { copy: { name: item.name, desc: item.desc, role: undefined, tag, badge: offer.kind === 'mod' ? runeBadge : undefined }, form, icon };

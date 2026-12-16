@@ -97,13 +97,6 @@ export const RELIC: Record<RelicId, RelicDef> = {
   stoneLion: { engine: 'blood', max: 3 },
 };
 
-/** Small equipment combinations with a concrete interaction in the core. */
-export const RELIC_SETS = [
-  { art: 'sword', relics: ['splitSword', 'pierceFeather'] },
-  { art: 'thunder', relics: ['thunderCore', 'arcRing'] },
-  { art: 'ladle', relics: ['chainClasp', 'volley'] },
-] as const satisfies readonly { art: ArtId; relics: readonly RelicId[] }[];
-
 export const LOT_GROUP: Record<LotId, 'plain' | 'double'> = {
   qingshi: 'plain', qingzhuang: 'plain', shunfeng: 'plain', shouzhuo: 'plain',
   jianming: 'double', xiangchi: 'double',

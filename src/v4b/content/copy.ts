@@ -536,8 +536,8 @@ export const COPY: Copy = {
     },
     abacus: {
       name: '血玉算盘',
-      desc: '坊市花石存金珠，下战首拨盘充12灵',
-      detail: '每次消费灵石压入1颗金珠，下战首次拨盘瞬间注入12点灵气。',
+      desc: '每战第一次拨盘，立刻充12点灵',
+      detail: '每场战斗首次拨盘换位，瞬间给新顶位注入12点灵气。',
       stack: '每层附3枚金钱镖',
     },
     stoneLion: {
@@ -656,12 +656,30 @@ export const COPY: Copy = {
   diagnostics: {
     gateLeak: '第{node}步掉了{hp}点气血：下趟留一手护盾，或趁首领读条打断它',
     slowRed: '{count}枚红封平均{avgSec}秒才满：下趟配一枚疾灵纹，爆发能快一拍',
-    nearSet: '已有{have}件，只差{need}件就成联动：下趟见到它就拿下',
+    nearSet: '套路已有{have}件，再添{need}件就开第二档：下趟见到红标就拿下',
     unusedDantian: '丹田满了又等了{sec}秒：下趟一满就点盘心，局面会轻松不少',
     skippedLock: '后排{enemy}放了{sec}秒冷箭：下趟点它一下，先集火打掉',
     cloudsHeavy: '渡劫顶着{clouds}朵劫云：下趟路过灵泉先散一朵',
     overflowWaste: '有{points}点灵气溢出没用上：下趟早些换顶位接住它',
     passiveLow: '{art}平均只有{tier}阶：下趟开局先转到顶位，养到5阶',
+  },
+
+  sets: {
+    sword: { name: '万剑流', two: { name: '追影', desc: '剑系击杀，追出一剑' }, three: { name: '归宗', desc: '每12次剑中，落三柄剑雨' } },
+    thunder: { name: '连雷流', two: { name: '感电', desc: '挨雷的敌人受伤+20%' }, three: { name: '连雷', desc: '每道雷再跳一个敌人' } },
+    flow: { name: '流转流', two: { name: '不漏', desc: '溢渡不再漏灵' }, three: { name: '灵潮', desc: '每6次溢渡，灵潮冲全场' } },
+    seal: { name: '重击流', two: { name: '破绽', desc: '红封打中，敌人易伤3秒' }, three: { name: '余波', desc: '红封击杀，震出一圈余波' } },
+    guard: { name: '守御流', two: { name: '反震', desc: '护盾碎时，反震这一路' }, three: { name: '回春', desc: '每挡3次，回3点门血' } },
+  },
+  build: {
+    tag: '{set} {n}/3', tagDone: '凑成{set} {n}/3', tagMore: '{set} 第{n}件',
+    line: '{set}{n}件：{desc}',
+    proc: '{set} · {name}',
+    titleFull: '{set} · {n}件成套', titleHalf: '{set} · 两件小成', titleDual: '{a}兼{b}', titleNone: '博采散修',
+    hintNone: '同一套路凑2件就起效，认准卡上的红标',
+    shareBattle: '本场出力', shareRun: '本趟出力',
+    misc: { lightning: '引雷', thunderArc: '电弧', wenPill: '文丹', wuPill: '武丹', furnace: '丹炉殉爆' }, miscOther: '其他',
+    stones: { name: '一袋灵石', desc: '到手{n}灵石，坊市里花' },
   },
 
   unlockReveal: '下趟已解锁：{items}，即刻入盘试手！',

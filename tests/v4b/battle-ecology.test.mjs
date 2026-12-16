@@ -362,7 +362,7 @@ test('veteran golems carry runes in live waves and an explicit group setting ove
 });
 
 test('pearl freezes all lanes and amplifies follow-up damage by 35% for three seconds from impact', () => {
-  const battle = field([full('pearl'), full('greatsword'), full('greatsword'), full('greatsword')]);
+  const battle = field([full('pearl'), full('greatsword'), full('greatsword'), full('greatsword')], { noSets: true });
   const foes = [0, 1, 2].map(lane => battle.spawn('crow', lane, .05 + lane * .15, 5000));
   const focus = foes[0];
   lock(battle, focus);

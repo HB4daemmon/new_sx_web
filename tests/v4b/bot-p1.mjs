@@ -5,6 +5,8 @@ import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, tierOf, tierStep, wrapSlot } from '../../build/v4b/core/slots.js';
 import { ART } from '../../build/v4b/core/content.js';
 import { createProfile } from '../../build/v4b/core/profile.js';
+import { offerSet } from '../../build/v4b/core/offers.js';
+import { loadoutOf, mainSet } from '../../build/v4b/core/sets.js';
 
 function rotate(run, target) {
   if (!run.battle) return;
@@ -129,12 +131,16 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
     } else if (phase === 'offer') {
       const first = run.currentNode.step === 1;
       const list = run.state.offers;
-      // 首局沿用固定的教学拿法；第二趟起奖励池不固定：首战先补一件自动法宝，之后按「升阶 > 奇珍 > 新法宝 > 灵纹」拿。
+      // 首局沿用固定的教学拿法；第二趟起奖励池不固定：首战先补一件自动法宝，之后按「升阶 > 主套路的件 > 奇珍 > 新法宝 > 灵纹」拿。
+      const loadout = loadoutOf(run.state.slots, run.state.relics);
+      const main = mainSet(loadout);
+      const setPiece = main ? list.findIndex(o => offerSet(o, loadout, main.id)) : -1;
       const index = offers === 'skip' ? -1 : run.state.isFirstRunCurated ?
         list.findIndex(offer => first ? offer.id === 'fire' : ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id)) :
         [first ? list.findIndex(o => o.kind === 'art' && !o.upgrade && ART[o.id].kind === 'auto' && !ART[o.id].conduit) : -1,
-          list.findIndex(o => o.kind === 'art' && o.upgrade), list.findIndex(o => o.kind === 'relic'),
-          list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod')].find(i => i >= 0) ?? -1;
+          list.findIndex(o => o.kind === 'art' && o.upgrade), setPiece, list.findIndex(o => o.kind === 'relic'),
+          list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod'),
+          list.findIndex(o => o.kind === 'stones')].find(i => i >= 0) ?? -1;
       // 不指定槽位：新法宝按默认落位进主武器的空邻位。
       if (index < 0 || !run.apply({ op: 'choose_offer', index })) run.apply({ op: 'skip' });
     } else if (phase === 'battle') {

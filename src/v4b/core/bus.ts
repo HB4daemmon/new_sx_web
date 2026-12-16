@@ -184,6 +184,8 @@ export class Wheel {
   omniChargeActive = false;
   private readonly wardReady = [0, 0, 0, 0, 0];
   puzzleLockActive = false;
+  /** 流转流成套：溢渡不漏（由 Battle 在开战时设定）。 */
+  lossless = false;
   leiguMomentum = 0;
   private lastDragPulse = 0;
   private lastLeiguDir: 0 | 1 | -1 = 0;
@@ -473,7 +475,7 @@ export class Wheel {
 
   /** 溢渡效率（百分比）：基础值加溢渡向奇珍。 */
   get overflowEfficiency() {
-    if (this.idealOverflow) return 100;
+    if (this.idealOverflow || this.lossless) return 100;
     const stacks = this.stacks('twinChannel') + this.stacks('chainClasp') + this.stacks('bridge');
     return Math.min(100, P.OVERFLOW_EFFICIENCY_PERCENT + P.OVERFLOW_EFFICIENCY_PER_RELIC * stacks);
   }

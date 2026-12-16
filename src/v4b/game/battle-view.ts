@@ -621,6 +621,15 @@ export class BattleView {
             this.play(event.tier === 3 ? 'tier3' : event.tier === 2 ? 'tier2' : 'tier1', event.tier === 3, 20);
           }
           break;
+        case 'setProc': {
+          // 成套效果本场第一次起效：只在拨盘上方亮一行字，配一声 2 阶音，不加光效。
+          const set = COPY.sets[event.set];
+          this.passiveBanner.text = format(COPY.build.proc, { set: set.name, name: (event.tier === 3 ? set.three : set.two).name });
+          this.passiveBanner.style.fill = C.gold;
+          this.bannerAge = 0;
+          this.play('tier2', false, 20);
+          break;
+        }
         case 'onPassiveTier': {
           const art = beat?.wheel.slots[event.slotIdx].art;
           if (!art) break;
