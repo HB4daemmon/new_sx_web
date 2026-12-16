@@ -60,7 +60,7 @@ export async function buildWxgame() {
     build({
       absWorkingDir: root, entryPoints: ['src/v4b/game/wx-entry.ts'], outfile: path.join(wxDist, 'game.js'),
       bundle: true, minify: true, platform: 'browser', target: 'es2019', format: 'iife',
-      legalComments: 'inline',
+      legalComments: 'inline', charset: 'utf8',
     }),
     buildAtlas(path.join(wxDist, 'atlas'), 'png'),
     writeTapSound(path.join(wxDist, 'assets')),
