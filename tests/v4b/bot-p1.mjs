@@ -27,7 +27,8 @@ function heartTap(run) {
 }
 
 /** 轮转打法：喂红封、留阶等首领读条、按场面换主武器；`mark` 时手动点名首领。 */
-export function fight(run, { mark = true } = {}) {
+/** `diligent`：每秒顺拨到下一件法宝（雷骨默认如此，其余道体默认不这么拨）。 */
+export function fight(run, { mark = true, diligent } = {}) {
   const { battle } = run;
   const wheel = battle.wheel;
   // A boss kill routs the field and ends the battle inside any command: stop issuing orders then.
@@ -48,7 +49,10 @@ export function fight(run, { mark = true } = {}) {
     const wanted = front?.uid ?? boss?.uid ?? null;
     if (wanted !== battle.markedUid && battle.cloudLock === null) act({ op: 'tap_enemy', enemyUid: wanted });
   }
-  if (wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });
+  // 雷骨：攒到八层，或首领读条时有三层就劈；其余道体满了就放。
+  const casting = battle.enemies.some(enemy => enemy.breakUntil > battle.elapsedMs);
+  if (wheel.usesMomentum ? wheel.canUseUltimate && battle.enemies.length && (wheel.leiguMomentum >= 8 || casting) :
+    wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });
   const tier = red ? tierOf(red) : 0;
   const full = red && tier >= red.maxTier;
   // 首领读条要两阶才断得了（上限一阶的红封一阶即可）：读条前留阶，不够就继续喂。
@@ -79,8 +83,19 @@ export function fight(run, { mark = true } = {}) {
   if (red && wheel.pipePending && !wheel.puzzleLockActive && red.chargeMilli < slotCap(red)) {
     act({ op: 'tap_slot', slotIdx: red.index });
   }
+  // 雷骨勤拨：没有别的事要拨时，每秒顺着同一方向挪到下一件法宝上攒雷劲。
+  if (run.battle === battle && !battle.outcome && (diligent ?? wheel.usesMomentum) && !wheel.puzzleLockActive) {
+    const beat = (beats.get(battle) ?? 0) + 1;
+    beats.set(battle, beat);
+    const occupied = wheel.slots.filter(slot => slot.art).map(slot => slot.index);
+    if (beat % 4 === 0 && occupied.length > 1) {
+      const next = occupied.find(index => index > wheel.top) ?? occupied[0];
+      act({ op: 'drag', dir: 1, teethPassed: wrapSlot(next - wheel.top), targetSlotIdx: next });
+    }
+  }
   if (run.battle === battle) run.step(0.25);
 }
+const beats = new WeakMap();
 
 /** 亮了就点：任何放得出的红封都点，绝技满了就放。 */
 function tapReady(run) {
@@ -96,14 +111,14 @@ function tapReady(run) {
 /**
  * 输入风格：idle 完全不操作；park 停盘不拨、亮了就点；light 偶尔拨一下、亮了就点；
  * random 乱拨；rotation 有章法地轮转。
- * `offers: 'skip'` 跳过所有奖励；`route: 'dodge'` 走最少战斗路线；`profile` 传入老玩家档（非首局）。
+ * `body` 指定道体（默认散修）；`offers: 'skip'` 跳过所有奖励；`route: 'dodge'` 走最少战斗路线；`profile` 传入老玩家档（非首局）。
  */
 export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, profile, style = 'rotation',
-  offers = 'bot', route = 'bot', mark = true } = {}) {
+  offers = 'bot', route = 'bot', mark = true, body, diligent } = {}) {
   // The input generator has its own stream so random gestures never reroll game outcomes.
   const inputs = createStreams(seed);
   let pulse = 0;
-  const run = new Run(seed, { storage, profile });
+  const run = new Run(seed, { storage, profile, bodyId: body });
   const milestones = [];
   for (let i = 0; i < 4000 && run.state.phase !== 'settlement'; i++) {
     const { phase } = run.state;
@@ -138,7 +153,7 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
       // 不指定槽位：新法宝按默认落位进主武器的空邻位。
       if (index < 0 || !run.apply({ op: 'choose_offer', index })) run.apply({ op: 'skip' });
     } else if (phase === 'battle') {
-      if (style === 'rotation') fight(run, { mark });
+      if (style === 'rotation') fight(run, { mark, diligent });
       else {
         const wheel = run.battle.wheel;
         const occupied = wheel.slots.filter(slot => slot.art).map(slot => slot.index);
@@ -205,5 +220,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     line('rotation 全跳过奖励', { style: 'rotation', offers: 'skip', ...extra });
     line('park 全跳过奖励', { style: 'park', offers: 'skip', ...extra });
     line('rotation 最少战斗', { style: 'rotation', route: 'dodge', ...extra });
+  }
+  // 三种道体在同一套输入风格下的强度对比（第二趟起的难度档）。
+  console.log('== 道体对比 ==');
+  for (const body of ['sanxiu', 'yaotong', 'leigu']) {
+    for (const style of ['park', 'light', 'rotation']) line(`${body} ${style}`, { style, body, diligent: false, profile: veteranProfile() });
+    line(`${body} 勤拨`, { style: 'rotation', body, diligent: true, profile: veteranProfile() });
   }
 }

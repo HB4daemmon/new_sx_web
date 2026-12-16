@@ -176,7 +176,7 @@ test('jiuzhuan executes the three weakest normal foes through shields, excluding
     b.apply({ op: 'tap_dantian' });
     assert.deepEqual(b.enemies, [stele, ...bosses, foes[0], foes[2]]);
     assert.deepEqual(b.events.filter(e => e.type === 'kill').map(e => e.uid), [foes[3].uid, foes[4].uid, foes[1].uid]);
-    assert.equal(b.shield, Math.min(5, shield + 3));
+    assert.equal(b.shield, Math.min(5, shield + 1), '开炉只结一层护盾');
     assert.deepEqual(b.wheel.slots.map(s => s.chargeMilli), Array(5).fill(7200));
     b.drainLedgers().forEach(assertLedger);
   }

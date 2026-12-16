@@ -1,6 +1,7 @@
 // 首局上手：战斗操作提示的选择顺序，以及第 1 步的拇指滑动示意。
 import type { Container, Graphics } from 'pixi.js';
 import type { Run } from '../core/run.js';
+import { WHEEL_PHYSICS } from '../core/slots.js';
 import type { Layout } from '../ui/layout.js';
 import { C } from '../ui/theme.js';
 import { ink, type Point } from './components/index.js';
@@ -28,10 +29,15 @@ export function battleHelp(run: Run, clock: number): string {
   const opening = isOpeningLesson(run);
   if (opening && !hasRotated(run)) return hints.rotate;
   if (battle.breakWindow) return wheel.puzzleLockActive ? hints.breakTap : hints.breakWindow;
-  if (wheel.canUseUltimate) return hints.dantian;
+  // 雷骨五层起随时能劈：只在头一战和攒满时提醒，不让这句话常驻。
+  if (wheel.canUseUltimate && wheel.usesMomentum) {
+    if (run.currentNode?.step === 1 || wheel.leiguMomentum >= WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP) return hints.leiguStrike;
+  } else if (wheel.canUseUltimate) return hints.dantian;
   if (wheel.pipePending && !wheel.puzzleLockActive) return hints.sanxiuPour;
   if (wheel.slots.some(slot => wheel.canRelease(slot.index))) return hints.manual;
   if (opening) return clock < 17 ? hints.sanxiuDraw : '';
+  // 换了道体的那一趟，头一战先讲一句它怎么玩。
+  if (run.currentNode?.step === 1 && clock < 14) return COPY.bodies[run.state.bodyId].hint;
   return run.currentNode?.id === 'n2b_bannerHunt' && clock < 11 ? hints.lock : '';
 }
 

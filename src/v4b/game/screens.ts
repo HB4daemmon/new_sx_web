@@ -1,7 +1,7 @@
 import { Container } from 'pixi.js';
 import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
 import { isPassiveArt, LOT_GROUP } from '../core/content.js';
-import type { ChoiceId, LotId, StarterArtId } from '../core/ids.js';
+import { BODY_IDS, type BodyId, type ChoiceId, type LotId, type StarterArtId } from '../core/ids.js';
 import { STEPS_PER_ACT, type NodeKind, type RunNode } from '../core/map.js';
 import { PRICES } from '../core/offers.js';
 import { nextUnlocks } from '../core/profile.js';
@@ -394,7 +394,30 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   }
 }
 
-export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, selected: StarterArtId | null) {
+/** 择器页的道体格子：一枚黏土小牌，写两字名；未解锁的压暗、挂小锁并写解锁条件。 */
+function bodyChip(parent: Container, r: Box, id: BodyId, chosen: boolean, locked: boolean) {
+  const root = new PressFace(parent, r);
+  const tile = ceramic(root, r, locked ? 'ochre' : chosen ? 'honey' : 'ivory');
+  const copy = COPY.bodies[id];
+  const mid = r.x + r.w / 2;
+  if (locked) {
+    tile.alpha = .5;
+    // 小锁：实心黏土块，不描边不发光。
+    const g = root.addChild(ink());
+    const lx = r.x + 17, ly = r.y + r.h / 2 + 2;
+    g.roundRect(lx - 5, ly - 12, 10, 12, 5).fill(C.ink).roundRect(lx - 2.5, ly - 9.5, 5, 8, 2.5).fill('#8a6a4c')
+      .roundRect(lx - 7.5, ly - 5, 15, 12, 3).fill(C.ink).circle(lx, ly + 1, 2).fill('#c9a56b');
+    label(root, copy.short, mid + 9, r.y + 4, { size: 15, kai: true, color: C.paperHi }).alpha = .8;
+    fit(label(root, copy.unlock, mid + 9, r.y + 24, { size: 11, color: C.paperHi }), r.w - 34).alpha = .8;
+    return root;
+  }
+  label(root, copy.short, mid, r.y + r.h / 2, { size: 18, kai: true, color: C.ink }).anchor.y = .5;
+  if (chosen) root.addChild(ink().circle(r.x + 15, r.y + r.h / 2, 5).fill(C.cinnabarDeep).circle(r.x + 14, r.y + r.h / 2 - 1.5, 1.8).fill(C.paperHi));
+  return root;
+}
+
+export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, selected: StarterArtId | null,
+  body: BodyId = run.state.bodyId, peek: BodyId = body) {
   const { x, y, w, h } = s.safe;
   const cx = x + w / 2;
   screenBackdrop(root, atlas, s, 'bg-map', .42);
@@ -406,11 +429,27 @@ export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, s
   // 第二趟起开局自动抽签：签牌就放在标题下，不多一次点击。
   const omen = run.state.omenId;
   const strip = { x: x + 8, y: y + 86, w: w - 16, h: 46 };
-  const cardTop = omen ? strip.y + strip.h + 8 : y + 96;
+  // 道体一行：首局只有散修、还在学拨盘，整行不出现；之后三格常驻，没解锁的写明条件。
+  const showBodies = !run.state.isFirstRunCurated;
+  const rowY = (omen ? strip.y + strip.h : y + 86) + 8;
+  const rowH = showBodies ? 68 : 0;
+  const cardTop = showBodies ? rowY + rowH + 6 : omen ? strip.y + strip.h + 8 : y + 96;
   let cardH = Math.min(300, Math.max(200, h - 220));
   const cardY = Math.max(cardTop, y + (h - 76 - cardH) / 2 + 22);
-  if (omen) cardH = Math.max(170, Math.min(cardH, s.bottom - 100 - cardY));
+  if (omen || showBodies) cardH = Math.max(150, Math.min(cardH, s.bottom - 100 - cardY));
   const motion = omen ? lotStrip(root, strip, omen) : undefined;
+  const bodies = !showBodies ? [] : BODY_IDS.map((id, i) => {
+    const chipW = (w - 16 - 2 * gap) / 3;
+    const rect: Box = { x: x + 8 + i * (chipW + gap), y: rowY, w: chipW, h: M.btnH };
+    const locked = !run.profile.unlockedBodies.includes(id);
+    return { id, rect, locked, face: bodyChip(root, rect, id, id === body, locked) };
+  });
+  if (showBodies) {
+    const copy = COPY.bodies[peek];
+    const line = run.profile.unlockedBodies.includes(peek) ? `${COPY.ui.bodyRow}【${copy.short}】${copy.tagline}`
+      : `${copy.name} · ${copy.unlock}`;
+    fit(label(root, line, cx, rowY + M.btnH + 5, { size: 14, kai: true, color: C.paperHi, outline: 3 }), w - 16);
+  }
   const items = options.map((art, i) => {
     const rx = cx + (i - (options.length - 1) / 2) * (cardW + gap) - cardW / 2;
     const rect: Box = { x: rx, y: cardY, w: cardW, h: cardH };
@@ -420,7 +459,7 @@ export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, s
   });
   const foot = selected ? `已选【${COPY.arts[selected].name}】· 附赠破岳重剑（1阶）` : '轻点选定本命法宝，点右上「详」看各阶详情';
   fit(label(root, foot, cx, cardY + cardH + 14, { size: 14, kai: true, color: C.gold, outline: 3 }), w - 16);
-  return { items, confirmY: Math.min(s.bottom - 58, cardY + cardH + 46), motion };
+  return { items, bodies, confirmY: Math.min(s.bottom - 58, cardY + cardH + 46), motion };
 }
 
 /** 本趟灵签：签名和一句效果，入场约 0.4 秒弹出，金光随即散去。 */
@@ -604,6 +643,19 @@ export function settlementScreen(
   top += adviceH + gap;
 
   const unlocks = result.unlocks;
+  // 这一趟通关解锁了新道体：单独一条金牌写明是谁、怎么玩，下趟择器页就能选。
+  for (const id of unlocks.bodies ?? []) {
+    const copy = COPY.bodies[id];
+    const stripH = 48;
+    ceramic(root, { x, y: top, w, h: stripH }, 'gilt');
+    const tag = sealStamp(COPY.ui.bodyNew[0], 30);
+    tag.rotation = -.12;
+    tag.position.set(x + 30, top + stripH / 2);
+    root.addChild(tag);
+    fit(label(root, `${COPY.ui.bodyNew} · ${copy.name}`, x + 56, top + 5, { size: 17, kai: true, color: C.gold, align: 'left' }), w - 66);
+    fit(label(root, `${copy.tagline}（${COPY.ui.bodyNewHint}）`, x + 56, top + 27, { size: 12, color: C.paperHi, align: 'left' }), w - 66);
+    top += stripH + gap;
+  }
   const named = (batch: typeof unlocks) => [
     ...(batch.arts ?? []).map(id => ({ name: COPY.arts[id].short, shape: 'plain' as const, icon: `ic-${id}` })),
     ...batch.relics.map(id => ({ name: COPY.relics[id].name, shape: 'octagon' as const, icon: `rl-${id}` })),
@@ -656,7 +708,7 @@ export function settlementScreen(
   const side = Math.min(112, w * .3);
   add('title', COPY.ui.toTitle, { x, y: s.bottom - M.btnH, w: side, h: M.btnH }, title, false);
   add('again', COPY.ui.again, { x: x + side + 9, y: s.bottom - actionH, w: w - side - 9, h: actionH }, again, !dao);
-  return { diagnoses, unlocks: items.map(item => item.name) };
+  return { diagnoses, unlocks: items.map(item => item.name), bodies: unlocks.bodies ?? [] };
 }
 
 // ---------- 问道试剑 ----------

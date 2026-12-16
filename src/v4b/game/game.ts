@@ -4,7 +4,7 @@ import 'pixi.js/graphics';
 import 'pixi.js/filters';
 import type { RunEvent, RunCommand } from '../core/run.js';
 import { BAG_ART_MAX, RUN_SAVE_KEY, Run } from '../core/run.js';
-import { ART_IDS, ENEMY_IDS, RELIC_IDS, type StarterArtId } from '../core/ids.js';
+import { ART_IDS, ENEMY_IDS, RELIC_IDS, type BodyId, type StarterArtId } from '../core/ids.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
 import { createSlots, SLOT_INDICES, WHEEL_PHYSICS, slotCap, tierStep, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
@@ -186,6 +186,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let eventSlotPinned = false;
   let selectedCard: number | null = null;
   let selectedStarter: StarterArtId | null = null;
+  // 道体在择器页选：本次会话记住上一趟用的，peek 是正在看说明的那一格（可以是没解锁的）。
+  let selectedBody: BodyId = 'sanxiu';
+  let peekBody: BodyId = 'sanxiu';
   let detailModal: ((offset: number) => void) | null = null;
   let detailOffset = 0;
   let tune: TuneDraft | undefined;
@@ -641,20 +644,29 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       add('pause', COPY.ui.pause, { x, y, w: 62, h: M.btnH }, () => pause(true), false);
     };
     if (scene === 'starter') {
-      const view = starterScreen(content, art, stage, run, selectedStarter);
+      if (!run.profile.unlockedBodies.includes(selectedBody)) selectedBody = run.state.bodyId;
+      const view = starterScreen(content, art, stage, run, selectedStarter, selectedBody, peekBody);
+      for (const chip of view.bodies) {
+        buttons.push({ id: 'body-' + chip.id, ...chip.rect, face: chip.face, action: () => {
+          if (!chip.locked) selectedBody = chip.id;
+          peekBody = chip.id;
+          play('tap');
+          refresh();
+        } });
+      }
       updateMotion = view.motion;
       for (const item of view.items) {
         add('starter-detail-' + item.art, '', item.detailRect,
           () => openDetail(artEntry(createSlots([{ art: item.art, maxTier: 1 }])[0], run!)), false);
         buttons.push({ id: 'starter-' + item.art, ...item.rect, face: item.face, action: () => {
-          if (selectedStarter === item.art) dispatch({ op: 'choose_starter', art: item.art });
+          if (selectedStarter === item.art) dispatch({ op: 'choose_starter', art: item.art, body: selectedBody });
           else { selectedStarter = item.art; refresh(); }
         } });
       }
       if (selectedStarter) {
         add('starter-confirm', '执' + COPY.arts[selectedStarter].short + '下山',
           { x: cx - 122, y: view.confirmY, w: 244, h: 50 },
-          () => { if (selectedStarter) dispatch({ op: 'choose_starter', art: selectedStarter }); }, true);
+          () => { if (selectedStarter) dispatch({ op: 'choose_starter', art: selectedStarter, body: selectedBody }); }, true);
       }
       extraPause();
       return;
@@ -857,6 +869,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     pointer = undefined;
     selectedCard = null;
     selectedStarter = next === 'starter' ? 'sword' : null;
+    peekBody = selectedBody;
     closeDetail();
     tune = next === 'tune' && run ? new TuneDraft(run) : undefined;
     tuneMotion = undefined;
@@ -1590,7 +1603,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         time: b?.elapsedMs, lock: b?.lockId, lockSource: b?.lockSource, cloudLock: b?.cloudLock, breakWindow: b?.breakWindow,
         enemies: b?.enemies, clouds: b?.clouds,
         lastCommand: s.commandLog[s.commandLog.length - 1]?.command, commandCount: s.commandLog.length, offerIds: s.offers.map(offer => offer.id),
-        won: s.settlement?.won, diagnoses: sheet?.diagnoses, unlocks: sheet?.unlocks, lot: lotRevealed ? s.omenId : null,
+        won: s.settlement?.won, diagnoses: sheet?.diagnoses, unlocks: sheet?.unlocks, bodyUnlocks: sheet?.bodies, body: s.bodyId,
+        momentum: b?.wheel.leiguMomentum, pills: b?.wheel.slots.map(slot => [slot.wenPills, slot.wuPills]), lot: lotRevealed ? s.omenId : null,
         stats, effects: battleView?.diagnostics, lastVoidedMilli, drawCalls: measuredDraws, busyDrawCalls: busyDraws, waveDrawCalls: waveDraws, nextScene: intended,
       });
     },

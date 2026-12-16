@@ -176,7 +176,7 @@ export interface RunState {
 
 export type RunCommand = BattleCommand
   | { op: 'draw_lot' }
-  | { op: 'choose_starter'; art: StarterArtId }
+  | { op: 'choose_starter'; art: StarterArtId; body?: BodyId }
   | { op: 'choose_node'; targetNodeId: NodeId }
   | { op: 'choose_event'; optionId: ChoiceId; slotIdx?: SlotIndex }
   | { op: 'buy'; index: number; slotIdx?: SlotIndex }
@@ -274,7 +274,7 @@ function validSlot(value: unknown, index: number): value is WheelSlot {
     integer(value.boundTargetSlotIdx, 0, 4) &&
     (value.inflowSplitSlotIdx === undefined || integer(value.inflowSplitSlotIdx, 0, 4)) &&
     typeof value.honed === 'boolean' && integer(value.wenPills, 0, 3) && integer(value.wuPills, 0, 3 - value.wenPills) &&
-    integer(value.pillProgressMilli, 0, 11_999) && integer(value.siphonPulseCount) &&
+    integer(value.pillProgressMilli, 0, P.PILL_MILLI - 1) && integer(value.siphonPulseCount) &&
     integer(value.incense, 0, 3) && integer(value.autoPulses) &&
     ids(value.bonusEchoQueue, ['incense', 'sword_echo']) && value.bonusEchoQueue.length <= 3;
 }
@@ -311,6 +311,7 @@ function validSettlement(value: unknown) {
     isRecord(value.unlocks) && ids(value.unlocks.lots, LOT_IDS) && ids(value.unlocks.mods, MOD_IDS) &&
     ids(value.unlocks.relics, RELIC_IDS) && typeof value.unlocks.shortShare === 'boolean' &&
     (value.unlocks.arts === undefined || ids(value.unlocks.arts, ART_IDS)) &&
+    (value.unlocks.bodies === undefined || ids(value.unlocks.bodies, BODY_IDS)) &&
     Array.isArray(value.diagnoses) && value.diagnoses.every(item =>
       isRecord(item) && oneOf(item.id, DIAG_IDS) && isRecord(item.params)) &&
     (value.hint === undefined || (isRecord(value.hint) && integer(value.hint.battleCount) &&
@@ -322,7 +323,7 @@ function validCommand(command: unknown): command is RunCommand {
   switch (command.op) {
     case 'draw_lot': case 'tap_dantian': case 'skip': case 'retreat': case 'puzzle_stop':
       return true;
-    case 'choose_starter': return oneOf(command.art, STARTER_ARTS);
+    case 'choose_starter': return oneOf(command.art, STARTER_ARTS) && (command.body === undefined || oneOf(command.body, BODY_IDS));
     case 'choose_node': return oneOf(command.targetNodeId, NODE_IDS);
     case 'choose_event': return oneOf(command.optionId, CHOICE_IDS) &&
       (command.slotIdx === undefined || integer(command.slotIdx, 0, 4));
@@ -726,7 +727,7 @@ export class Run {
       case 'draw_lot':
         return this.selectLot();
       case 'choose_starter':
-        return this.chooseStarter(command.art);
+        return this.chooseStarter(command.art, command.body);
       case 'choose_node':
         return this.enterNode(command.targetNodeId);
       case 'choose_event':
@@ -1180,9 +1181,15 @@ export class Run {
     return true;
   }
 
-  private chooseStarter(art: StarterArtId) {
+  private chooseStarter(art: StarterArtId, body?: BodyId) {
     const s = this.state;
     if (s.phase !== 'starter' || !oneOf(art, STARTER_ARTS)) return false;
+    // 道体与本命法宝在择器页一并定下；只能选本档已解锁的。
+    if (body !== undefined && body !== s.bodyId) {
+      if (!this.profile.unlockedBodies.includes(body)) return false;
+      s.bodyId = body;
+      s.ultId = BODY[body];
+    }
     const chargeMilli = s.omenId === 'shunfeng' ? P.DEFAULT_TIER_STEP : 0;
     s.activeSlotIndex = 0;
     s.slots = createSlots([{ art, maxTier: 1, chargeMilli }, { art: 'greatsword', maxTier: 1, chargeMilli }]);

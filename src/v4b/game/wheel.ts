@@ -19,6 +19,8 @@ import { pointOnWheel, type Stage } from './layout.js';
 
 export const batch = ink;
 const TAU = Math.PI * 2;
+/** 药童丹药的黏土色：[丸身, 高光]。文丹暖黄，武丹朱红。 */
+const PILL_TONE = { wen: ['#f0c35a', '#fff3c4'], wu: ['#d4553a', '#ffc7a8'] } as const;
 const TOP_SCALE = 1.12;
 const REFUSE_SECONDS = .22;
 /** Pale gold wash on the socket a drag would commit to on release. */
@@ -62,6 +64,7 @@ export class WheelView {
   private readonly dantian: Sprite;
   private readonly invoke;
   private danPulse = 1;
+  private momentum: number | null = null;
   private releaseAge = 1;
   private readyAge = 1;
   private angle = 0;
@@ -110,12 +113,15 @@ export class WheelView {
       const shi = root.addChild(sealStamp(COPY.ui.passiveTag, 22, 'jade'));
       shi.position.set(-32, -17);
       const stars = root.addChild(ink());
+      // 药童的丹：槽顶一排黏土小丸。
+      const pills = root.addChild(ink());
       const alert = root.addChild(new Container());
       alert.addChild(ink().circle(0, 0, 9).fill(PASSIVE_TONE.warn).stroke({ color: C.paperHi, width: 1.6 })
         .poly([-3, 6, 3, 6, 0, 11], true).fill(PASSIVE_TONE.warn));
       label(alert, '!', 0, 0, { size: 13, kai: true }).anchor.y = .5;
       root.addChild(level);
       return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, tag, level, sparks, seal, shi, stars, alert,
+        pills, pillKey: '', pillCount: 0, pillPop: 1, pillBurst: 1, pillBurstTone: PILL_TONE.wen as readonly [string, string],
         starPop: [1, 1, 1], starBreak: [1, 1, 1], rise: 1, absorb: 1, broken: 1, refuse: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0,
         elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
@@ -278,6 +284,8 @@ export class WheelView {
         item.alert.position.set(item.level.x + 12, item.level.y - 15 + Math.sin(seconds * 6) * 1.5);
         item.alert.scale.set(grace ? 1.1 : 1);
       }
+      this.drawPills(item, slot, wheel?.bodyId === 'yaotong' && !options.preview && !!slot.art && !passive, wheel?.lastPlayerDir ?? 0, dt,
+        Math.atan2(p.y - y, p.x - L.cx));
       const aura = item.aura.clear(), sparks = item.sparks.clear();
       contact(aura, 0, 5, 40, 38, 1.8);
       const breathe = Math.sin(seconds * 5 + slot.index);
@@ -352,10 +360,17 @@ export class WheelView {
 
     this.drawSweep(L.cx, y, geometry, dt);
     const total = wheel?.dantianTotalMilli ?? run.state.carryOver.dantianChargeMilli + run.state.carryOver.pipeMilli;
-    const ratio = wheel?.ultId === 'zixiao' ? wheel.leiguMomentum / WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP : total / WHEEL_PHYSICS.DANTIAN_CAP;
+    // 雷骨：盘心不是灵珠而是雷劲，珠面写层数，外圈一层一格。
+    const momentum = wheel?.usesMomentum ? wheel.leiguMomentum : null;
+    if (momentum !== null && momentum !== this.momentum) {
+      if (momentum > (this.momentum ?? 0)) this.danPulse = 0;
+      if (momentum >= WHEEL_PHYSICS.LEIGU_MIN_MOMENTUM && (this.momentum ?? 0) < WHEEL_PHYSICS.LEIGU_MIN_MOMENTUM) this.readyAge = 0;
+    }
+    this.momentum = momentum;
+    const ratio = momentum !== null ? momentum / WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP : total / WHEEL_PHYSICS.DANTIAN_CAP;
     const ult = wheel?.ultId ?? (run.state as { ultId?: UltId }).ultId ?? BODY[run.state.bodyId];
     this.drawDantian(L.cx, y, L.danR, ratio, ult, wheel?.canUseUltimate ? COPY.ults[ult].verb : '',
-      seconds, dt, !!options.simple, run.battle?.guardRemainingMs ?? null);
+      seconds, dt, !!options.simple, run.battle?.guardRemainingMs ?? null, momentum);
 
     return { angle, center: { x: L.cx, y }, frame, slots: geometry };
   }
@@ -389,6 +404,59 @@ export class WheelView {
     }
   }
 
+  /**
+   * 药童的丹药：槽顶最多三枚黏土小丸，文丹暖黄、武丹朱红；正在结的那枚由小长大。
+   * 结成时弹一下，爆掉时原地散一小团同色泥点。实心平涂，不描边不发光。
+   */
+  private drawPills(item: WheelView['items'][number], slot: WheelSlot, show: boolean, dir: 0 | 1 | -1, dt: number, out: number) {
+    if (!show) {
+      if (item.pillKey) item.pills.clear();
+      item.pillKey = '';
+      item.pillCount = 0;
+      return;
+    }
+    const wen = slot.wenPills ?? 0, wu = slot.wuPills ?? 0, count = wen + wu;
+    item.pillPop += dt;
+    item.pillBurst += dt;
+    if (count > item.pillCount) item.pillPop = 0;
+    if (count < item.pillCount) {
+      item.pillBurst = 0;
+      item.pillBurstTone = item.pillKey.startsWith('p0') ? PILL_TONE.wu : PILL_TONE.wen;
+    }
+    item.pillCount = count;
+    const growing = dir && count < 3 ? Math.floor((slot.pillProgressMilli ?? 0) / 1500) : 0;
+    const animating = item.pillPop < .3 || item.pillBurst < .35;
+    const key = `p${wen}:${wu}:${growing}:${dir}:${Math.round(out * 30)}`;
+    if (key === item.pillKey && !animating) return;
+    item.pillKey = key;
+    const g = item.pills.clear();
+    // 丹位贴在槽的外缘（背向盘心一侧），不压盘心也不挡槽面。
+    const ux = Math.cos(out), uy = Math.sin(out);
+    const at = (i: number) => {
+      const side = (i - 1) * 13, depth = 37 + (i === 1 ? 2.5 : 0);
+      return { x: ux * depth - uy * side, y: uy * depth + ux * side };
+    };
+    // 三个丹位常在：空位是一粒暗泥点，看得出还能结几枚。
+    for (let i = count; i < 3; i++) g.circle(at(i).x, at(i).y, 3).fill({ color: C.ink, alpha: .55 });
+    const bead = (i: number, tone: readonly [string, string], scale: number, alpha = 1) => {
+      const { x, y } = at(i);
+      g.ellipse(x + .8, y + 2.6 * scale, 6.4 * scale, 5.4 * scale).fill({ color: C.ink, alpha: .5 * alpha })
+        .circle(x, y, 6.5 * scale).fill({ color: tone[0], alpha })
+        .circle(x - 1.8 * scale, y - 2 * scale, 2 * scale).fill({ color: tone[1], alpha });
+    };
+    const pop = 1 + .35 * Math.sin(Math.PI * Math.min(1, item.pillPop / .3));
+    for (let i = 0; i < count; i++) bead(i, i < wen ? PILL_TONE.wen : PILL_TONE.wu, i === count - 1 ? pop : 1);
+    if (growing) bead(count, dir === 1 ? PILL_TONE.wen : PILL_TONE.wu, .3 + .07 * growing, .75);
+    if (item.pillBurst < .35) {
+      const t = item.pillBurst / .35;
+      for (let i = 0; i < 6; i++) {
+        const a = i * TAU / 6 + .4;
+        g.circle(ux * 38 + Math.cos(a) * (6 + 18 * t), uy * 38 + Math.sin(a) * (4 + 12 * t), 3.6 * (1 - t))
+          .fill({ color: item.pillBurstTone[0], alpha: 1 - t });
+      }
+    }
+  }
+
   private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean, locks = true) {
     if (slot.art) {
       contact(g, 0, 7, 19, 10, .7);
@@ -400,7 +468,7 @@ export class WheelView {
   }
 
   private drawDantian(x: number, y: number, r: number, ratio: number, ult: UltId, verb: string,
-    seconds: number, dt: number, simple: boolean, guardMs: number | null) {
+    seconds: number, dt: number, simple: boolean, guardMs: number | null, momentum: number | null = null) {
     this.danPulse += dt;
     this.releaseAge += dt;
     this.readyAge += dt;
@@ -450,13 +518,14 @@ export class WheelView {
     }
 
     g.circle(x, y, r - 1).stroke({ color: '#102c36', width: 7 });
-    for (let i = 0; i < 12; i++) {
-      const a = TAU * (i / 12 - .25) + .042;
+    const cells = momentum === null ? 12 : WHEEL_PHYSICS.LEIGU_MOMENTUM_CAP;
+    for (let i = 0; i < cells; i++) {
+      const a = TAU * (i / cells - .25) + .042;
       const radius = r - 1;
       const draw = (f: number, color: string) => g.moveTo(x + radius * Math.cos(a), y + radius * Math.sin(a))
-        .arc(x, y, radius, a, a + .44 * f).stroke({ color, width: 5 });
+        .arc(x, y, radius, a, a + (TAU / cells - .084) * f).stroke({ color, width: 5 });
       draw(1, '#346064');
-      if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : color);
+      if (ratio * cells > i) draw(Math.min(1, ratio * cells - i), ready ? C.paperHi : color);
     }
     const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(ratio * 3)) : 0;
     for (let i = 0; i < sparks; i++) {
@@ -472,10 +541,11 @@ export class WheelView {
     this.dantian.position.set(x, y - (ready ? 5 : 0));
     this.dantian.scale.set(50 / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze + bounce));
     this.dantian.alpha = ratio || ready ? 1 : .91;
-    this.invoke.visible = ready;
-    if (ready) {
-      this.invoke.text = urgent ? '护主' : verb;
-      this.invoke.position.set(x, y + 5 - beat * 2);
+    this.invoke.visible = ready || !!momentum;
+    if (this.invoke.visible) {
+      this.invoke.text = urgent ? '护主' : momentum !== null ? String(momentum) : verb;
+      this.invoke.alpha = ready ? 1 : .8;
+      this.invoke.position.set(x, y + 5 - (ready ? beat * 2 : 5));
     }
   }
 

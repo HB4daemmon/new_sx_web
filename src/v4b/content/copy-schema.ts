@@ -69,7 +69,7 @@ export interface Copy {
     nextWave: string; enterNode: string; confirm: string;
     stones: string; hp: string; clouds: string; unresolved: string; realm: string; act: string;
     pickOne: string; drawLot: string; lotTitle: string; lotHint: string; mapHint: string; offerHint: string; equipHint: string; equipFullHint: string; relicHint: string; swapLot: string; carryOn: string;
-    starterTitle: string; starterHint: string; detailBtn: string; upgradeTag: string; dantianTag: string; maxTierLabel: string; lockedTier: string;
+    starterTitle: string; starterHint: string; bodyRow: string; bodyNew: string; bodyNewHint: string; detailBtn: string; upgradeTag: string; dantianTag: string; maxTierLabel: string; lockedTier: string;
     tiers: [string, string, string]; emptySlot: string; emptySlotDesc: string; singleTier: string;
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
@@ -99,12 +99,13 @@ export interface Copy {
     lotDrawn: string;
   };
   /** In-place tutorial bubbles (no modal tutorials). */
-  hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string; bagFull: string };
+  hints: { rotate: string; manual: string; dantian: string; leiguStrike: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string; bagFull: string };
   /** Seal stamps shown on big moments. */
   stamps: { clear: string; defeat: string; combo10: string; combo50: string; breakThrough: string; realmUp: string;
     ascend: string; broken: string; furnaceBlast: string; furnaceGate: string };
   realms: Record<RealmId, string>;
-  bodies: Record<BodyId, { name: string; tagline: string; desc: string }>;
+  /** short: 择器页两字名；tagline: 一句话特点；hint: 该道体首战的操作提示；unlock: 未解锁时的条件。 */
+  bodies: Record<BodyId, { name: string; short: string; tagline: string; desc: string; hint: string; unlock: string }>;
   ults: Record<UltId, NamedDesc & { verb: string; role: string }>;
   arts: Record<ArtId, ArtCopy>;
   mods: Record<ModId, NamedDesc>;
