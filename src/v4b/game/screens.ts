@@ -1,9 +1,10 @@
 import { Container } from 'pixi.js';
 import { WHEEL_PHYSICS as PHYSICS } from '../core/slots.js';
 import { isPassiveArt, LOT_GROUP } from '../core/content.js';
-import type { ChoiceId, StarterArtId } from '../core/ids.js';
+import type { ChoiceId, LotId, StarterArtId } from '../core/ids.js';
 import { STEPS_PER_ACT, type NodeKind, type RunNode } from '../core/map.js';
 import { PRICES } from '../core/offers.js';
+import { nextUnlocks } from '../core/profile.js';
 import type { SlotIndex } from '../core/slots.js';
 import { RUINS_STONES, SALVAGE_STONES, type Run, type RunCommand } from '../core/run.js';
 import { C, M } from '../ui/theme.js';
@@ -172,6 +173,14 @@ function signIcon(node: RunNode) {
   })[node.trait];
 }
 
+/**
+ * 劫云到第三幕渡劫才生效：首局前两幕不显示计数，除非秘境取宝已经加过劫云。
+ * 第二趟起玩家已知其意，全程显示。
+ */
+export function cloudsMatter(run: Run) {
+  return !run.state.isFirstRunCurated || run.state.actIndex >= 3 || run.tribulationPressure !== PHYSICS.CLOUDS_BASE;
+}
+
 // Keep the route cards and venue buttons readable even below the WeChat capsule.
 // Fit the 112 px lower half and the raised top slot into the remaining height.
 export function routeWheel(s: Stage, map: boolean) {
@@ -191,14 +200,17 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
   ceramic(root, { x, y: line - 18, w, h: 36 }, 'teal');
   fit(label(root, progress, x + 14, line - 1, { size: 16, kai: true, align: 'left' }), 128).anchor.y = .5;
   const bar = root.addChild(ink());
-  const unit = (w - 247) / STEPS_PER_ACT;
+  const unit = (w - (cloudsMatter(run) ? 247 : 161)) / STEPS_PER_ACT;
   for (let i = 0; i < STEPS_PER_ACT; i++) {
     bar.roundRect(x + 147 + i * unit, line - 5, unit - 4, 8, 4)
       .fill(i < current ? i === current - 1 ? C.gold : C.jadeShield : C.ink);
   }
-  image(root, atlas, 'fx-cloud', x + w - 79, line - 1, 31, 24);
-  label(root, COPY.ui.clouds + ' ' + run.tribulationPressure, x + w - 40, line - 1,
-    { size: 15, kai: true, color: C.gold }).anchor.y = .5;
+  const clouds = cloudsMatter(run);
+  if (clouds) {
+    image(root, atlas, 'fx-cloud', x + w - 79, line - 1, 31, 24);
+    label(root, COPY.ui.clouds + ' ' + run.tribulationPressure, x + w - 40, line - 1,
+      { size: 15, kai: true, color: C.gold }).anchor.y = .5;
+  }
 
   const top = y + 101;
   const room = routeWheel(s, true).top - top;
@@ -210,7 +222,9 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
   const area = { x, y: top + (room - height - 32) / 2, w, h: height };
   const gap = 9;
   const width = Math.min(252, (w - (hand.length - 1) * gap) / hand.length);
-  const tags: Partial<Record<NodeKind, string>> = { market: PRICES.mod + '石起', forge: '可熔铸', ruins: '深入有险', spring: '可消劫云' };
+  const tags: Partial<Record<NodeKind, string>> = {
+    market: PRICES.mod + '石起', forge: '可熔铸', ruins: '深入有险', spring: clouds ? '可消劫云' : '可回气血',
+  };
   const nodes = hand.map((node, i) => {
     const mid = cx + (i - (hand.length - 1) / 2) * (width + gap);
     const rect = { x: mid - width / 2, y: area.y, w: width, h: height };
@@ -264,7 +278,7 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
   image(root, atlas, seals[node.kind][1], x + 31, compact ? y + 70 : y + 82, 47, compact ? 30 : 47);
   if (!compact) {
     label(root, name, x + 61, y + 57, { size: 19, color: C.gold, kai: true, align: 'left' });
-    label(root, '劫云 ' + run.tribulationPressure, x + w - 50, y + 60, { size: 15, kai: true });
+    if (cloudsMatter(run)) label(root, '劫云 ' + run.tribulationPressure, x + w - 50, y + 60, { size: 15, kai: true });
   }
   const ruins = state.ruins;
   const hints: Partial<Record<NodeKind, string>> = {
@@ -368,13 +382,16 @@ export function eventScreen(root: Container, atlas: Art, s: Stage, run: Run, slo
       row(i, run.eventChoices.length, icon, title, detail ?? option.desc, actionLabel, id, act(id), id === primary, 0, entry);
     });
   }
-  ceramic(root, { x: x + 7, y: wheelTop - 26, w: w - 14, h: 25 }, 'gilt');
-  const tierTag = slot.art && !isPassiveArt(slot.art) ? `·${slot.maxTier}阶` : '';
-  const equipped = slot.art ? COPY.arts[slot.art].name + tierTag + (slot.honed ? '·锋' : '') : '空槽';
-  const slotBar = node.kind === 'market' && !marketPinned
-    ? '自动入空槽（满则入行囊）· 点轮指定槽位'
-    : '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod);
-  label(root, slotBar, cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
+  // 选槽条只在所选槽位会改变结果时出现：器炉、坊市，以及秘境第二层（下一层给所选法宝开锋）。
+  if (node.kind === 'forge' || node.kind === 'market' || ruins?.depth === 2) {
+    ceramic(root, { x: x + 7, y: wheelTop - 26, w: w - 14, h: 25 }, 'gilt');
+    const tierTag = slot.art && !isPassiveArt(slot.art) ? `·${slot.maxTier}阶` : '';
+    const equipped = slot.art ? COPY.arts[slot.art].name + tierTag + (slot.honed ? '·锋' : '') : '空槽';
+    const slotBar = node.kind === 'market' && !marketPinned
+      ? '自动入空槽（满则入行囊）· 点轮指定槽位'
+      : '点轮选槽 · ' + (slotIdx + 1) + '　' + equipped + ' / ' + (slot.mod ? COPY.mods[slot.mod].name : COPY.ui.noMod);
+    label(root, slotBar, cx, wheelTop - 23, { size: 13, kai: true, color: C.gold });
+  }
 }
 
 export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, selected: StarterArtId | null) {
@@ -386,8 +403,14 @@ export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, s
   const options = run.starterOptions;
   const gap = 8;
   const cardW = Math.min(124, (w - (options.length - 1) * gap) / options.length);
-  const cardH = Math.min(300, Math.max(200, h - 220));
-  const cardY = y + Math.max(96, (h - 76 - cardH) / 2 + 22);
+  // 第二趟起开局自动抽签：签牌就放在标题下，不多一次点击。
+  const omen = run.state.omenId;
+  const strip = { x: x + 8, y: y + 86, w: w - 16, h: 46 };
+  const cardTop = omen ? strip.y + strip.h + 8 : y + 96;
+  let cardH = Math.min(300, Math.max(200, h - 220));
+  const cardY = Math.max(cardTop, y + (h - 76 - cardH) / 2 + 22);
+  if (omen) cardH = Math.max(170, Math.min(cardH, s.bottom - 100 - cardY));
+  const motion = omen ? lotStrip(root, strip, omen) : undefined;
   const items = options.map((art, i) => {
     const rx = cx + (i - (options.length - 1) / 2) * (cardW + gap) - cardW / 2;
     const rect: Box = { x: rx, y: cardY, w: cardW, h: cardH };
@@ -397,7 +420,35 @@ export function starterScreen(root: Container, atlas: Art, s: Stage, run: Run, s
   });
   const foot = selected ? `已选【${COPY.arts[selected].name}】· 附赠破岳重剑（1阶）` : '轻点选定本命法宝，点右上「详」看各阶详情';
   fit(label(root, foot, cx, cardY + cardH + 14, { size: 14, kai: true, color: C.gold, outline: 3 }), w - 16);
-  return { items, confirmY: Math.min(s.bottom - 58, cardY + cardH + 46) };
+  return { items, confirmY: Math.min(s.bottom - 58, cardY + cardH + 46), motion };
+}
+
+/** 本趟灵签：签名和一句效果，入场约 0.4 秒弹出，金光随即散去。 */
+function lotStrip(root: Container, r: Box, id: LotId) {
+  const lot = COPY.lots[id];
+  const mid = { x: r.x + r.w / 2, y: r.y + r.h / 2 };
+  const glow = root.addChild(new Container());
+  glow.position.set(mid.x, mid.y);
+  glow.scale.set(.4);
+  const rays = radiance(glow, 0, 0);
+  const plate = root.addChild(new Container());
+  plate.pivot.set(mid.x, mid.y);
+  plate.position.set(mid.x, mid.y);
+  ceramic(plate, r, 'gilt');
+  const slip = plate.addChild(new Container());
+  slip.position.set(r.x + 26, mid.y);
+  slip.rotation = -.2;
+  bambooSlip(slip, 0, -28, 20, 56, null, LOT_GROUP[id] === 'double');
+  const text = r.x + 50, room = r.w - 60;
+  fit(label(plate, COPY.ui.lotDrawn + ' · ' + lot.name, text, r.y + 5, { size: 16, kai: true, color: C.gold, align: 'left' }), room);
+  fit(label(plate, lot.desc, text, r.y + 26, { size: 13, color: C.paperHi, align: 'left' }), room);
+  return (t: number) => {
+    const rise = pop(t / .4);
+    plate.scale.set(.7 + .3 * rise);
+    plate.alpha = Math.min(1, .2 + t * 6);
+    rays(t, Math.max(0, 1 - t / .4));
+    glow.alpha = Math.max(0, 1 - t / .6);
+  };
 }
 
 /** The same gold rays and stars tie the draw and realm celebrations together. */
@@ -517,58 +568,94 @@ export function settlementScreen(
   const count = label(root, format(COPY.ui.runNo, { n: run.profile.totalRuns }), x + w - 6, place(.163),
     { size: 14, outline: true });
   count.anchor.x = 1;
-  const report = run.state.battleReports;
-  const sum = (key: 'elapsedMs' | 'voidedMilli') => report.reduce((total, entry) => total + entry[key], 0);
-  panel(root, { x, y: place(.213), w, h: h * .142 });
-  rule(root, cx, place(.225) + 10, 49, 118);
-  label(root, COPY.ui.statsTitle, cx, place(.225), { kai: true, size: 16, color: C.gold });
-  const values = [stats.kills, stats.combo, stats.casts, stats.dantian, Math.round(sum('voidedMilli') / 1000),
-    `${Math.round(sum('elapsedMs') / 1000)} s`];
-  Object.values(COPY.ui.stats).forEach((line, index) => {
-    const left = x + 12 + (index % 3) * (w - 12) / 3;
-    const top = place(.265 + Math.floor(index / 3) * .04);
-    label(root, line, left, top, { size: font, align: 'left', color: C.mistText });
-    const value = label(root, String(values[index]), left + w / 3 - 20, top - 2, { size: font + 2, kai: true, color: C.gold });
-    value.anchor.x = 1;
-    if (value.width > 46) value.scale.set(46 / value.width);
-  });
-  const hasUnlocks = Object.values(result.unlocks).some(ids => ids.length);
-  const reviewTop = hasUnlocks ? .373 : .414;
-  panel(root, { x, y: place(reviewTop), w, h: h * (hasUnlocks ? .217 : .36) }, C.paper);
-  label(root, COPY.ui.diagnosisTitle, x + 13, place(reviewTop + .012), { kai: true, size: 17, color: C.cinnabarDeep, align: 'left' });
-  const diagnoses = result.diagnoses.map(d => diagnosisLine(d, run));
-  diagnoses.forEach((line, index) => label(root, line, x + 13, place(reviewTop + .055 + index * (hasUnlocks ? .051 : .07)),
-    { align: 'left', size: font, wrap: w - 26, color: C.ink }));
-  const unlocks = result.unlocks;
-  const items = [
-    ...unlocks.lots.map(id => ({ name: COPY.lots[id].name, shape: 'bamboo' as const, icon: '' })),
-    ...unlocks.mods.map(id => ({ name: COPY.mods[id].name, shape: 'engraved' as const, icon: '' })),
-    ...unlocks.relics.map(id => ({ name: COPY.relics[id].name, shape: 'octagon' as const, icon: `rl-${id}` })),
-    ...(unlocks.arts ?? []).map(id => ({ name: COPY.arts[id].short, shape: 'plain' as const, icon: `ic-${id}` })),
+  const gap = Math.min(8, h * .012);
+  let top = place(.207);
+  if (!result.won) {
+    // 失败先看走到了哪：离首领还差几步，比一串数字更让人想再来。
+    const reached = Math.max(1, run.state.visitedNodeIds.length);
+    const step = (reached - 1) % STEPS_PER_ACT + 1;
+    const values = { act: ['一', '二', '三'][run.state.actIndex - 1], step, left: STEPS_PER_ACT - step };
+    ceramic(root, { x, y: top, w, h: 30 }, 'red');
+    fit(label(root, format(step < STEPS_PER_ACT ? COPY.ui.stoppedAt : COPY.ui.stoppedAtBoss, values), cx, top + 15,
+      { size: 15, kai: true, color: C.paperHi }), w - 20).anchor.y = .5;
+    top += 30 + gap;
+  }
+  const seconds = Math.round(run.state.battleReports.reduce((total, entry) => total + entry.elapsedMs, 0) / 1000);
+  const records: [string, string][] = [
+    [COPY.ui.stats.kills, String(stats.kills)], [COPY.ui.stats.maxCombo, String(stats.combo)],
+    [COPY.ui.stats.time, seconds < 60 ? `${seconds} 秒` : `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`],
   ];
-  if (items.length) {
-    // 问道按钮占用底部第二排时，解锁格收紧为每排 8 个。
-    const perRow = dao ? 8 : 6;
-    const row = h * (dao ? .06 : .075);
-    panel(root, { x, y: place(.61), w, h: h * (dao ? .22 : .271) });
-    label(root, COPY.ui.unlockTitle, cx, place(.617), { kai: true, size: 17, color: C.gold });
-    items.forEach(({ name, shape, icon }, i) => {
-      const px = x + (i % perRow + .5) * w / perRow;
-      const py = place(.668) + Math.floor(i / perRow) * row;
-      ceramic(root, { x: px - 15, y: py - 15, w: 30, h: 30 }, shape === 'bamboo' ? 'honey' : 'ivory');
-      if (icon) image(root, atlas, icon, px, py, 29, 29);
-      else { const t = label(root, name[0], px, py, { kai: true, size: 14, color: C.ink }); t.anchor.y = .5; }
-      label(root, name.length > 4 ? name.slice(0, 4) : name, px, py + 15, { kai: true, size: 11 });
+  const recordH = Math.max(52, h * .088);
+  panel(root, { x, y: top, w, h: recordH });
+  records.forEach(([name, value], index) => {
+    const mid = x + (index + .5) * w / records.length;
+    fit(label(root, value, mid, top + recordH * .34, { size: 21, kai: true, color: C.gold }), w / records.length - 14).anchor.y = .5;
+    label(root, name, mid, top + recordH * .72, { size: font, color: C.mistText }).anchor.y = .5;
+  });
+  top += recordH + gap;
+  // 只给一条下趟能照做的建议（内核按权重排序，取首条），没有可说的就夸一句。
+  const diagnoses = result.diagnoses.slice(0, 1).map(d => diagnosisLine(d, run));
+  const adviceH = Math.max(70, h * .118);
+  panel(root, { x, y: top, w, h: adviceH }, C.paper);
+  label(root, COPY.ui.diagnosisTitle, x + 13, top + 7, { kai: true, size: 16, color: C.cinnabarDeep, align: 'left' });
+  const advice = label(root, diagnoses[0] ?? (result.won ? COPY.ui.adviceWon : COPY.ui.adviceLost), x + 13, top + 30,
+    { align: 'left', size: font + 1, wrap: w - 26, color: C.ink });
+  if (advice.height > adviceH - 36) advice.scale.set((adviceH - 36) / advice.height);
+  top += adviceH + gap;
+
+  const unlocks = result.unlocks;
+  const named = (batch: typeof unlocks) => [
+    ...(batch.arts ?? []).map(id => ({ name: COPY.arts[id].short, shape: 'plain' as const, icon: `ic-${id}` })),
+    ...batch.relics.map(id => ({ name: COPY.relics[id].name, shape: 'octagon' as const, icon: `rl-${id}` })),
+    ...batch.mods.map(id => ({ name: COPY.mods[id].name, shape: 'engraved' as const, icon: '' })),
+    ...batch.lots.map(id => ({ name: COPY.lots[id].name, shape: 'bamboo' as const, icon: '' })),
+  ];
+  const items = named(unlocks);
+  const upcoming = nextUnlocks(run.profile);
+  // 主按钮放大占右侧拇指位；问道按钮占用上一排时解锁区相应收短。
+  const actionH = 54;
+  const floor = s.bottom - actionH - (dao ? M.btnH + 8 : 0) - gap;
+  const nextH = upcoming ? 26 : 0;
+  if (items.length || upcoming) {
+    const head = items.length ? 30 : 6;
+    // 一趟最多发 5 件，一排放得下；旧档补发的大批次收成小格，超过三排只列前三排。
+    const few = items.length <= 5;
+    const perRow = few ? Math.max(4, items.length) : 6;
+    const cell = few ? 40 : 30;
+    const row = cell + 24;
+    const rows = Math.max(0, Math.min(3, Math.ceil(items.length / perRow), Math.floor((floor - top - head - nextH - 6) / row)));
+    const shown = items.length > rows * perRow ? items.slice(0, Math.max(0, rows * perRow - 1)) : items;
+    const box = { x, y: top, w, h: head + rows * row + nextH + 6 };
+    panel(root, box);
+    if (items.length) label(root, COPY.ui.unlockTitle, cx, top + 5, { kai: true, size: 17, color: C.gold });
+    const cellAt = (i: number) => ({ px: x + (i % perRow + .5) * w / perRow, py: top + head + cell / 2 + 2 + Math.floor(i / perRow) * row });
+    shown.forEach(({ name, shape, icon }, i) => {
+      const { px, py } = cellAt(i);
+      ceramic(root, { x: px - cell / 2, y: py - cell / 2, w: cell, h: cell }, shape === 'bamboo' ? 'honey' : 'ivory');
+      if (icon) image(root, atlas, icon, px, py, cell - 1, cell - 1);
+      else label(root, name[0], px, py, { kai: true, size: cell * .47, color: C.ink }).anchor.y = .5;
+      fit(label(root, name, px, py + cell / 2 + 1, { kai: true, size: few ? 12 : 11 }), w / perRow - 4);
     });
+    if (shown.length < items.length && rows) {
+      const { px, py } = cellAt(shown.length);
+      label(root, format(COPY.ui.unlockMore, { n: items.length - shown.length }), px, py, { kai: true, size: 13, color: C.gold }).anchor.y = .5;
+    }
+    if (upcoming) {
+      fit(label(root, format(COPY.ui.unlockNext, { items: named(upcoming).map(item => item.name).join('、') }),
+        cx, box.y + box.h - nextH / 2 - 4, { kai: true, size: 14, color: C.paperHi }), w - 20).anchor.y = .5;
+    }
   }
   if (dao) {
     // 通关第三幕：主按钮进入问道试剑，旁边随时查看问道榜。
     const wide = w - 96;
-    add('dao-start', DAO_TEXT.start, { x, y: s.bottom - 101, w: wide, h: M.btnH }, dao.start);
-    add('dao-board', DAO_TEXT.board, { x: x + wide + 8, y: s.bottom - 101, w: w - wide - 8, h: M.btnH }, dao.board, false);
+    const rowY = s.bottom - actionH - 8 - M.btnH;
+    add('dao-start', DAO_TEXT.start, { x, y: rowY, w: wide, h: M.btnH }, dao.start);
+    add('dao-board', DAO_TEXT.board, { x: x + wide + 8, y: rowY, w: w - wide - 8, h: M.btnH }, dao.board, false);
   }
-  add('title', COPY.ui.toTitle, { x, y: s.bottom - 47, w: (w - 11) / 2, h: M.btnH }, title, false);
-  add('again', COPY.ui.again, { x: x + (w + 11) / 2, y: s.bottom - 47, w: (w - 11) / 2, h: M.btnH }, again, !dao);
+  // 「再次下山」是这一页的主按钮；「返回山门」退为旁边的小按钮。
+  const side = Math.min(112, w * .3);
+  add('title', COPY.ui.toTitle, { x, y: s.bottom - M.btnH, w: side, h: M.btnH }, title, false);
+  add('again', COPY.ui.again, { x: x + side + 9, y: s.bottom - actionH, w: w - side - 9, h: actionH }, again, !dao);
   return { diagnoses, unlocks: items.map(item => item.name) };
 }
 

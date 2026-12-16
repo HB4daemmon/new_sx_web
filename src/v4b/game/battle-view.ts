@@ -18,6 +18,7 @@ import { C, M, TIER_APEX } from '../ui/theme.js';
 import { cloudRow, contact, image, label, pop, type Art, type Box, type Point } from './components/index.js';
 import { COPY, format } from './copy.js';
 import type { Stage } from './layout.js';
+import { battleHelp, hasRotated, isOpeningLesson, swipeDemo } from './onboarding.js';
 import { batch, WheelView } from './wheel.js';
 import { bossCastBar } from './components/index.js';
 import {
@@ -1808,13 +1809,8 @@ export class BattleView {
     this.subtitle.position.set(L.cx, bannerY + 38);
     this.intro.visible = this.subtitle.visible = this.cutAge >= 1.09 && !this.seal && !this.comboText.visible && !beat?.breakWindow && (beat?.enemies.length ?? 0) < 4;
     this.intro.alpha = this.subtitle.alpha = active ? Math.min(1, Math.max(0, (2.3 - this.clock) * 2.5)) : 0;
-    const hints = COPY.hints;
-    const wheel = beat?.wheel;
-    this.help = !active || !wheel || this.clock < 2.3 ? '' : beat?.breakWindow ? (wheel.puzzleLockActive ? hints.breakTap : hints.breakWindow) :
-      wheel.canUseUltimate ? hints.dantian : wheel.pipePending && !wheel.puzzleLockActive ? hints.sanxiuPour :
-      wheel.slots.some(slot => wheel.canRelease(slot.index)) ? hints.manual :
-      this.run.currentNode?.step === 1 ? (this.clock < 10 ? hints.rotate : this.clock < 17 ? hints.sanxiuDraw : '') :
-      this.run.currentNode?.id === 'n2b_bannerHunt' && this.clock < 11 ? hints.lock : '';
+    this.help = active ? battleHelp(this.run, this.clock) : '';
+    swipeDemo(this.root, active && !!beat && isOpeningLesson(this.run) && !hasRotated(this.run), geometry.center, L, this.clock);
     this.hint.visible = this.cutAge >= .84 && !this.seal;
     this.hint.text = this.help;
     this.hint.position.set(L.cx, L.lineY - 29);

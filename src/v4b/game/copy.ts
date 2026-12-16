@@ -70,8 +70,9 @@ function artFace(id: ArtId, tag?: string) {
   return { copy: { name, desc, role, tag, badge: COPY.arts[id] }, form: 'plain' as const, icon: `ic-${id}` };
 }
 
+/** 三张起手卡都是 1 阶，品阶上限不构成区分，卡面不再标注。 */
 export function starterFace(id: StarterArtId) {
-  return artFace(id, format(COPY.ui.maxTierLabel, { max: 1 }));
+  return artFace(id);
 }
 
 export function ultFace(id: UltId) {
