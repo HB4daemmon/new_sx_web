@@ -58,7 +58,7 @@ export function clayImpactPose(kind: ImpactKind, size: number, progress: number,
       scaleX = 1 + kick; scaleY = 1 - kick;
       break;
     case 'lightning': {
-      width = Math.max(102, Math.min(134, size * 1.7)) * enter;
+      width = Math.max(56, Math.min(134, size * 1.7)) * enter;
       lift = thunderCloudLift(size);
       const breathe = reduced ? 0 : Math.sin(t * 18);
       scaleX = 1 + .08 * breathe; scaleY = 1 - .035 * breathe;

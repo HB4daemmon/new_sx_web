@@ -10,10 +10,10 @@ export const C = {
 };
 
 /** Index = tier (0 empty, 1 青瓷, 2 哑金, 3 朱砂). */
-export const TIER = ['#568493', '#24efb5', '#ffd32e', '#ff492a'] as const;
+export const TIER = ['#568493', '#3ad9ab', '#e8c645', '#e85a41'] as const;
 export const TIER_DARK = ['#23516a', '#0c957f', '#d6800b', '#b02c2d'] as const;
 /** 被动 8 阶及以上：朱色环加金色描边双线与流光（只用于表现）。 */
-export const TIER_APEX = { ring: '#ff492a', edge: '#ffe16a', glint: '#fffbe0' } as const;
+export const TIER_APEX = { ring: '#e85a41', edge: '#ffe16a', glint: '#fffbe0' } as const;
 /** 被动「势」小方印、星位与玉质斜面（黏土）。 */
 export const PASSIVE_TONE = {
   seal: '#1fae8c', sealEdge: '#d9ffe9', star: '#ffc93a', starOff: '#f3e2b0', bevel: '#9ef3d6', warn: '#ff5a32',

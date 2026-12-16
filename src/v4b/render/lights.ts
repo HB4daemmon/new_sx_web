@@ -1,7 +1,9 @@
 import { Container, Sprite } from 'pixi.js';
 import type { Art } from '../game/components/index.js';
 
-/** A single falloff texture, tinted per contact. The pool never grows in a chain reaction. */
+/** A single falloff texture, tinted per contact. The pool never grows in a chain reaction.
+ *  Additive light washes out the matte clay, so every light is drawn at half strength. */
+const STRENGTH = .5;
 export class Lights {
   readonly root = new Container();
   private readonly sprites: Sprite[];
@@ -27,7 +29,7 @@ export class Lights {
     const light = this.sprites[this.count++];
     light.visible = true;
     light.tint = color;
-    light.alpha = Math.min(1, alpha);
+    light.alpha = Math.min(1, alpha) * STRENGTH;
     light.position.set(x, y);
     light.scale.set(2 * rx / light.texture.width, 2 * ry / light.texture.height);
     light.rotation = angle;

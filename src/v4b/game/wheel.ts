@@ -31,6 +31,8 @@ type WheelOptions = {
   moving?: ReadonlyMap<SlotIndex, Point>;
   flow?: boolean;
   simple?: boolean;
+  /** Battle HUD: each socket shows only its name, tier and seal (no type tag, no brass lock). */
+  battle?: boolean;
 };
 
 const MILESTONES = PASSIVE_PHYSICS.MILESTONES;
@@ -235,15 +237,16 @@ export class WheelView {
         item.name.style.fill = slot.art ? C.paperHi : C.mistText;
         item.name.y = slot.art ? 11 : -9;
       }
-      item.tag.root.visible = !!slot.art && (!wheel || atTop > .45);
+      // In battle a socket carries only its name, tier and seal; the type tag belongs to the loadout screens.
+      item.tag.root.visible = !!slot.art && !options.battle;
       item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
       item.caption.visible = item.badge.visible = !!slot.art;
       item.enamel.visible = !!slot.art && (full || slot.honed);
       const selected = options.selected === slot.index;
-      const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${maxTier}:${slot.honed}:${selected}`;
+      const plateKey = `${slot.art}:${slot.mod}:${tier}:${ptier}:${maxTier}:${slot.honed}:${selected}:${!!options.battle}`;
       if (item.plateKey !== plateKey) {
         item.plateKey = plateKey;
-        this.drawPlate(item.plate.clear(), r, slot, selected);
+        this.drawPlate(item.plate.clear(), r, slot, selected, !options.battle);
         item.level.visible = !!slot.art;
         // Two-digit tier plates shrink with the digit count so they never reach the stars or the neighbour.
         const capped = !passive && maxTier < 3;
@@ -316,7 +319,7 @@ export class WheelView {
         const t = item.rise / .36;
         const radius = r + 15 * (1 - (1 - t) ** 3);
         aura.circle(0, 0, radius).stroke({ color: t < .18 ? C.paperHi : TIER[tier], width: 5 - t * 4, alpha: 1 - t });
-        const points = options.simple ? 0 : this.budget.take(17);
+        const points = options.simple ? 0 : this.budget.take(6);
         for (let i = 0; i < points; i++) {
           const a = i * TAU / points + t * .45;
           const d = radius + t * (6 + i % 3 * 8);
@@ -377,11 +380,11 @@ export class WheelView {
     }
   }
 
-  private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean) {
+  private drawPlate(g: ReturnType<typeof ink>, r: number, slot: WheelSlot, selected: boolean, locks = true) {
     if (slot.art) {
       contact(g, 0, 7, 19, 10, .7);
       if (isPassiveSlot(slot)) passiveTrack(g, r - 1);
-      else tierTrack(g, r - 1, slot.maxTier ?? 3);
+      else tierTrack(g, r - 1, slot.maxTier ?? 3, locks);
       if (slot.mod) g.circle(-17, 4, 4).fill(C.goldBtn).stroke({ color: C.paperHi, width: 1 });
     }
     if (selected) g.circle(0, 0, r + 4).stroke({ color: C.gold, width: 3 });
@@ -444,7 +447,7 @@ export class WheelView {
       draw(1, '#346064');
       if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : color);
     }
-    const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(ratio * 5)) : 0;
+    const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(ratio * 3)) : 0;
     for (let i = 0; i < sparks; i++) {
       const u = (i * .381 + seconds * (.65 + ratio * .55)) % 1;
       const a = i * 2.4 + u * 1.8;
