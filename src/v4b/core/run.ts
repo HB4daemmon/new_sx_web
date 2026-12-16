@@ -1,4 +1,4 @@
-import { Battle, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
+import { Battle, FIRST_FIGHT_GATE_FLOOR, type BattleCommand, type BattleEvent, type BattleSetup, type BattleSpec } from './battle.js';
 import type { RelicStacks, TickLedger } from './bus.js';
 import { FrameClock } from './clock.js';
 import { ART, BODY, isPassiveArt, PASSIVE_MAX_EQUIPPED, RELIC } from './content.js';
@@ -23,7 +23,8 @@ import {
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-const CONTENT_VERSION = 'v4b-expedition-6';
+// 7：拨盘物理、出怪队形与难度重标定后，旧规则下存的半途远征不再续玩（档案不受影响）。
+const CONTENT_VERSION = 'v4b-expedition-7';
 /** 行囊 holds at most this many spare artifacts. */
 export const BAG_ART_MAX = 6;
 export const RUN_SAVE_KEY = 'v4b.expedition';
@@ -31,7 +32,9 @@ export const RUN_SAVE_KEY = 'v4b.expedition';
 const RUN_SCHEMA_VERSION = 3;
 const SKIP_STONES = 15;
 /** 战后白送的回血：普通 / 精英战与首领战。 */
-export const BATTLE_HEAL = { fight: 4, boss: 16 } as const;
+export const BATTLE_HEAL = { fight: 8, boss: 16 } as const;
+/** 精英战额外灵石。 */
+export const ELITE_STONES = 40;
 /** 战间保留底势：本战最高被动阶 ≥ 8 / 5 / 3 时，下一战分别从 5 / 3 / 1 阶起势。 */
 export const PASSIVE_CARRY: readonly (readonly [number, number])[] = [[8, 5], [5, 3], [3, 1]];
 export function passiveCarryTier(peak: number) {
@@ -427,7 +430,8 @@ function migrateRun(value: unknown): RunState | undefined {
     [report.elapsedMs, report.voidedMilli, report.timeFullDantianMs, report.redCount,
       report.redTotalMs, report.missedLockMs].every(n => integer(n)) && integer(report.clouds, 0, P.CLOUDS_MAX) &&
     [report.passiveTierTotal, report.passivePulses].every(n => n === undefined || integer(n)) &&
-    (report.redSealSlots === undefined || integer(report.redSealSlots, 0, SLOT_INDICES.length)))) return;
+    (report.redSealSlots === undefined || integer(report.redSealSlots, 0, SLOT_INDICES.length)) &&
+    (report.gateFloorHit === undefined || report.gateFloorHit === true))) return;
   const frame = value.frame;
   let entered = 0;
   let lastFrame = 0;
@@ -805,7 +809,7 @@ export class Run {
   }
 
   private startBattle(node: RunNode) {
-    const spec = battleSpec(node, this.tribulationPressure);
+    const spec = battleSpec(node, this.tribulationPressure, this.state.isFirstRunCurated);
     if (!spec) return false;
     const s = this.state;
     this.battleStartStreams = { ...s.rngStreams };
@@ -826,6 +830,8 @@ export class Run {
       gateHp: s.gateHp, gateMaxHp: s.gateMaxHp, preStakedStones: s.carryOver.preStakedStones,
       shield: isFirstBattle && s.omenId === 'shouzhuo' ? 2 : 0,
       suppressStones: s.actIndex === 1 && s.omenId === 'shouzhuo',
+      // 首局首场保底：山门最低留 1，不会战败。
+      ...(s.isFirstRunCurated && isFirstBattle ? { gateFloor: FIRST_FIGHT_GATE_FLOOR } : {}),
     });
     s.carryOver.puzzleLockActive = this.battle.wheel.puzzleLockActive;
     return true;
@@ -1001,7 +1007,7 @@ export class Run {
       this.settle(false, outcome);
       return;
     }
-    if (node.kind === 'elite') this.changeStones(80);
+    if (node.kind === 'elite') this.changeStones(ELITE_STONES);
     if (node.id === 'n12_tribulation') {
       this.settle(true, outcome);
       return;
@@ -1069,7 +1075,11 @@ export class Run {
    *  Returns undefined when the wheel cannot accept it without displacing an item (caller banks into bag). */
   defaultSlotFor(offer: Offer): SlotIndex | undefined {
     if (offer.kind === 'art' && !offer.upgrade) {
-      return this.state.slots.find(slot => !slot.art && this.canEquipArt(offer.id, slot.index))?.index;
+      // 优先落在主自动法宝的空邻位（吃得到溢渡、一格就拨得到），其次才是其余空槽。
+      const slots = this.state.slots;
+      const main = slots.find(slot => slot.art && ART[slot.art].kind === 'auto' && !ART[slot.art].conduit)?.index ?? 0;
+      const order = [1, -1, 2, -2, 0].map(offset => wrapSlot(main + offset));
+      return order.find(index => !slots[index].art && this.canEquipArt(offer.id, index));
     }
     if (offer.kind === 'mod') {
       return this.state.slots.find(slot => !!slot.art && !slot.mod && this.canEquipMod(offer.id, slot.index))?.index;

@@ -110,27 +110,27 @@ test('duplicates raise the equipped tier twice without a target and a full artif
 test('banking and swapping keep the tier of the artifact, including a passive', () => {
   const storage = new Map();
   const run = opening(4, storage);
-  // Picking a new artifact without a slot auto-equips into the first empty wheel slot.
+  // Picking a new artifact without a slot auto-equips into the empty slot next to the main automatic artifact.
   take(run, 1);
-  assert.equal(run.state.slots[2].art, 'fire');
-  assert.equal(run.state.slots[2].maxTier, 1);
+  assert.equal(run.state.slots[4].art, 'fire');
+  assert.equal(run.state.slots[4].maxTier, 1);
   assert.equal(run.state.artTiers.fire, 1);
   assert.deepEqual(run.state.bagArtifacts, []);
   win(run, 'n2a_crowTide');
   const passive = run.state.offers.findIndex(o => o.kind === 'art' && isPassiveArt(o.id));
   const passiveId = run.state.offers[passive].id;
   take(run, passive);
-  assert.equal(run.state.slots[3].art, passiveId);
-  assert.equal(run.state.slots[3].maxTier, 3);
-  enter(run, 'a1_forge');
-  event(run, 'hone', 2);
-  assert.equal(run.state.slots[2].maxTier, 2);
-  assert.equal(run.state.slots[2].honed, false);
-  act(run, 'unequip', { kind: 'art', slotIdx: 3 });
-  assert.deepEqual(run.state.bagArtifacts, [passiveId]);
-  act(run, 'equip', { kind: 'art', index: 0, slotIdx: 2 });
   assert.equal(run.state.slots[2].art, passiveId);
   assert.equal(run.state.slots[2].maxTier, 3);
+  enter(run, 'a1_forge');
+  event(run, 'hone', 4);
+  assert.equal(run.state.slots[4].maxTier, 2);
+  assert.equal(run.state.slots[4].honed, false);
+  act(run, 'unequip', { kind: 'art', slotIdx: 2 });
+  assert.deepEqual(run.state.bagArtifacts, [passiveId]);
+  act(run, 'equip', { kind: 'art', index: 0, slotIdx: 4 });
+  assert.equal(run.state.slots[4].art, passiveId);
+  assert.equal(run.state.slots[4].maxTier, 3);
   assert.equal(run.state.artTiers.fire, 2);
   assert.deepEqual(run.state.bagArtifacts, ['fire']);
   const restored = resume(run, storage);
@@ -149,7 +149,7 @@ test('unpinned market purchases auto-equip onto empty legal slots and cleanly ba
   if (artIdx >= 0) {
     const artId = run.state.offers[artIdx].id;
     act(run, 'buy', { index: artIdx });
-    assert.equal(run.state.slots[2].art, artId);
+    assert.equal(run.state.slots[4].art, artId);
     assert.deepEqual(run.state.bagArtifacts, []);
     resume(run, storage);
   }
@@ -163,20 +163,20 @@ test('unpinned market purchases auto-equip onto empty legal slots and cleanly ba
     { kind: 'mod', id: 'breaker', resonance: [] },
   ];
   act(sim, 'buy', { index: 0 });
-  assert.equal(sim.state.slots[2].art, 'fire');
+  assert.equal(sim.state.slots[4].art, 'fire');
   assert.deepEqual(sim.state.bagArtifacts, []);
   // Mods mount onto equipped weapons without mods first, never empty weaponless slots.
   act(sim, 'buy', { index: 0 });
   assert.equal(sim.state.slots[0].mod, 'swift');
   assert.deepEqual(sim.state.bagMods, []);
   sim.state.slots[1].mod = 'retain';
-  sim.state.slots[2].mod = 'ward';
+  sim.state.slots[4].mod = 'ward';
   act(sim, 'buy', { index: 0 });
   assert.equal(sim.state.slots[3].mod, null);
   assert.deepEqual(sim.state.bagMods, ['breaker']);
   // When all 5 wheel slots are full, buying a new art goes cleanly into bagArtifacts without displacing slot 0.
-  sim.state.slots[3].art = 'bell';
-  sim.state.slots[4].art = 'pearl';
+  sim.state.slots[2].art = 'bell';
+  sim.state.slots[3].art = 'pearl';
   sim.state.artTiers.bell = 1;
   sim.state.artTiers.pearl = 1;
   sim.state.offers = [{ kind: 'art', id: 'stamp', resonance: [] }];
@@ -225,8 +225,15 @@ test('spring rolls once, restores the full charge and forwards the selected ulti
 
 test('the market can sell a spell and an upgrade together and both purchases resume and replay', () => {
   const storage = new Map();
-  const run = maxSword(2, storage);
-  enter(run, 'a1_market');
+  // 收紧后的经济里，第一幕坊市的灵石只够买一件：到第二幕坊市才凑得齐一门绝技加一次升阶。
+  const run = maxSword(4, storage);
+  enter(run, 'a1_spring');
+  event(run, 'restFill');
+  for (const node of ['n4_mountainLord', 'a2_pass']) {
+    win(run, node);
+    act(run, 'skip');
+  }
+  enter(run, 'a2_market');
   const { state: s } = run;
   const spell = s.offers.find(o => o.kind === 'ult');
   assert.ok(spell && spell.id !== s.ultId);
@@ -236,12 +243,13 @@ test('the market can sell a spell and an upgrade together and both purchases res
   act(run, 'buy', { index: s.offers.indexOf(spell) });
   assert.equal(s.carryOver.dantianChargeMilli, Math.max(charge, P.DANTIAN_CAP / 2));
   assert.equal(s.ultId, spell.id);
+  const tier = s.artTiers.greatsword ?? 1;
   act(run, 'buy', { index: s.offers.findIndex(o => o.upgrade) });
-  assert.equal(s.artTiers.greatsword, 2);
+  assert.equal(s.artTiers.greatsword, tier + 1);
   assert.equal(s.spiritStones, before - PRICES.ult - PRICES.art);
   const restored = resume(run, storage);
   event(restored, 'leave');
-  enter(restored, 'n4_mountainLord');
+  enter(restored, 'a2_tide');
   assert.equal(restored.battle.wheel.ultId, spell.id);
   resume(restored, storage);
 });

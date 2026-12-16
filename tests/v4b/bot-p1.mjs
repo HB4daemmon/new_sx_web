@@ -2,7 +2,9 @@ import { pathToFileURL } from 'node:url';
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { createStreams, random } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
-import { slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
+import { slotCap, tierOf, tierStep, wrapSlot } from '../../build/v4b/core/slots.js';
+import { ART } from '../../build/v4b/core/content.js';
+import { createProfile } from '../../build/v4b/core/profile.js';
 
 function rotate(run, target) {
   if (!run.battle) return;
@@ -13,55 +15,107 @@ function rotate(run, target) {
   run.apply({ op: 'drag', dir, teethPassed: dir === 1 ? clockwise : 5 - clockwise, targetSlotIdx: target });
 }
 
-export function fight(run) {
+const BOSSES = ['boss', 'caveKing', 'heartDemon'];
+/** 轮转打法当前在喂谁：主武器还是红封。 */
+const feeding = new WeakMap();
+const tap = (run, command) => run.battle && !run.battle.outcome && run.apply(command);
+
+function heartTap(run) {
+  const { battle } = run;
+  const demon = battle.enemies.find(enemy => enemy.kind === 'heartDemon');
+  if (demon && battle.wheel.puzzleLockActive && demon.breakUntil > battle.elapsedMs) tap(run, { op: 'tap_enemy', enemyUid: demon.uid });
+}
+
+/** 轮转打法：喂红封、留阶等首领读条、按场面换主武器；`mark` 时手动点名首领。 */
+export function fight(run, { mark = true } = {}) {
   const { battle } = run;
   const wheel = battle.wheel;
   // A boss kill routs the field and ends the battle inside any command: stop issuing orders then.
   const act = command => run.battle === battle && !battle.outcome && run.apply(command);
   const red = wheel.slots.find(slot => slot.art === 'greatsword');
   // 判断是否留红封，选敌由战斗系统完成。
-  const elites = battle.enemies.filter(enemy => ['banner', 'golem', 'boss', 'caveKing', 'heartDemon'].includes(enemy.kind));
+  const elites = battle.enemies.filter(enemy => ['banner', 'golem', ...BOSSES].includes(enemy.kind));
   const elite = elites.find(enemy => enemy.kind === 'banner') ??
     elites.find(enemy => enemy.breakUntil > battle.elapsedMs) ?? elites[0];
   const cloud = battle.clouds.find(item => item.status === 'gathering' &&
     item.strikeMs - battle.elapsedMs < 3200 && item.strikeMs > battle.elapsedMs);
-  if (elite?.kind === 'heartDemon' && wheel.puzzleLockActive && elite.breakUntil > battle.elapsedMs) {
-    act({ op: 'tap_enemy', enemyUid: elite.uid });
+  heartTap(run);
+  const boss = battle.enemies.find(enemy => BOSSES.includes(enemy.kind));
+  if (mark && run.battle === battle && !battle.outcome && !wheel.puzzleLockActive) {
+    // 首领战里自动选敌会盯着首领：有杂兵过了半场就点名最靠前的那只，否则点名首领吃增伤。
+    const front = boss && battle.enemies.filter(enemy => enemy.z > .5 && !BOSSES.includes(enemy.kind) && enemy.armor === 0)
+      .sort((a, b) => b.z - a.z || a.uid - b.uid)[0];
+    const wanted = front?.uid ?? boss?.uid ?? null;
+    if (wanted !== battle.markedUid && battle.cloudLock === null) act({ op: 'tap_enemy', enemyUid: wanted });
   }
   if (wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });
-  if (red && wheel.canRelease(red.index) && (battle.breakWindow || (!elite && battle.enemies.length >= 4) ||
-      (elite && elite.breakUntil === 0 && elite.nextActionMs - battle.elapsedMs > 1900))) {
-    act({ op: 'tap_slot', slotIdx: red.index });
-  }
+  const tier = red ? tierOf(red) : 0;
+  const full = red && tier >= red.maxTier;
+  // 首领读条要两阶才断得了（上限一阶的红封一阶即可）：读条前留阶，不够就继续喂。
+  const need = Math.min(2, red?.maxTier ?? 3);
+  const now = battle.elapsedMs;
+  const bossCasting = boss && boss.breakUntil > now;
+  const bossSoon = boss && !bossCasting && boss.nextActionMs - now < 2500;
+  const eliteCasting = battle.enemies.some(enemy => enemy.breakUntil > now && !BOSSES.includes(enemy.kind));
+  const armored = elite && elite.armor > 0 && elite.hitShield === 0;
+  const release = bossCasting ? tier >= need : eliteCasting ? true : bossSoon ? false :
+    full ? ((!elite && battle.enemies.length >= 4) || (elite && elite.breakUntil === 0 && elite.nextActionMs - now > 1900)) :
+    !!armored; // 没蓄满也先放一阶把重甲敲开
+  if (red && wheel.canRelease(red.index) && release) act({ op: 'tap_slot', slotIdx: red.index });
   if (run.battle !== battle || battle.outcome) return;
-  const holdRed = red && !wheel.canRelease(red.index) &&
+  // 主武器离顶会慢慢转空：掉到一阶以下就拨回去喂满，再去喂红封（转起一件再喂下一件）。
+  const crowd = battle.enemies.filter(enemy => enemy.z > 0.28).length >= 4;
+  const main = wheel.slots.find(slot => slot.art === (crowd ? 'fire' : 'sword')) ?? wheel.slots.find(slot => slot.art === 'sword') ??
+    wheel.slots.find(slot => slot.art);
+  const sword = wheel.slots.find(slot => slot.art === 'sword') ?? main;
+  if (sword && sword.chargeMilli < tierStep(sword)) feeding.set(battle, 'main');
+  else if (sword && sword.chargeMilli >= slotCap(sword)) feeding.set(battle, 'red');
+  const mustBreak = red && bossCasting && tier < need;
+  const holdRed = red && !full && (mustBreak || feeding.get(battle) !== 'main') &&
     (elite || ['elite', 'boss'].includes(run.currentNode.kind)) && !cloud;
-  if (holdRed && (!battle.enemies.some(enemy => enemy.z > 0.83 && enemy.armor === 0) || elite?.z > 0.8)) {
+  if (holdRed && (mustBreak || !battle.enemies.some(enemy => enemy.z > 0.83 && enemy.armor === 0) || elite?.z > 0.8)) {
     rotate(run, red.index);
-  } else {
-    const art = battle.enemies.filter(enemy => enemy.z > 0.28).length >= 4 ? 'fire' : 'sword';
-    const target = wheel.slots.find(slot => slot.art === art) ?? wheel.slots.find(slot => slot.art);
-    if (target) rotate(run, target.index);
-  }
+  } else if (main) rotate(run, feeding.get(battle) === 'main' && sword ? sword.index : main.index);
   if (red && wheel.pipePending && !wheel.puzzleLockActive && red.chargeMilli < slotCap(red)) {
     act({ op: 'tap_slot', slotIdx: red.index });
   }
   if (run.battle === battle) run.step(0.25);
 }
 
-export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, style = 'rotation' } = {}) {
+/** 亮了就点：任何放得出的红封都点，绝技满了就放。 */
+function tapReady(run) {
+  const { battle } = run;
+  const wheel = battle.wheel;
+  if (wheel.canUseUltimate && battle.enemies.length >= 2) tap(run, { op: 'tap_dantian' });
+  for (const slot of wheel.slots) {
+    if (run.battle !== battle || battle.outcome) return;
+    if (wheel.canRelease(slot.index)) run.apply({ op: 'tap_slot', slotIdx: slot.index });
+  }
+}
+
+/**
+ * 输入风格：idle 完全不操作；park 停盘不拨、亮了就点；light 偶尔拨一下、亮了就点；
+ * random 乱拨；rotation 有章法地轮转。
+ * `offers: 'skip'` 跳过所有奖励；`route: 'dodge'` 走最少战斗路线；`profile` 传入老玩家档（非首局）。
+ */
+export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, profile, style = 'rotation',
+  offers = 'bot', route = 'bot', mark = true } = {}) {
   // The input generator has its own stream so random gestures never reroll game outcomes.
   const inputs = createStreams(seed);
   let pulse = 0;
-  const run = new Run(seed, { storage });
+  const run = new Run(seed, { storage, profile });
   const milestones = [];
-  for (let i = 0; i < 2400 && run.state.phase !== 'settlement'; i++) {
+  for (let i = 0; i < 4000 && run.state.phase !== 'settlement'; i++) {
     const { phase } = run.state;
-    if (phase === 'starter') {
+    if (phase === 'lot') {
+      run.apply({ op: 'draw_lot' });
+    } else if (phase === 'starter') {
       run.apply({ op: 'choose_starter', art: 'sword' });
     } else if (phase === 'map') {
       const available = run.availableNodes;
-      const target = available.find(node => node.id === (bats ? 'n1_batRaid' : 'n1_firstFight')) ??
+      const venue = node => !['battle', 'elite', 'boss'].includes(node.kind);
+      const target = route === 'dodge' ? available.find(venue) ?? available[0] :
+        available.find(node => node.id === (bats ? 'n1_batRaid' : 'n1_firstFight')) ??
         available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
         available.find(node => node.id === 'n10_heartDemon') ??
         available.find(node => node.kind === 'ruins' || node.kind === 'spring') ?? available[0];
@@ -74,17 +128,24 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
       if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {
       const first = run.currentNode.step === 1;
-      const index = run.state.offers.findIndex(offer => first ? offer.id === 'fire' :
-        ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id));
-      run.apply(index < 0 ? { op: 'skip' } : { op: 'choose_offer', index, slotIdx: first ? 2 : undefined });
+      const list = run.state.offers;
+      // 首局沿用固定的教学拿法；第二趟起奖励池不固定：首战先补一件自动法宝，之后按「升阶 > 奇珍 > 新法宝 > 灵纹」拿。
+      const index = offers === 'skip' ? -1 : run.state.isFirstRunCurated ?
+        list.findIndex(offer => first ? offer.id === 'fire' : ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id)) :
+        [first ? list.findIndex(o => o.kind === 'art' && !o.upgrade && ART[o.id].kind === 'auto' && !ART[o.id].conduit) : -1,
+          list.findIndex(o => o.kind === 'art' && o.upgrade), list.findIndex(o => o.kind === 'relic'),
+          list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod')].find(i => i >= 0) ?? -1;
+      // 不指定槽位：新法宝按默认落位进主武器的空邻位。
+      if (index < 0 || !run.apply({ op: 'choose_offer', index })) run.apply({ op: 'skip' });
     } else if (phase === 'battle') {
-      if (style === 'rotation') fight(run);
+      if (style === 'rotation') fight(run, { mark });
       else {
         const wheel = run.battle.wheel;
-        const occupied = wheel.slots[2].art ? 3 : 2;
-        if (style === 'random' && pulse % 8 === 0) rotate(run, Math.floor(random(inputs, 'combatStream') * occupied));
-        if (style === 'light' && pulse % 32 === 0) rotate(run, wheel.top === 0 ? 1 : 0);
-        if (run.battle && style !== 'idle' && pulse % 8 === 0 && wheel.canRelease(1)) run.apply({ op: 'tap_slot', slotIdx: 1 });
+        const occupied = wheel.slots.filter(slot => slot.art).map(slot => slot.index);
+        if (style !== 'idle') heartTap(run);
+        if (style === 'random' && pulse % 8 === 0) rotate(run, occupied[Math.floor(random(inputs, 'combatStream') * occupied.length)]);
+        if (style === 'light' && pulse % 32 === 0) rotate(run, occupied[(occupied.indexOf(wheel.top) + 1) % occupied.length]);
+        if (run.battle && (style === 'park' || (style !== 'idle' && pulse % 4 === 0))) tapReady(run);
         if (run.battle) run.step(.25);
         pulse++;
       }
@@ -96,23 +157,53 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
   return { run, milestones };
 }
 
-// Run the same first-run routes, event choices and reward priorities with four input policies.
+/** 已通关过一趟的档案：第二趟起的难度档。 */
+export function veteranProfile() {
+  return { ...createProfile(), totalRuns: 1 };
+}
+
+export function summarize(states) {
+  const count = states.length;
+  const mean = read => states.reduce((sum, state) => sum + read(state), 0) / count;
+  const reports = states.flatMap(state => state.battleReports.map(report =>
+    ({ ...report, kind: state.actGraph.find(node => node.id === report.node).kind })));
+  const median = list => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)] ?? 0;
+  const seconds = kind => median(reports.filter(report => report.kind === kind).map(report => report.elapsedMs)) / 1000;
+  const normal = reports.filter(report => report.kind === 'battle');
+  return {
+    wins: states.filter(state => state.settlement?.won).length, count,
+    gateHp: mean(state => state.gateHp),
+    wallLost: mean(state => state.battleReports.reduce((sum, battle) => sum + battle.wallLost, 0)),
+    nodes: mean(state => state.visitedNodeIds.length),
+    battleSeconds: mean(state => state.battleReports.reduce((sum, battle) => sum + battle.elapsedMs, 0)) / 1000,
+    stones: mean(state => state.spiritStones),
+    normalSeconds: seconds('battle'), bossSeconds: seconds('boss'),
+    idle: normal.reduce((n, r) => n + r.idleMs, 0) / Math.max(1, normal.reduce((n, r) => n + r.elapsedMs, 0)),
+    fallen: [1, 2, 3].map(act => states.filter(state => !state.settlement?.won && state.actIndex === act).length),
+    peakAlive: Math.max(0, ...reports.map(report => report.peakAlive ?? 0)),
+  };
+}
+
+// Run the same routes, event choices and reward priorities with each input policy.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const count = 24;
-  for (const style of ['idle', 'light', 'random', 'rotation']) {
-    const runs = Array.from({ length: count }, (_, i) => {
-      const { run } = playFirstRun(i + 1, { style });
+  const count = Number(process.argv[2] ?? 24);
+  const line = (label, options) => {
+    const states = Array.from({ length: count }, (_, i) => {
+      const { run } = playFirstRun(i + 1, options);
       run.drainLedgers().forEach(assertLedger);
       return run.state;
     });
-    const mean = read => (runs.reduce((sum, state) => sum + read(state), 0) / count).toFixed(2);
-    const wins = runs.filter(state => state.settlement?.won).length;
-    const lost = mean(state => state.battleReports.reduce((sum, battle) => sum + battle.wallLost, 0));
-    const normal = runs.flatMap(state => state.battleReports.filter(report =>
-      state.actGraph.find(node => node.id === report.node).kind === 'battle'));
-    const idle = 100 * normal.reduce((n, r) => n + r.idleMs, 0) / Math.max(1, normal.reduce((n, r) => n + r.elapsedMs, 0));
-    const fallen = [1, 2, 3].map(act => runs.filter(state => !state.settlement?.won && state.actIndex === act).length);
-    console.log(`${style}: ${wins}/${count} clears, mean gate HP ${mean(s => s.gateHp)}, damage before healing ${lost}, ` +
-      `mean nodes ${mean(s => s.visitedNodeIds.length)}, defeats by act ${fallen.join('/')}, normal-fight idle ${idle.toFixed(1)}%`);
+    const r = summarize(states);
+    console.log(`${label.padEnd(22)} ${String(r.wins).padStart(2)}/${count} clears, end HP ${r.gateHp.toFixed(1).padStart(5)}, damage ${r.wallLost.toFixed(1).padStart(6)}, ` +
+      `nodes ${r.nodes.toFixed(1).padStart(4)}, battle time ${r.battleSeconds.toFixed(0).padStart(3)}s, median fight ${r.normalSeconds.toFixed(1)}s / boss ${r.bossSeconds.toFixed(1)}s, ` +
+      `stones ${r.stones.toFixed(0).padStart(4)}, defeats by act ${r.fallen.join('/')}, idle ${(100 * r.idle).toFixed(1)}%, peak alive ${r.peakAlive}`);
+  };
+  for (const [name, extra] of [['首局', {}], ['第二趟起', { profile: veteranProfile() }]]) {
+    console.log(`== ${name} ==`);
+    for (const style of ['idle', 'park', 'light', 'random', 'rotation']) line(style, { style, ...extra });
+    line('rotation 不点名', { style: 'rotation', mark: false, ...extra });
+    line('rotation 全跳过奖励', { style: 'rotation', offers: 'skip', ...extra });
+    line('park 全跳过奖励', { style: 'park', offers: 'skip', ...extra });
+    line('rotation 最少战斗', { style: 'rotation', route: 'dodge', ...extra });
   }
 }

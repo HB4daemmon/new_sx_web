@@ -29,6 +29,8 @@ export interface BattleReport {
   /** Sum of the equipped passive's tier over every pulse, and the pulse count (passive battles only). */
   passiveTierTotal?: number;
   passivePulses?: number;
+  /** 首局首场保底生效过（界面可据此提示）。 */
+  gateFloorHit?: boolean;
 }
 
 const round = (n: number) => Math.round(n * 10) / 10;

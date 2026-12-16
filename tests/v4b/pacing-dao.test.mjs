@@ -1,7 +1,7 @@
 // 战斗节奏大修（动态清波、Boss 死即胜、无罚站）与终局「问道试剑」60 秒打榜。只跑无头内核。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Battle, PACE_LEAD_MS, PACE_STONES } from '../../build/v4b/core/battle.js';
+import { Battle, KILL_STONES, PACE_LEAD_MS, PACE_STONES } from '../../build/v4b/core/battle.js';
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { DAO_BOARD_MAX, DAO_MS, DAO_RANKS, daoRank } from '../../build/v4b/core/dao.js';
 import { DaoRun } from '../../build/v4b/core/dao-run.js';
@@ -52,7 +52,7 @@ test('dynamic wave pacing: a cleared field pulls the next wave to +800 ms with a
   assert.deepEqual(advance, { type: 'waveAdvance', wave: 2, stones: PACE_STONES });
   const cleared = battle.elapsedMs;
   assert.ok(cleared < 3000);
-  assert.equal(battle.stonesEarned, 2 + PACE_STONES);
+  assert.equal(battle.stonesEarned, KILL_STONES.minion + PACE_STONES);
   assert.ok(battle.stats.pacedMs > 15_000);
   for (let i = 0; i < PACE_LEAD_MS / 10; i++) battle.advanceFrame();
   assert.equal(battle.waveCurrent, 2);

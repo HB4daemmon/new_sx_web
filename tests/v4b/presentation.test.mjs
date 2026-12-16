@@ -563,9 +563,9 @@ test('clay interpolates live charge and entrance without changing combat or repl
     run.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
     run.step(.15);
     draw(.125);
-    assert.equal(sword.shown, 5400);
+    assert.equal(sword.shown, 5800);
     draw(.125);
-    assert.equal(sword.shown, 4800);
+    assert.equal(sword.shown, 5600);
     view.destroy();
   } finally {
     DOMAdapter.set(adapter);
@@ -1138,7 +1138,7 @@ test('summoned squads pop in from zero through rune portals, staggered, with pre
     battle.castBossSkill(boss, 'rockFortify');
     assert.equal(stateHash(battle.snapshot()), stateHash(plain.snapshot()), 'metadata never touches the simulation');
     const spawns = battle.events.filter(event => event.type === 'spawn');
-    assert.equal(spawns.length, 5);
+    assert.equal(spawns.length, 4);
     for (const event of spawns) assert.deepEqual([event.source, event.summonerUid, event.skill], ['boss', boss.uid, 'rockFortify']);
     const summoned = spawns.map(event => battle.enemies.find(enemy => enemy.uid === event.uid));
     assert.ok(summoned.some(enemy => enemy.z >= .06), 'squads can land deep in the field');
@@ -1150,7 +1150,7 @@ test('summoned squads pop in from zero through rune portals, staggered, with pre
     assert.ok(entrances.every(e => e < .2), 'no arrival skips its entrance');
     for (let i = 1; i < entrances.length; i++) assert.ok(entrances[i] < entrances[i - 1], 'squad members land one after another');
     assert.ok(summoned.every(enemy => view.foes.get(enemy.uid).sprite.alpha < 1));
-    assert.equal(view.portals.length, 5);
+    assert.equal(view.portals.length, 4);
     for (let i = 0; i < 40; i++) draw(1 / 60);
     assert.ok(summoned.every(enemy => view.foes.get(enemy.uid).entrance === 1 && view.foes.get(enemy.uid).sprite.alpha === 1));
     draw(.5);

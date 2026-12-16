@@ -148,6 +148,8 @@ export interface WheelSetup {
   emberPoolMilli?: number;
   abacusMilli?: number;
   mainProjectiles?: number;
+  /** 夹具用：溢渡按理想管道结算（效率 100%，空槽照收），只验证分配算术的账本夹具才开。 */
+  idealOverflow?: boolean;
 }
 
 interface CastSnapshot {
@@ -165,6 +167,7 @@ export class Wheel {
   readonly relics: RelicStacks;
   readonly bridgeTarget?: SlotIndex;
   readonly redSealOverflowBias: boolean;
+  private readonly idealOverflow: boolean;
   top: SlotIndex;
   lastPlayerDir: 0 | 1 | -1;
   dantianMilli: number;
@@ -194,6 +197,10 @@ export class Wheel {
   private issuanceWindow = 0;
   private nextCausalId = 1;
   private readonly delayed: ScheduledCast[] = [];
+  /** 每槽最近一次自动出手的拍号（拨盘即时出手的限流依据）。 */
+  private readonly lastAutoCast = [-1_000, -1_000, -1_000, -1_000, -1_000];
+  /** 拨盘即时出手预支了一次节拍出手：到 untilTick 为止，该槽或顶位的下一次到点出手作废。 */
+  private instantDebt: { slotIdx: SlotIndex; untilTick: number } | null = null;
   /** Last reported passive tier per slot, so every rise or drop is announced exactly once. */
   private readonly passiveSeen: number[] = [];
   events: BusEvent[] = [];
@@ -209,6 +216,7 @@ export class Wheel {
     this.relics = { ...setup.relics };
     this.bridgeTarget = setup.bridgeTarget;
     this.redSealOverflowBias = setup.redSealOverflowBias ?? false;
+    this.idealOverflow = setup.idealOverflow ?? false;
     this.dantianMilli = setup.dantianMilli ?? 0;
     this.pipeMilli = setup.pipeMilli ?? 0;
     this.pipePending = this.pipeMilli > 0;
@@ -295,9 +303,16 @@ export class Wheel {
     };
   }
 
+  /** 红封已蓄满到本槽上限（满阶提示、镇碑满阶效果与旧 canRelease 语义）。 */
+  isFullSeal(index: SlotIndex) {
+    const slot = this.slots[index];
+    return this.kindOf(index) === 'manual' && tierOf(slot) >= slot.maxTier;
+  }
+
   canRelease(index: SlotIndex) {
     const slot = this.slots[index];
-    return index !== this.sealedSlot && this.kindOf(index) === 'manual' && tierOf(slot) >= slot.maxTier;
+    // 红封蓄到一阶就能放，按已蓄阶数结算并放空；憋到高阶收益超线性。
+    return index !== this.sealedSlot && this.kindOf(index) === 'manual' && tierOf(slot) >= 1;
   }
 
   get dantianTotalMilli() { return this.dantianMilli + this.pipeMilli; }
@@ -456,10 +471,31 @@ export class Wheel {
     for (const path of paths) this.emit({ type: 'onOverflowHop', ...path }, cause);
   }
 
+  /** 溢渡效率（百分比）：基础值加溢渡向奇珍。 */
+  get overflowEfficiency() {
+    if (this.idealOverflow) return 100;
+    const stacks = this.stacks('twinChannel') + this.stacks('chainClasp') + this.stacks('bridge');
+    return Math.min(100, P.OVERFLOW_EFFICIENCY_PERCENT + P.OVERFLOW_EFFICIENCY_PER_RELIC * stacks);
+  }
+
+  /** 空槽不接溢渡：它的份额让给其余有法宝的去向；都空则整股作废。 */
+  private overflowShares(shares: readonly (readonly [SlotIndex, number])[]) {
+    if (this.idealOverflow) return shares;
+    const live = shares.filter(([index]) => this.slots[index].art);
+    if (!live.length || live.length === shares.length) return live;
+    const total = live.reduce((sum, [, percent]) => sum + percent, 0);
+    let rest = 100;
+    return live.map(([index, percent], i) => {
+      const share = i === live.length - 1 ? rest : Math.round(percent * 100 / total);
+      rest -= share;
+      return [index, share] as const;
+    });
+  }
+
   private distribute(record: Transfer, shares: readonly (readonly [SlotIndex, number])[], amount: number,
     origin: SlotIndex, pillCredit?: number[]) {
     const paths: OverflowHop[] = [];
-    if (!amount) return paths;
+    if (!amount || !shares.length) return paths;
     const maxHops = this.realm === 'lianqi' ? 0 : this.stacks('chainClasp');
     const cap = (index: SlotIndex) => index === this.sealedSlot ? 0 : slotCap(this.slots[index]);
     const receive = (from: SlotIndex, to: SlotIndex, remaining: number, hop: number) => {
@@ -482,7 +518,7 @@ export class Wheel {
         for (let distance = 1; distance < 5; distance++) {
           const candidate = wrapSlot(index + distance);
           const target = this.slots[candidate];
-          if (!seen.has(candidate) && target.chargeMilli < cap(candidate) &&
+          if (!seen.has(candidate) && (target.art || this.idealOverflow) && target.chargeMilli < cap(candidate) &&
               tierOf(target) !== tierOf(this.slots[index])) {
             next = candidate;
             break;
@@ -623,8 +659,8 @@ export class Wheel {
       const side = bridge ? 35 : 50;
       const bias = this.redSealOverflowBias ?
         (Number(this.kindOf(left) === 'manual') - Number(this.kindOf(right) === 'manual')) * 10 : 0;
-      const shares = bridge ? [[left, side + bias], [right, side - bias], [bound, 30]] as const :
-        [[left, side + bias], [right, side - bias]] as const;
+      const shares = this.overflowShares(bridge ? [[left, side + bias], [right, side - bias], [bound, 30]] :
+        [[left, side + bias], [right, side - bias]]);
       const firstSip = this.awaitingSpill && !this.puzzleLockActive ?
         Math.min(excess, P.DANTIAN_CAP - this.dantianTotalMilli) : 0;
       if (firstSip) {
@@ -634,7 +670,11 @@ export class Wheel {
         this.receipt(record, 'pipe', firstSip);
       }
       const voidBefore = record.voided - (excess - firstSip);
-      const paths = this.distribute(record, shares, excess - firstSip, this.top, pillCredit);
+      // 溢渡效率：只有一部分到得了邻位，余量留在 voided 账上，并记在首条路径上供表现层读取。
+      const routed = Math.floor((excess - firstSip) * this.overflowEfficiency / 100);
+      const paths = this.distribute(record, shares, routed, this.top, pillCredit);
+      const leaked = excess - firstSip - routed;
+      if (leaked && paths.length) paths[0].voidedMilli += leaked;
       if (firstSip) paths.unshift(this.overflowHop(this.top, 'pipe', firstSip));
       if (this.bodyId === 'sanxiu' && this.realm !== 'lianqi' && !this.puzzleLockActive) {
         const microflow = Math.min(Math.floor(excess * P.SANXIU_OVERFLOW_RECLAIM_PERCENT / 100), record.voided - voidBefore,
@@ -899,10 +939,16 @@ export class Wheel {
       const pipe = slot.art === 'pipe';
       const canPump = slot.siphonPulseCount > pumpCount && slot.siphonPulseCount >= 12 && slot.siphonPulseCount % 4 === 0;
       const interval = P.AUTO_FIRE_INTERVAL_PULSES / this.autoSpeedMult;
-      if (pipe ? canPump : slot.autoPulses % interval === 0) {
+      const due = pipe ? canPump : slot.autoPulses % interval === 0;
+      const debt = this.instantDebt;
+      if (debt && this.tick > debt.untilTick) this.instantDebt = null;
+      const owed = due && !pipe && this.instantDebt && (index === this.instantDebt.slotIdx || index === this.top);
+      if (owed) this.instantDebt = null; // 这一拍已被拨盘即时出手预支
+      if (due && !owed) {
+        if (index !== this.sealedSlot) this.lastAutoCast[index] = this.tick;
         this.cast(index, 'auto_base', cause, pipe ? (slot.maxTier ?? 3) : tierOf(slot));
-      } else if (slot.art === 'sword' && index === this.top && slot.autoPulses > 1 && index !== this.sealedSlot) {
-        // 两拍起手后，坐顶每拍出剑。间拍追剑不消耗投影、不重复触发主弹计数与被动。
+      } else if (slot.art === 'sword' && slot.autoPulses > 1 && index !== this.sealedSlot) {
+        // 两拍起手后每拍出剑，离顶续转时照常追剑。间拍追剑不消耗投影、不重复触发主弹计数与被动。
         this.emit({ type: 'onSwordVolley', slotIdx: index, tier: tierOf(slot), zoneBp: this.castZone(index, 'auto_base', 'sword') }, cause);
       }
     }
@@ -926,6 +972,23 @@ export class Wheel {
       slot.passiveGraceArmed = ALL_GRACE_ARMED;
       slot.passiveGraceTicks = 0;
     }
+  }
+
+  /**
+   * 拨盘即时出手：新顶位是会出手的自动法宝、且近一个出手间隔内没出过手时，落位当拍就出手并重新计拍。
+   * 这一下是预支而非白送：到下一个间隔为止，该槽或顶位的下一次到点出手作废，且欠账未清前不再预支，
+   * 所以来回拨动的总出手数不会高于停在原位的基线。
+   */
+  private instantFire(index: SlotIndex, cause: Causal) {
+    const slot = this.slots[index];
+    const interval = P.AUTO_FIRE_INTERVAL_PULSES;
+    if (this.kindOf(index) !== 'auto' || ART[slot.art!].conduit || index === this.sealedSlot) return;
+    if (this.instantDebt && this.tick > this.instantDebt.untilTick) this.instantDebt = null;
+    if (this.instantDebt || this.tick - this.lastAutoCast[index] < interval) return;
+    this.lastAutoCast[index] = this.tick;
+    this.instantDebt = { slotIdx: index, untilTick: this.tick + interval };
+    slot.autoPulses = interval;
+    this.cast(index, 'auto_base', cause, tierOf(slot));
   }
 
   private rotate(command: Extract<WheelCommand, { op: 'drag' }>, cause: Causal, elapsedMs: number) {
@@ -980,6 +1043,8 @@ export class Wheel {
       }
     }
     this.settleRises(before, cause);
+    // 引雷、鸣玉等随拨效果先结算，再让新顶位即时出手。
+    if (oldTop !== targetSlotIdx) this.instantFire(targetSlotIdx, cause);
   }
 
   private windThunder(command: Extract<WheelCommand, { op: 'drag' }>, elapsedMs: number) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Battle } from '../../build/v4b/core/battle.js';
+import { Battle, BOSS_SHOT, SEAL_PULSE_MS, STAMP_MEND, sealScale } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
 import { MOD_IDS } from '../../build/v4b/core/ids.js';
 import { battleSpec, createMap } from '../../build/v4b/core/map.js';
@@ -27,9 +27,9 @@ function audit(b) {
 }
 
 for (const [kind, stop, first, windup, projectile, count, damage, next, windup2, summons] of [
-  ['boss', .43, 'mountainWave', 2200, 'bossWave', 3, 8, 'rockFortify', 2000, ['fox', 'crow', 'crow', 'crow', 'crow']],
-  ['caveKing', .40, 'venomVolley', 2100, 'venom', 3, 13, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
-  ['heartDemon', .36, 'soulRend', 2000, 'soulOrb', 2, 16, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
+  ['boss', .43, 'mountainWave', 2200, 'bossWave', 3, BOSS_SHOT.mountainWave, 'rockFortify', 2000, ['crow', 'crow', 'crow', 'crow']],
+  ['caveKing', .40, 'venomVolley', 2100, 'venom', 3, BOSS_SHOT.venomVolley, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
+  ['heartDemon', .36, 'soulRend', 2000, 'soulOrb', 2, BOSS_SHOT.soulRend, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
 ]) {
   test(kind + ' stops, fires after the windup, returns after knockback and alternates skills', () => {
     const b = field([{}, full('greatsword')], { gateHp: 500, gateMaxHp: 500 });
@@ -112,18 +112,27 @@ test('blocked orbs inflict no debuff, sealed slots refuse overflow until the exa
     assert.equal(b.gateHp, 100);
     assert.deepEqual(b.debuffs, { erodeUntil: 0, sealedUntil: 0, sealedSlot: null });
   }
-  const b = field([{ art: 'greatsword', mod: 'breaker' }, { art: 'stamp' }]);
+  // 封脉封的是当前顶位：顶位红封点不动，拨开后它作为邻位也不接溢渡，直到解封那一帧。
+  const b = field([{ art: 'greatsword', mod: 'breaker' }, full('stamp')]);
   b.spawn('heartDemon', 0);
-  b.step(7.1);
-  assert.equal(b.debuffs.sealedSlot, 1);
-  const initial = b.wheel.slots[1].chargeMilli;
-  assert.ok(initial > 0 && initial < 36_000);
+  b.step(6);
+  tap(b);
+  b.step(1.1);
+  assert.equal(b.debuffs.sealedSlot, 0, 'the seal lands on the slot at the top');
+  assert.equal(b.debuffs.sealedUntil, 7100 + SEAL_PULSE_MS);
+  const initial = b.wheel.slots[0].chargeMilli;
+  assert.ok(initial >= 12_000 && initial < 36_000);
+  assert.equal(b.wheel.canRelease(0), false);
+  tap(b);
+  assert.equal(b.wheel.slots[0].chargeMilli, initial, 'a sealed seal cannot be released');
+  b.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
   b.step(3.49);
-  assert.equal(b.wheel.slots[1].chargeMilli, initial);
+  assert.equal(b.wheel.slots[0].chargeMilli, initial);
   b.advanceFrame();
   assert.equal(b.wheel.sealedSlot, null);
   b.step(.15);
-  assert.equal(b.wheel.slots[1].chargeMilli, initial + 1500);
+  // 满铜印每拍溢 3000，效率 50%，唯一有法宝的邻位全收。
+  assert.equal(b.wheel.slots[0].chargeMilli, initial + 1500);
   audit(b);
 });
 
@@ -133,21 +142,24 @@ test('every rune respects the unlocked cap, only retain keeps a tier after a man
     const w = new Wheel({ slots: [{ ...slot, chargeMilli: slot.chargeMilli - 1 }] });
     w.breakWindow = true;
     assert.equal(slotCap(slot), slot.chargeMilli);
-    assert.equal(w.canRelease(0), false);
+    assert.equal(w.isFullSeal(0), false);
+    // 任意阶可放：差一点满的二、三阶红封已经放得出，但还不算蓄满。
+    assert.equal(w.canRelease(0), n > 1);
     assertLedger(w.pulse());
     assert.equal(w.slots[0].chargeMilli, slot.chargeMilli);
     assert.equal(tierOf(w.slots[0]), n);
-    assert.ok(w.canRelease(0));
+    assert.ok(w.canRelease(0) && w.isFullSeal(0));
     w.breakWindow = false;
     const ledger = w.apply({ op: 'tap_slot', slotIdx: 0 });
     assertLedger(ledger);
     assert.equal(w.events.find(e => e.type === 'onCast').tier, n);
     const retained = mod === 'retain' ? (n > 1 ? tierStep(slot) : Math.floor(slot.chargeMilli / 2)) : 0;
     assert.equal(ledger.spent, slot.chargeMilli - retained);
-    assert.equal(w.canRelease(0), false);
+    assert.equal(w.canRelease(0), mod === 'retain' && n > 1, 'only a retained tier is releasable again');
+    assert.equal(w.isFullSeal(0), false);
   }
   assert.equal(slotCap({ mod: null }), 36_000);
-  assert.equal(slotCap({ ...passive('riverVase', 8), maxTier: 1 }), passiveCum(5, null));
+  assert.equal(slotCap({ ...passive('riverVase', 8), maxTier: 1 }), passiveCum(7, null));
 });
 
 function casting(b, kind = 'boss') {
@@ -267,7 +279,7 @@ test('bell slows, amplifies, shatters only close ordinary shots and grants at mo
   b.step(.1);
   near(fox.z, .51 + .14 * .55 * .1);
   tap(b, 1);
-  near(hits(b, 'greatsword')[0].damage, 145 * 1.45 * 1.15);
+  near(hits(b, 'greatsword')[0].damage, 145 * sealScale('greatsword', 3) * 1.15);
   assert.equal(b.shield, 0);
   for (let i = 0; i < 10; i++) b.pulse();
   assert.equal(b.shield, 2);
@@ -283,7 +295,7 @@ test('manual scaling: single heavy strike, cross-lane bolts, pearl freeze and di
     b.apply({ op: 'tap_enemy', enemyUid: null });
     tap(b);
     assert.equal(hits(b, 'greatsword').length, 1);
-    near(5000 - target.hp, 145 * [.72, 1.05, 1.45][tier - 1]);
+    near(5000 - target.hp, 145 * sealScale('greatsword', tier));
     near(target.z, .44);
     assert.equal(target.armor, 0);
     b.apply({ op: 'tap_enemy', enemyUid: null });
@@ -303,15 +315,16 @@ test('stamp buffs damage and inflow, heals and pushes nearby enemies, ladle spli
     const b = field([full('stamp', n), full('greatsword')], { gateHp: 20 });
     const fox = b.spawn('fox', 1, .65, 5000);
     tap(b);
-    const heal = [5, 8, 12][n - 1], dmgBp = [2000, 2800, 3500][n - 1];
+    const heal = STAMP_MEND.heal[n - 1], dmgBp = [2000, 2800, 3500][n - 1];
     near(fox.z, .51);
     assert.equal(b.gateHp, 20 + heal);
-    assert.equal(b.shield, n === 1 ? 1 : 2);
+    assert.equal(b.shield, STAMP_MEND.shield[n - 1]);
+    assert.deepEqual([STAMP_MEND.heal, STAMP_MEND.shield], [[2, 4, 6], [0, 1, 2]]);
     assert.ok(b.events.some(e => e.type === 'onEconomyOrHp' && e.resource === 'gateHp' && e.amount === heal));
     assert.ok(b.events.some(e => e.type === 'status' && e.kind === 'fury'));
     assert.deepEqual(b.buffs, { furyUntil: 2000 + 1000 * n, dmgBp, autoSpeedMult: 1, inflowBp: 2000 });
     tap(b, 1);
-    near(hits(b, 'greatsword')[0].damage, 145 * 1.45 * (1 + dmgBp / 10_000));
+    near(hits(b, 'greatsword')[0].damage, 145 * sealScale('greatsword', 3) * (1 + dmgBp / 10_000));
     b.pulse();
     assert.equal(b.wheel.slots[0].chargeMilli, 3600);
     b.step(n + 2);
@@ -426,7 +439,7 @@ test('passives add shock, eight-second healing, and lane or field-wide shield re
   tap(b);
   assert.equal(foe.shockUntil, 2000);
   tap(b, 2);
-  near(hits(b, 'greatsword')[1].damage, 145 * 1.45 * 1.2 * 1.4);
+  near(hits(b, 'greatsword')[1].damage, 145 * sealScale('greatsword', 3) * 1.2 * 1.6);
   audit(b);
   const vase = field([passive('riverVase', 8)], { gateHp: 80 });
   vase.step(7.99);
@@ -473,7 +486,7 @@ test('heart demon puzzle tap prevents the first volley, which otherwise lands at
     b.step(1.09);
     assert.equal(b.gateHp, 100);
     b.advanceFrame();
-    assert.equal(b.gateHp, tapped ? 100 : 68);
+    assert.equal(b.gateHp, tapped ? 100 : 100 - 2 * BOSS_SHOT.soulRend);
     audit(b);
   }
 });
