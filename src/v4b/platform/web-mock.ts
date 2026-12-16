@@ -92,6 +92,12 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
       return;
     }
     uiTouch = null;
+    // Cancelling touchstart also cancels the tap's click, and the switch-based tap haptic (browsers without
+    // navigator.vibrate) is armed by exactly that click. There a single touch away from the screen edges keeps its
+    // click: touch-action and the touchmove handler below still stop scrolling, and edge swipes stay cancelled here.
+    const touch = event.touches[0];
+    const edge = 24;
+    if (haptics.needsClick && event.touches.length === 1 && touch.clientX > edge && touch.clientX < window.innerWidth - edge) return;
     event.preventDefault();
   }, { passive: false });
   document.addEventListener('touchmove', event => {

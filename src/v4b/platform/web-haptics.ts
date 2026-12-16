@@ -37,6 +37,8 @@ export function webHaptics(canvas: HTMLCanvasElement) {
 
   return {
     attach,
+    /** True when taps vibrate through the hidden switch: that needs the tap's own native click to reach it. */
+    get needsClick() { return !!control; },
     dispose() {
       disarm();
       if (label && canvas.parentElement === label) label.replaceWith(canvas);
