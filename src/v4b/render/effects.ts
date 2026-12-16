@@ -44,7 +44,7 @@ export function spriteEffect({ ice = 0, grey = 0 } = {}) {
 
 /** Persistent pools are counted first. All procedural motes share the remaining frame budget. */
 export class ParticleBudget {
-  static readonly limit = 300;
+  static readonly limit = 160;
   private left = 0;
 
   reset(reserved: number) { this.left = Math.max(0, ParticleBudget.limit - reserved); }
@@ -57,16 +57,23 @@ export class ParticleBudget {
 
 export type ImpactKind = 'ring' | 'slash' | 'fire' | 'lightning' | 'greatsword' | 'bell' | 'frost'
   | 'qinglian' | 'wanfa' | 'stamp' | 'venom';
-type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number };
+type Impact = Point & { age: number; life: number; size: number; kind: ImpactKind; color: string; seed: number;
+  /** Incidental contact: a small lacquer hoop only, never a sculpted clay piece. */
+  minor: boolean };
 type ImpactSprite = (impact: Readonly<Impact>, progress: number) => boolean | { y: number };
 type Material = 'spark' | 'ink' | 'shard' | 'dust' | 'ember';
 type Particle = Point & { age: number; life: number; vx: number; vy: number; size: number; color: string; kind: Material; spin: number };
 
+/** Below this size a sword / thunder contact is incidental; at or above MAJOR_SIZE an impact is an ultimate centrepiece. */
+const MINOR_SIZE = 40, MAJOR_SIZE = 100;
+/** No hoop grows past this radius: even an ultimate stays within about 45% of the 393 px stage. */
+const REACH = 88;
+
 // Circular pools recycle the oldest particles in dense waves with no per-frame object churn.
 export class ImpactField {
-  private readonly impacts: Impact[] = Array.from({ length: 32 }, () =>
-    ({ x: 0, y: 0, age: 1, life: 0, size: 0, kind: 'ring', color: C.paperHi, seed: 0 }));
-  private readonly particles: Particle[] = Array.from({ length: 156 }, () =>
+  private readonly impacts: Impact[] = Array.from({ length: 16 }, () =>
+    ({ x: 0, y: 0, age: 1, life: 0, size: 0, kind: 'ring', color: C.paperHi, seed: 0, minor: false }));
+  private readonly particles: Particle[] = Array.from({ length: 96 }, () =>
     ({ x: 0, y: 0, age: 1, life: 0, vx: 0, vy: 0, size: 0, color: C.ink, kind: 'spark', spin: 0 }));
   private nextImpact = 0;
   private nextParticle = 0;
@@ -95,14 +102,30 @@ export class ImpactField {
   }
 
   burst(p: Point, size: number, kind: ImpactKind, color: string, big: boolean, simple: boolean) {
-    const impact = this.impacts[this.nextImpact];
-    this.nextImpact = (this.nextImpact + 1) % this.impacts.length;
+    // Per-hit sword and thunder contacts stay a small hoop; the cast itself owns the sculpted piece.
+    let minor = (kind === 'slash' || kind === 'lightning') && size < MINOR_SIZE;
+    // One sculpted piece per spot: a repeat of the same kind within 40 px and 0.12 s only adds a hoop.
+    if (!minor && kind !== 'greatsword') for (const other of this.impacts) {
+      if (other.kind === kind && !other.minor && other.age < Math.min(.12, other.life) &&
+        Math.abs(other.x - p.x) < 40 && Math.abs(other.y - p.y) < 40) { minor = true; break; }
+    }
+    // A flurry on one target shows one hoop at a time, not a stack of them.
+    if (minor) for (const other of this.impacts) {
+      if (other.minor && other.age < Math.min(.1, other.life) && Math.abs(other.x - p.x) < 26 && Math.abs(other.y - p.y) < 26) return;
+    }
+    // Never recycle a landing blade or an ultimate centrepiece that is still playing.
+    let impact = this.impacts[this.nextImpact];
+    for (let i = 0; i < this.impacts.length; i++) {
+      impact = this.impacts[this.nextImpact];
+      this.nextImpact = (this.nextImpact + 1) % this.impacts.length;
+      if (impact.age >= impact.life || impact.minor || (impact.kind !== 'greatsword' && impact.size < MAJOR_SIZE)) break;
+    }
     const seed = this.sequence++ * 1.618;
-    Object.assign(impact, { x: p.x, y: p.y, size, kind, color, seed, age: 0,
-      life: kind === 'qinglian' || kind === 'wanfa' ? .58 : kind === 'stamp' || kind === 'venom' ? .4 :
+    Object.assign(impact, { x: p.x, y: p.y, size, kind, color, seed, age: 0, minor,
+      life: minor ? .18 : kind === 'qinglian' || kind === 'wanfa' ? .58 : kind === 'stamp' || kind === 'venom' ? .4 :
         kind === 'greatsword' ? .36 : kind === 'lightning' ? .38 : kind === 'bell' ? .45 :
         kind === 'fire' ? .32 : kind === 'slash' ? .2 : big ? .3 : .21 });
-    if (simple) return;
+    if (simple || minor) return;
     if (kind === 'greatsword') {
       const k = Math.max(1, Math.min(3, Math.round((size - 70) / 40)));
       this.scatter(p, 'shard', 3 + 2 * k, '#d18b52', 200 + 40 * k, 3 + k);
@@ -147,8 +170,9 @@ export class ImpactField {
 
   draw(g: Graphics, glow: Graphics, dt: number, horizon: number, simple: boolean, lights?: Lights,
        clay?: ImpactSprite) {
-    for (const impact of this.impacts) {
-      if (impact.age >= impact.life) continue;
+    // Ultimate centrepieces claim their sculpted sprite first, so a busy frame never drops them.
+    for (let pass = 0; pass < 2; pass++) for (const impact of this.impacts) {
+      if (impact.age >= impact.life || (impact.size >= MAJOR_SIZE) !== (pass === 0)) continue;
       impact.age += dt;
       const t = Math.min(1, impact.age / impact.life);
       if (t === 1) continue;
@@ -156,6 +180,10 @@ export class ImpactField {
       const alpha = 1 - t;
       const expand = 1 - alpha ** 2;
       const light = Math.min(1, t * 6) * alpha;
+      if (impact.minor) {
+        shockwave(g, x, y, 4 + size * .6 * expand, kind === 'slash' ? .35 : .42, color, alpha * .8, 2);
+        continue;
+      }
       if (kind !== 'ring' || size > 45) {
         const spread = kind === 'greatsword' ? .68 : 1;
         lights?.add(x, y, size * 1.48 * spread, size * .9 * spread, color, light * .85);
@@ -164,7 +192,7 @@ export class ImpactField {
       const claySprite = clay?.(impact, t) ?? false;
       const sculpted = !!claySprite;
       if (sculpted && (kind === 'slash' || kind === 'frost' || kind === 'venom' || kind === 'ring')) {
-        shockwave(g, x, y, 7 + size * expand, kind === 'slash' ? .35 : .58, color, alpha * .7);
+        shockwave(g, x, y, Math.min(REACH, 7 + size * expand), kind === 'slash' ? .35 : .58, color, alpha * .7);
       } else if (kind === 'slash') {
         const r = (29 + size * .24) * (.7 + .3 * expand);
         const side = Math.sin(seed) > 0 ? 1 : -1;
@@ -195,7 +223,6 @@ export class ImpactField {
         lights?.add(x, y, size * .9, size * .4, '#ffe59a', light);
         shockwave(g, x, y, 8 + size * .72 * expand, .3, '#b9b0f2', alpha, 7);
         if (!simple) shockwave(g, x, y, 5 + size * .46 * expand, .3, C.paperHi, alpha * .8, 4);
-        if (t < .45) flashMark(g, x, y - 2, (12 + size * .14) * (1 - t * 2), C.paperHi, alpha);
       } else if (kind === 'lightning') {
         const power = t > .35 && t < .5 ? .1 : 1 - .6 * t;
         const top = Math.max(78, Math.min(horizon - 62, y - 106));
@@ -212,7 +239,7 @@ export class ImpactField {
         // Sculpted landing: lacquer hoops, warm light and a single cream twinkle. No jagged shards.
         lights?.add(x, y, 105, 42, '#ffcf50', alpha);
         lights?.add(x, y - 6, size * .7, size * .36, '#ffe59a', light * .9);
-        shockwave(g, x, y, 10 + size * .66 * expand, .3, '#efc056', alpha, 10);
+        shockwave(g, x, y, Math.min(REACH, 10 + size * .66 * expand), .3, '#efc056', alpha, 10);
         if (!simple) shockwave(g, x, y, 8 + size * .5 * Math.max(0, (t - .12) / .88), .32, '#3ad9b2', alpha, 5);
         flashMark(g, x, y - 4, 34 * alpha ** 2, C.paperHi, alpha);
       } else if (kind === 'greatsword') {
@@ -251,7 +278,7 @@ export class ImpactField {
         lights?.add(x, y - 12, r * 1.4, 43, '#ffb638', light * 1.6);
         flashMark(g, x, y - 5, r * .49, C.paperHi, alpha);
       } else if (kind === 'qinglian') {
-        const r = size * (.2 + .8 * expand);
+        const r = Math.min(REACH / 1.32, size * (.2 + .8 * expand));
         const petals = sculpted ? 0 : simple ? 5 : 9;
         for (let i = 0; i < petals; i++) {
           const a = Math.PI * 2 * i / petals + t * .42;
@@ -264,7 +291,7 @@ export class ImpactField {
         shockwave(g, x, y, r, .42, '#3ad9b2', alpha, 7);
         if (!simple) shockwave(g, x, y, r * 1.32, .38, C.gold, alpha, 4);
       } else if (kind === 'wanfa') {
-        const r = size * (.35 + .95 * expand);
+        const r = Math.min(REACH, size * (.35 + .95 * expand));
         const height = Math.max(size * 1.6, y - horizon) * Math.min(1, t * 6);
         const columns = simple ? 1 : 5;
         for (let i = 0; i < columns; i++) {
@@ -286,7 +313,7 @@ export class ImpactField {
           // Rings start when the falling seal touches down (see clayImpactPose).
           const u = Math.max(0, (t - .2) / .8), wave = 1 - (1 - u) ** 2;
           if (t >= .2) {
-            shockwave(g, x, y, size * (.15 + .85 * wave), .32, '#e84d2c', alpha, 10);
+            shockwave(g, x, y, Math.min(REACH, size * (.15 + .85 * wave)), .32, '#e84d2c', alpha, 10);
             if (!simple) shockwave(g, x, y + 3, size * (.1 + .62 * wave), .3, C.gold, alpha, 5);
             flashMark(g, x, y - 2, size * .32 * (1 - u), C.paperHi, alpha);
           }
@@ -311,15 +338,12 @@ export class ImpactField {
         lights?.add(x, base - r * .24, r * 1.7, r * 1.35, '#3ad9b2', light);
         if (sculpted) {
           lights?.add(x, base - size * .4, size * 1.2, size * .9, '#ffe59a', light * .8);
-          shockwave(g, x, y, 20 + size * 1.5 * expand, .3, '#3ad9b2', alpha, 9);
-          if (!simple) shockwave(g, x, y, 12 + size * 1.05 * Math.max(0, (t - .1) / .9), .3, C.gold, alpha, 5);
+          shockwave(g, x, y, 12 + size * .8 * expand, .3, '#3ad9b2', alpha, 7);
         } else {
-          shockwave(g, x, y, 30 + (size >= 100 ? 390 : size * 2.5) * expand, .32, color, alpha, 12);
-          if (!simple) shockwave(g, x, y, 10 + (size >= 100 ? 290 : 110) * expand, .32, C.paperHi, alpha, 6);
+          shockwave(g, x, y, 12 + size * .8 * expand, .32, color, alpha, 7);
         }
       } else {
-        shockwave(g, x, y, 5 + size * expand, kind === 'frost' ? .78 : .42, color, alpha);
-        if (size > 52) shockwave(g, x, y, 8 + size * expand * .73, .4, C.paperHi, alpha * .65);
+        shockwave(g, x, y, Math.min(REACH, 5 + size * expand), kind === 'frost' ? .78 : .42, color, alpha);
         if (t < .34) flashMark(g, x, y - 4, Math.max(7, size * .27) * (1 - t), color, alpha);
       }
     }
@@ -367,7 +391,21 @@ export class ImpactField {
   }
 }
 
+const CREAM = '#fff1cd';
+const WHITISH = new Set<string>([C.paperHi, C.paper, '#ffffff', '#ffffe2', '#fffdea', '#fff4d9', '#fff6b9', '#e8fbff']);
+
+/** A small glazed clay bead where a glint is wanted: cream by default, tinted when the caller passes a real colour.
+ *  `r` is the reach of the old four-point twinkle; the bead itself is under half of that. */
 export function flashMark(g: Graphics, x: number, y: number, r: number, color: string, alpha = 1) {
+  if (r <= .5 || alpha <= 0) return;
+  const b = Math.max(1, r * .42);
+  g.circle(x, y + b * .2, b).fill({ color: '#9c5b28', alpha: .5 * alpha })
+    .circle(x, y, b * .92).fill({ color: WHITISH.has(color) ? CREAM : color, alpha })
+    .circle(x - b * .27, y - b * .32, b * .33).fill({ color: C.paperHi, alpha: .9 * alpha });
+}
+
+/** The only spinning ornament left on the field: the four-point star of a broken, dizzy enemy. */
+function star(g: Graphics, x: number, y: number, r: number, color: string, alpha: number) {
   g.poly([x - r, y, x - r * .2, y - r * .19, x, y - r, x + r * .15, y - r * .16,
     x + r, y, x + r * .19, y + r * .22, x, y + r * .65, x - r * .19, y + r * .18], true)
     .fill({ color, alpha });
@@ -501,10 +539,10 @@ export function runeShield(g: Graphics, x: number, y: number, r: number, layers:
 }
 
 const ORB_COLORS = {
-  normal: ['#8a2039', '#e84d5e', '#ffe3c4'],
+  normal: ['#7a2430', '#d9553f', '#ffe3c4'],
   bossWave: ['#b62516', '#ff7f24', '#ffed87'],
   venom: ['#1b5239', '#5ab84a', '#d7f27a'],
-  soulOrb: ['#260f2a', '#911130', '#ff4d56'],
+  soulOrb: ['#2b1626', '#8a2233', '#f0a27c'],
 } as const;
 
 /** Compact, fixed-cost telegraphs. Shape also identifies the hazard when colours overlap. Shots fly down the lane, so wakes trail above. */
@@ -537,7 +575,7 @@ export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind
     // Double helix wisps unwinding behind a dark core.
     for (let j = 1; j <= 6; j++) {
       const a = phase * 8 + j * .9, k = 1 - j / 7;
-      for (const [side, color] of [[1, '#ff4d56'], [-1, '#c25cff']] as const) {
+      for (const [side, color] of [[1, '#d9553f'], [-1, '#8a63b8']] as const) {
         g.circle(x + side * Math.sin(a) * r * .75, y - r * (.7 + j * .55), r * .26 * k + .6).fill({ color, alpha: .75 * k });
       }
     }
@@ -595,11 +633,11 @@ export function impactStreaks(g: Graphics, x: number, y: number, inner: number, 
   }
 }
 
-/** Crisp cyan-white diagonal cut across a broken body (break showcase, first ~0.2 s). */
+/** Crisp jade-and-cream diagonal cut across a broken body (break showcase, first ~0.2 s). */
 export function breakSlash(g: Graphics, x: number, y: number, length: number, alpha: number) {
   if (alpha <= 0) return;
   const c = Math.cos(-.53), s = Math.sin(-.53);
-  for (const [b, color] of [[length * .074, '#66ebff'], [length * .028, '#ffffff']] as const) {
+  for (const [b, color] of [[length * .074, '#8fd9c4'], [length * .028, C.paperHi]] as const) {
     const pts = [[-length, 0], [0, -b], [length * .97, 0], [0, b]]
       .flatMap(([px, py]) => [x + px * c - py * s, y + px * s + py * c]);
     g.poly(pts, true).fill({ color, alpha });
@@ -612,8 +650,8 @@ export function dizzyStars(g: Graphics, x: number, y: number, rx: number, ry: nu
   for (let i = 0; i < 3; i++) {
     const a = i * Math.PI * 2 / 3 + spin;
     const sx = x + Math.cos(a) * rx, sy = y + Math.sin(a) * ry;
-    flashMark(g, sx, sy, size, '#d8751f', alpha);
-    flashMark(g, sx, sy - 1, size * .78, '#fff092', alpha);
+    star(g, sx, sy, size, '#d8751f', alpha);
+    star(g, sx, sy - 1, size * .78, '#fff092', alpha);
   }
 }
 
@@ -643,12 +681,13 @@ export function summonPortal(g: Graphics, glow: Graphics, x: number, y: number, 
 
 export function spiritOrb(g: Graphics, x: number, y: number, radius: number, tail?: Point) {
   if (tail) {
-    g.moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#810f58', width: radius * 1.45, alpha: .7, cap: 'round' })
-      .moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#ff6297', width: radius * .63, alpha: .95, cap: 'round' });
+    g.moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#5e1d2b', width: radius * 1.45, alpha: .7, cap: 'round' })
+      .moveTo(tail.x, tail.y).lineTo(x, y).stroke({ color: '#d9604a', width: radius * .63, alpha: .95, cap: 'round' });
   }
-  g.circle(x, y, radius * 1.55).fill({ color: '#ff3769', alpha: .3 })
-    .circle(x, y, radius).fill('#a10c53').stroke({ color: '#ffbdd3', width: 1.7 })
-    .circle(x, y, radius * .64).fill('#ff6f67');
+  // Terracotta danger orb: dark wine body, cinnabar core, sand rim. Still the only red ball on the field.
+  g.circle(x, y, radius * 1.55).fill({ color: '#c9432f', alpha: .3 })
+    .circle(x, y, radius).fill('#7a2430').stroke({ color: '#f3cd86', width: 1.7 })
+    .circle(x, y, radius * .64).fill('#e0694a');
   flashMark(g, x, y, radius * .97, '#fff4d9');
 }
 
@@ -699,7 +738,7 @@ export function lotusGuard(g: Graphics, L: Layout, time: number, simple: boolean
     g.moveTo(base, y).quadraticCurveTo(px - 28, py + 13, px, py)
       .quadraticCurveTo(px + 28, py + 13, base, y)
       .fill({ color: jade, alpha: .12 + pulse * .2 }).stroke({ color: C.gold, width: 1.5, alpha: .55 + pulse * .45 });
-    if (!simple) flashMark(g, px, py, 3 + pulse * 6, C.paperHi, .5 + pulse * .5);
+    if (!simple && i === 0) flashMark(g, px, py, 3 + pulse * 6, C.paperHi, .5 + pulse * .5);
   }
 }
 

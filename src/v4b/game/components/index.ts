@@ -222,7 +222,7 @@ export function cloudRow(parent: Container, atlas: Art, count: number, area: Box
 const SECTOR = Math.PI * 2 / 3;
 const NOTCH = .075;
 
-export function tierTrack(g: Graphics, r: number, maxTier: 1 | 2 | 3 = 3) {
+export function tierTrack(g: Graphics, r: number, maxTier: 1 | 2 | 3 = 3, locks = true) {
   g.circle(0, .6, r).stroke({ color: '#523f34', width: 11.5 })
     .circle(0, 0, r).stroke({ color: '#10212c', width: 10, alpha: .88 });
   for (let i = 0; i < 3; i++) {
@@ -240,6 +240,8 @@ export function tierTrack(g: Graphics, r: number, maxTier: 1 | 2 | 3 = 3) {
         const angle = a + j * SECTOR / 8;
         const x = r * Math.cos(angle), y = r * Math.sin(angle);
         if (j === 4) {
+          // The brass lock is a loadout detail; in battle the closed sector shows its stone pins only.
+          if (!locks) continue;
           g.moveTo(x - 2, y).lineTo(x - 2, y - 2).arc(x, y - 2, 2, Math.PI, 2 * Math.PI)
             .lineTo(x + 2, y).stroke({ color: '#c9ac77', width: 1.2 })
             .roundRect(x - 3.3, y - 1, 6.6, 5, 1.2).fill('#c9ac77').circle(x, y + 1, .9).fill(C.ink);

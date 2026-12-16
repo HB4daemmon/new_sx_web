@@ -24,12 +24,12 @@ export function makeLayout(H: number): Layout {
 
 /** World (lane 0..2, z 0 far → 1 gate) to screen. A distant step spans fewer pixels.
  *  Sprite scale stays linear in screen y, matching the painted ground perspective. */
-const DEPTH_POW = 1.28;
+const DEPTH_POW = 1.06;
 export function project(L: Layout, lane: number, z: number) {
   const t = Math.pow(Math.max(0, Math.min(1, z)), DEPTH_POW);
   const s = L.s0 + (1 - L.s0) * t;
-  // Gather the three lanes at the painted arch before they open out on the bridge.
-  const spread = s - .12 * (1 - t) ** 2;
+  // Keep the three lanes a full body apart even at the painted arch: only a light gather remains.
+  const spread = s - .04 * (1 - t) ** 2;
   return { x: L.cx + (lane - 1) * L.laneGap * spread, y: L.horizonY + (L.lineY - L.horizonY) * t, s };
 }
 

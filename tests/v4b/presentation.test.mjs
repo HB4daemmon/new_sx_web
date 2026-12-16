@@ -197,8 +197,8 @@ test('dense casts recycle effects, settle completely and omit debris in reduced 
     const field = new ImpactField();
     const ink = new Graphics(), glow = new Graphics();
     for (let i = 0; i < 70; i++) field.burst({ x: 200, y: 380 }, 80, kinds[i % kinds.length], '#ffeeaa', true, simple);
-    assert.equal(field.activeImpacts, 32);
-    assert.equal(field.activeParticles, simple ? 0 : 156);
+    assert.equal(field.activeImpacts, 16);
+    assert.equal(field.activeParticles, simple ? 0 : 96);
     for (let i = 0; i < 60; i++) field.draw(ink.clear(), glow.clear(), .02, 120, simple);
     assert.equal(field.activeImpacts, 0);
     assert.equal(field.activeParticles, 0);
@@ -209,9 +209,10 @@ test('dense casts recycle effects, settle completely and omit debris in reduced 
 
 test('particle reservations cap pooled and procedural particles together', () => {
   const budget = new ParticleBudget();
-  budget.reset(156 + 18 + 24 + 27);
+  assert.equal(ParticleBudget.limit, 160);
+  budget.reset(96 + 18);
   assert.equal(budget.take(36), 36);
-  assert.equal(budget.take(100), 39);
+  assert.equal(budget.take(100), 10);
   assert.equal(budget.take(1), 0);
 });
 
@@ -472,6 +473,34 @@ test('special cut-in is an opaque masked layer above enemies, world text, stamps
   } finally { DOMAdapter.set(adapter); }
 });
 
+test('seals mark only hand-released casts and key beats, one at a time, and chip hits merge into one number', () => {
+  const adapter = DOMAdapter.get();
+  DOMAdapter.set({ ...adapter, createCanvas: () => ({ getContext: () => null }) });
+  try {
+    const view = new BattleView({ get: () => Texture.WHITE }, new Run(1), () => {});
+    view.stage = { layout: makeLayout(780) };
+    // The wheel's own casts, a quick clear and kill streaks never stamp.
+    view.events([{ type: 'onCast', art: 'bell', tier: 3, castKind: 'auto_base', slotIdx: 0 },
+      { type: 'onCast', art: 'stamp', tier: 3, castKind: 'auto_base', slotIdx: 1 },
+      { type: 'onCast', art: 'thunder', tier: 3, castKind: 'auto_base', slotIdx: 2 },
+      { type: 'waveAdvance', stones: 3 }]);
+    assert.equal(view.diagnostics.stamp, null);
+    view.events([{ type: 'onCast', art: 'bell', tier: 3, castKind: 'player_manual', slotIdx: 0 }]);
+    assert.equal(view.diagnostics.stamp, COPY.arts.bell.verb);
+    // Within 1.5 s an equal seal waits; a break is more important and replaces it.
+    view.events([{ type: 'onCast', art: 'thunder', tier: 3, castKind: 'player_manual', slotIdx: 2 }]);
+    assert.equal(view.diagnostics.stamp, COPY.arts.bell.verb);
+    view.events([{ type: 'break', uid: 1 }]);
+    assert.equal(view.diagnostics.stamp, COPY.stamps.breakThrough);
+    // Three chip hits on one enemy show one number with their total; a 40+ hit elsewhere keeps its own.
+    for (let i = 0; i < 3; i++) view.events([{ type: 'hit', src: 'sword', damage: 12, lane: 1, z: .5, uid: 7 }]);
+    view.events([{ type: 'hit', src: 'sword', damage: 60, lane: 2, z: .5, uid: 8 }]);
+    const shown = view.numbers.filter(n => n.age === 0).map(n => n.text.text);
+    assert.deepEqual(shown, ['36', '60']);
+    view.destroy();
+  } finally { DOMAdapter.set(adapter); }
+});
+
 test('bridge projection clears the HUD and round-trips taps from the arch to the gate', () => {
   for (const height of [659, 852]) for (const inset of [0, 44]) {
     const { layout: L, safe } = makeStage({ width: 393, height, capsule: null,
@@ -479,7 +508,9 @@ test('bridge projection clears the HUD and round-trips taps from the arch to the
     assert.ok(L.horizonY >= safe.y + 142 && L.horizonY < safe.y + safe.h * .28);
     const far = project(L, 1, 0);
     assert.equal(far.y, L.horizonY);
-    assert.ok(far.s >= .38 && far.s <= .44);
+    assert.ok(far.s >= .47 && far.s <= .53);
+    // The three lanes stay a full small-monster body apart even at the arch.
+    assert.ok(project(L, 2, 0).x - far.x >= 54 && far.x - project(L, 0, 0).x >= 54);
     assert.equal(project(L, 1, 1).y, L.lineY);
     assert.ok(project(L, 1, .5).y < (L.horizonY + L.lineY) / 2);
     for (let i = 0; i <= 100; i++) {
@@ -657,7 +688,7 @@ test('dantian fields and reflected orbs render and expire without advancing comb
         assert.equal(view.statusPill.text, COPY.statuses[key] + ' 2.3s');
         if (key === 'omniCharge') assert.ok(view.wheel.omni.context.instructions.length >= 15);
         else if (key === 'swordDomain') {
-          assert.equal(view.swords.filter(s => s.visible).length, 6);
+          assert.equal(view.swords.filter(s => s.visible).length, 3);
           assert.equal(view.domains.context.instructions.length, 0, 'no outlined orbit around the sword sprites');
         } else assert.ok(view.domains.context.instructions.length);
         assert.equal(run.hash(), hash);
@@ -747,9 +778,23 @@ test('every clay impact has a bounded runtime sprite in both detail modes, then 
         view.draw(portrait, .7, 0, null, true);
         assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, 0);
       }
-      for (let i = 0; i < 16; i++) view.effects.burst({ x: 190, y: 320 }, 40, 'slash', '#ffffff', false, simple);
+      const visible = () => view.clayFx.children.filter(sprite => sprite.visible).length;
+      // Sixteen casts on sixteen spots: the sculpted pieces stop at the per-frame cap.
+      for (let i = 0; i < 16; i++) view.effects.burst({ x: 60 + (i % 4) * 70, y: 250 + (i >> 2) * 50 }, 40, 'slash', '#ffffff', false, simple);
       view.draw(portrait, .016, 0, null, true);
-      assert.equal(view.clayFx.children.filter(sprite => sprite.visible).length, simple ? 6 : 12);
+      assert.equal(visible(), simple ? 4 : 6);
+      view.draw(portrait, .7, 0, null, true);
+      // A volley on one spot shares a single piece; per-hit sword and thunder contacts never get one.
+      for (let i = 0; i < 8; i++) view.effects.burst({ x: 190, y: 320 }, 40, 'slash', '#ffffff', false, simple);
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(visible(), 1);
+      view.draw(portrait, .7, 0, null, true);
+      for (const [i, kind] of ['slash', 'lightning', 'slash'].entries()) {
+        view.effects.burst({ x: 100 + (i && 60), y: 300 }, 30, kind, '#ffffff', false, simple);
+      }
+      view.draw(portrait, .016, 0, null, true);
+      assert.equal(visible(), 0);
+      assert.equal(view.diagnostics.impactCount, 2, 'a flurry on one spot shows a single hoop');
       view.destroy();
     }
   } finally { DOMAdapter.set(adapter); }
