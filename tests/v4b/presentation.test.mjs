@@ -1286,12 +1286,17 @@ test('settlement at 393×659: three stats, one suggestion, a big replay button, 
     assert.ok(lost.apply({ op: 'choose_starter', art: 'sword' }));
     assert.ok(lost.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
     lost.step(70);
+    // The very first fight of a first run cannot be lost (gate floor), so the idle run falls at step two.
+    assert.equal(lost.state.settlement, null);
+    assert.ok(lost.apply({ op: 'skip' }));
+    assert.ok(lost.apply({ op: 'choose_node', targetNodeId: 'n2a_crowTide' }));
+    lost.step(90);
     assert.equal(lost.state.settlement.won, false);
     const view = draw(lost);
     assert.equal(view.sheet.diagnoses.length, 1);
     assert.ok(lost.state.settlement.diagnoses.length > 1, 'the kernel still reports every diagnosis');
     assert.ok(view.words.includes(view.sheet.diagnoses[0]));
-    assert.ok(view.words.includes('止步第一幕第 1 步 · 距首领 3 步'));
+    assert.ok(view.words.includes('止步第一幕第 2 步 · 距首领 2 步'));
     assert.doesNotMatch(view.sheet.diagnoses[0], /\s/, 'no space for the wrap to break a number off at');
     for (const gone of ['破封次数', '溢出灵力', '丹田绝技']) assert.ok(!view.words.includes(gone), gone);
     for (const kept of Object.values(COPY.ui.stats)) assert.ok(view.words.includes(kept), kept);
