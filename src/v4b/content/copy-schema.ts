@@ -74,7 +74,6 @@ export interface Copy {
     seal: string; charging: string; nextTier: string; topEffect: string; slotNumber: string; openingSlot: string; noMod: string;
     tuneHint: string; restore: string; bag: string; bagHint: string;
     equipTitle: string; unequipArt: string; unequipMod: string; bagEmpty: string; runeLabel: string;
-    lockManual: string; lockAuto: string; lockBreak: string;
     passiveTag: string; passiveKind: string; passiveRow: string;
     /** template {art} {tier} {next} {points} */ passiveNext: string;
     /** template {art} {tier} */ passiveTop: string;

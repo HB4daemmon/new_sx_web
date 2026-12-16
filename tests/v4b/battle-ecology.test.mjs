@@ -567,9 +567,11 @@ test('auto lock follows wounded banners through kills, then bosses, then release
   near.breakUntil = 1500;
   far.hp = 30;
   b.advanceFrame();
-  expectLock(b, far);
+  expectLock(b, near);
   assert.equal(b.stats.missedLockMs, 0);
   near.breakUntil = 0;
+  b.advanceFrame();
+  expectLock(b, far);
   for (const [i, victim, next] of [[0, far, near], [1, near, boss], [2, boss, null]]) {
     cast(b, i);
     assert.ok(!b.enemies.includes(victim));
@@ -595,7 +597,7 @@ test('threat ties use banner windup, depth and uid, and boss deadline, hp and ui
   near.breakUntil = 1300;
   far.z = near.z;
   b.advanceFrame();
-  expectLock(b, far);
+  expectLock(b, near);
   first.breakUntil = second.breakUntil = 1800;
   b.advanceFrame();
   expectLock(b, first);
@@ -636,7 +638,7 @@ test('only the start of a boss cast takes ordinary melee focus, and a new tap ow
   }
 });
 
-test('auto lock cannot tap a puzzle or steal a manual puzzle target at cast start', () => {
+test('puzzle taps solve the puzzle without overriding automatic boss interrupts', () => {
   const b = new Battle({ groups: [], puzzle: 'heartDemon' }, { slots: [] }, createStreams(9));
   const demon = b.spawn('heartDemon', 1);
   b.step(4.1);
@@ -644,7 +646,7 @@ test('auto lock cannot tap a puzzle or steal a manual puzzle target at cast star
   assert.ok(demon.castSkill && b.wheel.puzzleLockActive);
   assert.equal(hits(b, 'puzzleTap').length, 0);
   lock(b, demon);
-  expectLock(b, demon, 'manual');
+  expectLock(b, demon);
   assert.equal(b.wheel.puzzleLockActive, false);
   assert.equal(hits(b, 'puzzleTap').length, 1);
   for (const puzzle of ['stone', 'treasure']) {
@@ -655,7 +657,7 @@ test('auto lock cannot tap a puzzle or steal a manual puzzle target at cast star
     lock(trial, target);
     boss.nextActionMs = 10;
     trial.advanceFrame();
-    expectLock(trial, target, 'manual');
+    expectLock(trial, boss);
   }
 });
 
@@ -684,10 +686,65 @@ test('cloud focus survives spawns and casts, release waits a frame and snapshots
     assert.equal(b.apply({ op: 'tap_enemy', enemyUid: -1 }), false);
     expectLock(b, boss, 'manual');
     b.apply({ op: 'tap_enemy', enemyUid: null });
-    expectLock(b, null);
+    expectLock(b, boss);
     b.advanceFrame();
     expectLock(b, boss);
     return [auto, manual, b.snapshot()].map(s => stateHash(s));
   }
   assert.deepEqual(replay(), replay());
+});
+
+test('the gate emergency beats an idle elite but a boss windup still comes first', () => {
+  const b = field();
+  const boss = b.spawn('boss', 1, .3);
+  const banner = b.spawn('banner', 2, .2);
+  const furnace = b.spawn('furnace', 0, .86);
+  expectLock(b, furnace);
+  boss.nextActionMs = 10;
+  b.advanceFrame();
+  expectLock(b, boss);
+  boss.breakUntil = 0;
+  furnace.controlledUntil = 500;
+  b.advanceFrame();
+  expectLock(b, banner);
+});
+
+test('cloud interception follows the earliest strike without stealing a boss interrupt or spending guard', () => {
+  const b = new Battle({ groups: [], minMs: 60_000, clouds: 2 },
+    { slots: [full('greatsword'), full('greatsword')] }, createStreams(31));
+  const boss = b.spawn('boss', 1, .4, 5000);
+  b.clouds[1].strikeMs = 1100;
+  boss.nextActionMs = 10;
+  b.advanceFrame();
+  cast(b);
+  assert.equal(b.stats.interrupts, 1);
+  assert.ok(hits(b, 'greatsword').some(e => e.uid === boss.uid));
+  assert.equal(b.clouds[1].hp, 95);
+  cast(b, 1);
+  assert.equal(b.clouds[1].status, 'severed');
+  assert.equal(b.clouds[0].hp, 95);
+  assert.equal(b.cloudLock, null);
+  expectLock(b, boss);
+});
+
+test('automatic sword volleys can sever a cloud but never chase one too late to reach it', () => {
+  const field = ms => {
+    const b = new Battle({ groups: [], minMs: 60_000, clouds: 1 },
+      { slots: [full('sword')] }, createStreams(12));
+    b.spawn('golem', 1, .3, 5000);
+    b.clouds[0].strikeMs = ms;
+    auto(b);
+    return b;
+  };
+  const storm = field(1200);
+  assert.ok(storm.projectiles.some(shot => shot.cloudIndex === 0));
+  storm.step(.2);
+  assert.ok(storm.clouds[0].hp < 95);
+  storm.step(.3);
+  assert.equal(storm.clouds[0].status, 'severed');
+  for (const ms of [180, 1300]) {
+    const b = field(ms);
+    assert.ok(b.projectiles.length);
+    assert.ok(b.projectiles.every(shot => shot.targetUid === b.enemies[0].uid));
+  }
 });

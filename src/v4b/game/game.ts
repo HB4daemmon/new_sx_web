@@ -944,7 +944,6 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     // Once the battle has ended (slow-motion outro), gestures from the battle scene must not reach the map.
     if (scene === 'battle' && !run?.battle) return false;
     if (!safeApply(command)) return false;
-    if (command.op === 'tap_enemy' && command.enemyUid !== null) battleView?.snapLock();
     afterWork();
     return true;
   }
@@ -1243,7 +1242,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const slot = slotAt(at);
     if (drag.kind === 'wheel') {
       const command = drag.release(performance.now());
-      if (command && dispatch(command)) play('tooth');
+      if (command && dispatch(command) && drag.detent === 0) play('tooth');
     } else if (drag.kind === 'card' && slot) {
       completeReward({ op: 'choose_offer', index: drag.index, slotIdx: slot.index });
     } else if (drag.kind === 'slot' && scene === 'tune') {
@@ -1330,14 +1329,15 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       lastDantian = now;
       dispatch({ op: 'tap_dantian' });
     } else {
-      const cloud = battleView.cloudTargets.find(item => contains(item, p));
-      // Far-lane touch padding often overlaps. Prefer the nearest visible centre,
-      // keeping the foreground enemy on top for exactly coincident targets.
+      const battle = run.battle;
+      const hits = battleView.enemies.filter(item => contains(item, p)).reverse();
       const distance = (item: Box) => Math.hypot(item.x + item.w / 2 - p.x, item.y + item.h / 2 - p.y);
-      const enemy = [...battleView.enemies].reverse().filter(item => contains(item, p))
-        .sort((a, b) => distance(a) - distance(b))[0];
-      if (cloud) dispatch({ op: 'tap_cloud', cloud: cloud.index });
-      else if (enemy) dispatch({ op: 'tap_enemy', enemyUid: enemy.uid });
+      const target = hits.find(item => item.uid === battle.puzzleTargetUid) ??
+        hits.sort((a, b) => distance(a) - distance(b))[0];
+      if (target) {
+        const clear = battle.lockSource === 'manual' && battle.lockId === target.uid && target.uid !== battle.puzzleTargetUid;
+        if (dispatch({ op: 'tap_enemy', enemyUid: clear ? null : target.uid })) play('tap');
+      }
     }
   }
 

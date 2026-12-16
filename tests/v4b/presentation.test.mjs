@@ -17,7 +17,7 @@ import { stateHash } from '../../build/v4b/core/rng.js';
 import { CLAY_IMPACTS, clayImpactPose } from '../../build/v4b/render/clay-impact.js';
 import { makeStage } from '../../build/v4b/game/layout.js';
 import { makeLayout, project, unprojectZ } from '../../build/v4b/ui/layout.js';
-import { enemyOrb, ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
+import { enemyOrb, runeShield, ImpactField, ParticleBudget } from '../../build/v4b/render/effects.js';
 
 const portrait = makeStage({ width: 393, height: 659, capsule: null,
   safeArea: { left: 0, top: 0, right: 393, bottom: 659 } });
@@ -215,10 +215,10 @@ test('particle reservations cap pooled and procedural particles together', () =>
   assert.equal(budget.take(1), 0);
 });
 
-test('a full heavy sword emits 28 shards, 22 dust and 12 sparks, without a ground sigil', () => {
+test('a full heavy sword keeps its impact within 12 shards, 10 dust and 6 sparks', () => {
   const field = new ImpactField();
   field.burst({ x: 100, y: 200 }, 190, 'greatsword', '#fff', true, false);
-  assert.equal(field.activeParticles, 62);
+  assert.equal(field.activeParticles, 28);
 });
 
 test('contact, sound, vibration and stop share one clock for all sword tiers and the ultimate', () => {
@@ -540,8 +540,10 @@ test('dantian fields and reflected orbs render and expire without advancing comb
         assert.ok(view.statusPill.visible);
         assert.equal(view.statusPill.text, COPY.statuses[key] + ' 2.3s');
         if (key === 'omniCharge') assert.ok(view.wheel.omni.context.instructions.length >= 15);
-        else assert.ok(view.domains.context.instructions.length);
-        if (key === 'swordDomain') assert.equal(view.swords.filter(s => s.visible).length, 6);
+        else if (key === 'swordDomain') {
+          assert.equal(view.swords.filter(s => s.visible).length, 6);
+          assert.equal(view.domains.context.instructions.length, 0, 'no outlined orbit around the sword sprites');
+        } else assert.ok(view.domains.context.instructions.length);
         assert.equal(run.hash(), hash);
         assert.equal(beat.elapsedMs, before);
         assert.equal(beat[field], before + 2300);
@@ -743,60 +745,53 @@ test('frozen enemies wear a translucent ice cage and burning lanes roll fire puf
   } finally { DOMAdapter.set(adapter); }
 });
 
-test('both detail levels snap bold red lock brackets on auto, manual upgrade, retap and target change, then clear without simulation writes', () => {
+test('selection alone does not reveal HP, hits refresh briefly and then fade even on armored enemies and bosses', () => {
   const adapter = mockTextMetrics();
   try {
-    for (const simple of [false, true]) {
-      const { run, battle, view, draw } = lockScene(simple);
-      const { reticle } = view;
-      const auto = battle.spawn('banner', 1, .25);
-      const strokes = () => reticle.context.instructions.map(i => i.data.style);
-      const hidden = () => {
-        assert.equal(reticle.context.instructions.length, 0);
-      };
-      // Let the banner finish its pop-in entrance, then re-snap so only the lock bracket animates.
+    for (const simple of [false, true]) for (const kind of ['crow', 'banner', 'golem', 'boss']) {
+      const { battle, view, draw } = lockScene(simple);
+      const foe = battle.spawn(kind, 1, .25);
       draw(.4);
-      view.snapLock();
-      draw(0);
-      assert.equal(strokes().length, 2);
-      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 3.5));
-      const start = reticle.context.bounds.width;
-      draw(.11);
-      assert.ok(view.lockSnapAge > 0 && view.lockSnapAge < .22);
-      draw(.11);
-      assert.ok(start > reticle.context.bounds.width * 1.15);
-      battle.apply({ op: 'tap_enemy', enemyUid: auto.uid });
+      const bars = view.vitals.context.instructions;
+      assert.equal(bars.length, 0);
+      battle.apply({ op: 'tap_enemy', enemyUid: foe.uid });
       draw(.016);
-      assert.equal(view.lockSnapAge, 0);
-      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 3.5));
-      draw(.25);
-      view.snapLock();
-      draw(.01);
-      assert.equal(view.lockSnapAge, 0);
+      assert.equal(view.puzzleMark.context.instructions.length, 0);
+      assert.equal(view.vitals.context.instructions.length, 0);
+      const hit = () => {
+        foe.hp--;
+        view.events([{ type: 'hit', uid: foe.uid, src: 'sword', damage: 1, lane: 1, z: foe.z, armorBroken: false }]);
+        draw(.016);
+        assert.ok(view.vitals.context.instructions.length >= 2);
+      };
+      hit();
+      draw(1);
+      draw(.016);
+      assert.ok(view.vitals.context.instructions[0].data.style.alpha < 1);
+      hit();
+      draw(.4);
+      assert.equal(view.vitals.context.instructions[0].data.style.alpha, 1);
+      draw(.9);
+      draw(.016);
+      assert.equal(view.vitals.context.instructions.length, 0);
+      assert.equal(battle.lockSource, 'manual');
       battle.apply({ op: 'tap_enemy', enemyUid: null });
-      draw(.016);
-      hidden();
-      battle.advanceFrame();
-      draw(.016);
-      draw(.25);
-      const boss = battle.spawn('boss', 0);
-      boss.nextActionMs = battle.elapsedMs + 10;
-      battle.advanceFrame();
-      draw(.016);
-      assert.equal(view.lockSnapAge, 0);
-      assert.ok(strokes().some(s => s.color === 0xff2e2e && s.width >= 4.2));
-      run.battle = null;
-      draw(.016);
-      hidden();
-      run.battle = battle;
-      draw(.016);
-      assert.equal(strokes().length, 2);
-      draw(.016, false);
-      hidden();
+      assert.notEqual(battle.lockSource, 'manual');
       view.destroy();
-      assert.ok(reticle.destroyed);
     }
   } finally { DOMAdapter.set(adapter); }
+});
+
+test('wheel feedback changes once per rounded slot and coincides with release in both directions', () => {
+  for (const sign of [1, -1]) {
+    const drag = new WheelGesture(0, { x: 0, y: 0 }, { x: 0, y: 0 }, 0);
+    let ticks = 0;
+    for (let i = 1; i <= 190; i++) {
+      if (drag.move({ x: sign * i, y: 0 }, i * 12)) ticks++;
+    }
+    assert.equal(ticks, 2);
+    assert.equal(drag.release(2400).teethPassed, ticks);
+  }
 });
 
 test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name and statusPill on flat and notched screens', () => {
@@ -814,27 +809,29 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name a
       boss.nextActionMs = 10;
       battle.advanceFrame();
       assert.ok(boss.castSkill);
-      assert.ok(view.world.getChildIndex(view.reticle) < view.world.getChildIndex(view.vitals));
+      view.draw(stage, .4, 0, null, true);
+      assert.ok(view.castTag.visible);
+      assert.equal(view.foes.get(boss.uid).hpTime, 0);
       const hudSecondRowBottom = stage.safe.y + 79;
       const speedBtn = { x: stage.safe.x + stage.safe.w - 64, y: stage.safe.y + 81, w: 64, h: 36 };
       const statusTop = stage.layout.lineY - 56;
       for (const z of [0, .36, .43]) for (const lane of [0, 1, 2]) {
         Object.assign(boss, { z, lane });
-        view.snapLock();
+        view.events([{ type: 'hit', uid: boss.uid, src: 'sword', damage: 1, lane, z, armorBroken: false }]);
         for (const dt of [0, .11, .25]) {
           view.draw(stage, dt, 0, null, true);
           assert.ok(view.castTag.visible);
           assert.equal(view.castTag.text, COPY.bossSkills[boss.castSkill].name);
-          const reticle = view.reticle.getBounds();
+          const bars = view.vitals.getBounds();
           const hp = view.vitals.getBounds().minY + 1;
-          const castY = view.castTag.y - 14;
-          assert.ok(reticle.minY >= hudSecondRowBottom, `reticle ${reticle.minY} cleared second HUD row ${hudSecondRowBottom}`);
-          assert.ok(reticle.maxY <= statusTop, `reticle ${reticle.maxY} cleared statusPill ${statusTop} (safe.y=${stage.safe.y}, ${kind}, z=${z})`);
-          assert.ok(!overlaps(reticle, speedBtn), `reticle clears speed button on lane ${lane} z ${z} dt ${dt}`);
+          const castY = view.castTag.y + view.world.y - 14;
+          assert.ok(bars.minY >= hudSecondRowBottom);
+          assert.ok(bars.maxY <= statusTop);
+          assert.ok(!overlaps(bars, speedBtn));
           assert.ok(Math.abs(castY - hp - 9) < .01);
           if (kind === 'heartDemon') {
             assert.ok(view.shades.children.some(icon => icon.visible));
-            assert.ok(view.shades.getBounds().maxY < reticle.minY);
+            assert.ok(view.shades.getBounds().maxY < bars.minY);
           }
         }
       }
@@ -1027,4 +1024,25 @@ test('all six boss skills release their signature visuals within the particle bu
       view.destroy();
     }
   } finally { DOMAdapter.set(adapter); }
+});
+
+test('a one-slot sweep through six o’clock follows the rim in both directions', () => {
+  for (const sign of [-1, 1]) {
+    const at = t => ({ x: sign * 79 * Math.sin(2.70 + t), y: -79 * Math.cos(2.70 + t) });
+    const drag = new WheelGesture(0, { x: 0, y: 0 }, at(0), 0);
+    for (let i = 1; i <= 37; i++) drag.move(at(i * .04), i * 16);
+    assert.equal(drag.release(600).dir, -sign);
+    assert.equal(drag.release(600).teethPassed, 1);
+  }
+});
+
+test('rune shields stay a compact row of clay beads without an orbit or a frame', () => {
+  const g = new Graphics();
+  for (const layers of [1, 2, 3]) {
+    runeShield(g.clear(), 90, 150, 36, layers, 1);
+    assert.ok(g.height <= 8 && g.width <= 26);
+    assert.equal(g.context.instructions.length, 3 * layers);
+    assert.ok(g.context.instructions.every(i => i.action === 'fill'));
+  }
+  g.destroy();
 });

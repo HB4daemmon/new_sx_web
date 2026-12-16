@@ -6,7 +6,7 @@ const market = { title: '仙家坊市', intro: '灵石购宝/换丹田' };
 const forge = { title: '器炉洞天', intro: '升阶/开锋/铭灵纹' };
 const ruins = { title: '古修秘境', intro: '探秘取宝与灵纹' };
 const spring = { title: '灵泉洞府', intro: '回血/蓄灵/换丹田' };
-const elite = { title: '镇妖破禁', intro: '80石 + 上品奖励', bannerSub: '抓红圈读条，破招反杀' };
+const elite = { title: '镇妖破禁', intro: '80石 + 上品奖励', bannerSub: '看准读条，破招反杀' };
 const patrol = { title: '山道伏妖', intro: '战利品三选一', bannerSub: '群清小怪，点杀后排' };
 
 export const COPY: Copy = {
@@ -72,9 +72,6 @@ export const COPY: Copy = {
     unequipMod: '卸灵纹',
     bagEmpty: '行囊暂无备用法宝或灵纹',
     runeLabel: '灵纹',
-    lockManual: '锁头',
-    lockAuto: '自动锁',
-    lockBreak: '锁·打断',
     passiveTag: '势',
     passiveKind: '被动·通用',
     passiveRow: '蓄势 · 无上限',
@@ -131,7 +128,7 @@ export const COPY: Copy = {
     rotate: '拨转玉轮，把要充灵的法宝转到顶位',
     manual: '红封已满阶，点印面破封爆发/打断！',
     dantian: '丹田已满！点盘心释放绝技',
-    lock: '高威胁目标自动锁头 · 点怪可手动切锁',
+    lock: '点怪集火 · 再点恢复自动选敌',
     sanxiuDraw: '入窍聚灵两成，斩妖也养满丹田珠',
     sanxiuPour: '再点任意外槽，把管中灵气灌入',
     breakWindow: '首领读条中！满阶红封/控制或攻伐丹田破招！',
@@ -357,7 +354,7 @@ export const COPY: Copy = {
         perTier: '全法宝伤害 +{value}%（异常目标翻倍）',
         milestones: ['每次拨盘在旧顶那路落1道青雷', '任意出手追天雷，挂2秒感电(+20%伤)', '天雷跨路连跳，每6道炸全场雷池'],
         names: ['引雷随拨', '感电天雷', '五雷正法'],
-        honed: '天雷优先劈锁头与读条首领，破甲2',
+        honed: '天雷优先劈读条首领与高威胁敌人，破甲2',
       },
     },
     riverVase: {
@@ -562,7 +559,7 @@ export const COPY: Copy = {
     bat: { name: '鬼蝠', line: '高速掠阵，怕群攻与减速' },
     fox: { name: '疾风赤狐', line: '闪光疾冲，减速控制可截停' },
     golem: { name: '玄铁石傀', line: '重甲顶线，需破甲红封碎甲' },
-    banner: { name: '招魂幡主', line: '后排发弹召鸦，锁头快攻拆盾' },
+    banner: { name: '招魂幡主', line: '后排发弹召鸦，飞剑快攻拆盾' },
     furnace: { name: '丹炉爆傀', line: '怀抱滚烫丹炉狂奔，半路击杀可引爆反炸周围妖群，冰冻则熄火哑炮' },
     boss: { name: '山君', line: '驻守中场读条轰远程妖波，抓红条打断！' },
     caveKing: { name: '古窟洞主', line: '远射蚀灵毒弹并召幡阵，护盾/打断缺一不可' },
@@ -604,7 +601,7 @@ export const COPY: Copy = {
       banner: '墨鸦袭道', bannerSub: '群妖成潮，火海玉钟稳守三路',
     },
     n2b_bannerHunt: {
-      ...elite, title: '斩幡清源', banner: '幡主拦路', bannerSub: '点后排幡主锁头，拆盾断远弹',
+      ...elite, title: '斩幡清源', banner: '幡主拦路', bannerSub: '自动集火幡主，拆盾断远弹',
     },
     a1_market: market, a1_ruins: ruins, a1_forge: forge, a1_spring: spring,
     n4_mountainLord: {
@@ -612,7 +609,7 @@ export const COPY: Copy = {
       banner: '镇岳山君', bannerSub: '首领远射读条！满红/控制/丹田打断',
     },
     a2_pass: { ...patrol, title: '古道妖影' }, a2_market: market, a2_ruins: ruins,
-    a2_patrol: { ...patrol, title: '幽谷招魂', bannerSub: '先锁后排幡主，防远程消耗' },
+    a2_patrol: { ...patrol, title: '幽谷招魂', bannerSub: '自动集火幡主，防远程消耗' },
     n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge,
     a2_tide: { ...patrol, title: '万妖奔袭', bannerSub: '群控清潮，截停疾风赤狐' },
     n8_caveKing: {
@@ -631,7 +628,7 @@ export const COPY: Copy = {
     a3_elite: elite,
     n12_tribulation: {
       title: '九霄渡劫', intro: '渡劫飞升，开启问道榜',
-      banner: '九霄天劫', bannerSub: '破首领读条，点劫云击散天雷',
+      banner: '九霄天劫', bannerSub: '破首领读条，自动拦截将落的天雷',
     },
   },
 
@@ -657,7 +654,7 @@ export const COPY: Copy = {
     slowRed: '携 {count} 枚红封均需 {avgSec} 秒才满：配疾灵纹或涌泉纹提速',
     nearSet: '已凑齐 {have}，差 {need} 成联动：可留槽或跳过待它',
     unusedDantian: '满丹田闲置 {sec} 秒：点盘心放绝技扭转战局',
-    skippedLock: '后排 {enemy} 未锁头：进战点它即可集火拆盾',
+    skippedLock: '后排 {enemy} 威胁大，飞剑连击可拆盾',
     cloudsHeavy: '渡劫带 {clouds} 朵劫云：可在灵泉先散去一朵',
     overflowWaste: '整趟浪费 {points} 灵：早换顶位或配连环玉扣承接',
     passiveLow: '{art} 均值仅 {tier} 阶：起手先冲5阶，预警时回顶续一口',
@@ -670,6 +667,6 @@ export const COPY: Copy = {
     '所有被动法宝均全流派通用，可任意搭配飞剑、离火与玉钟！',
     '5种通用灵纹（疾灵/破军/聚元/涌泉/镇魂）零负面、全槽通用，在装备行囊随时装卸！',
     '卡片默认精简展示，点「详」按钮可随时查看各阶完整效果。',
-    '轻点上半屏强敌可打上锁头标，后排幡主最怕飞剑点杀。',
+    '单体法宝自动选敌。点怪指定目标，再点同一只恢复自动。',
   ],
 };

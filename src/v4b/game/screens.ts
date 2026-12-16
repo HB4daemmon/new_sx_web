@@ -204,7 +204,7 @@ export function routeMap(root: Container, atlas: Art, s: Stage, run: Run, add: A
   const room = routeWheel(s, true).top - top;
   const lot = step === 1 && run.state.omenId ? COPY.lots[run.state.omenId] : null;
   const hint = run.saveDetached ? COPY.ui.saveDetached : lot ? lot.name + ' · ' + lot.desc : hand[0].id === 'n12_tribulation' ?
-    `本战落雷 ${run.tribulationPressure} 次，点劫云可提前击散` :
+    `本战落雷 ${run.tribulationPressure} 次，落雷前自动集火劫云` :
     hand.length === 1 ? '点击首领，迎战破境' : COPY.ui.mapHint;
   const height = Math.min(286, room - 32);
   const area = { x, y: top + (room - height - 32) / 2, w, h: height };

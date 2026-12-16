@@ -11,6 +11,8 @@ import { random, type RngStreams } from './rng.js';
 import { PASSIVE_PHYSICS, WHEEL_PHYSICS, type SlotIndex } from './slots.js';
 
 const P = WHEEL_PHYSICS;
+const PROJECTILE_MS = 180;
+const CLOUD_INTERCEPT_MS = 1200;
 const PP = PASSIVE_PHYSICS;
 /** 三大首领：势区对它们减半。 */
 export const BOSS_KINDS: readonly EnemyId[] = ['boss', 'caveKing', 'heartDemon'];
@@ -233,6 +235,7 @@ export type BattleEvent =
   | { type: 'interruptReward'; uid: number; dantianMilli: number }
   | { type: 'break'; uid: number; slotIdx?: SlotIndex }
   | { type: 'cloud'; index: number; status: InkCloud['status'] }
+  | { type: 'cloudSlash'; index: number }
   | { type: 'wall'; damage: number; lane: number }
   | { type: 'shield'; remaining: number }
   | { type: 'puzzleUnlocked'; puzzle: Puzzle }
@@ -366,6 +369,13 @@ export class Battle {
   /** Current wave for the HUD: the newest spawned wave (1-based), never above the total. */
   get waveCurrent() { return Math.max(1, Math.min(this.waveTotal, this.waveSpawned)); }
 
+  get puzzleTargetUid() {
+    const puzzle = this.puzzleProgress;
+    if (!this.wheel.puzzleLockActive || !puzzle) return null;
+    if (puzzle.condition === 'firstBreak' &&
+        !this.enemies.some(e => e.uid === puzzle.targetUid && e.breakUntil > this.elapsedMs)) return null;
+    return puzzle.targetUid;
+  }
   get breakWindow() { return this.enemies.some(enemy => enemy.breakUntil > this.elapsedMs); }
   get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
 
@@ -419,12 +429,19 @@ export class Battle {
       case 'tap_enemy': {
         const target = this.enemies.find(enemy => enemy.uid === command.enemyUid);
         if (command.enemyUid !== null && !target) return false;
+        // Puzzle taps are actions, never persistent target overrides.
+        if (target && this.puzzleTargetUid === target.uid) {
+          this.tapPuzzleTarget(target);
+          return true;
+        }
+        if (!target && this.lockSource === 'manual') {
+          this.lockSource = null;
+          this.syncAutoLock();
+          return true;
+        }
         this.lockId = command.enemyUid;
         this.lockSource = target ? 'manual' : null;
-        if (target) {
-          this.cloudLock = null;
-          this.tapPuzzleTarget(target);
-        }
+        if (target) this.cloudLock = null;
         return true;
       }
       case 'tap_cloud':
@@ -638,9 +655,15 @@ export class Battle {
   /** One pass in simulation order. Never reorder the enemy array or synthesize a puzzle tap. */
   private autoLockTarget() {
     let casting: Enemy | null = null, banner: Enemy | null = null, boss: Enemy | null = null;
+    let urgent: Enemy | null = null, windup: Enemy | null = null;
     for (const enemy of this.enemies) {
       if (enemy.hp <= 0) continue;
       const open = enemy.breakUntil > this.elapsedMs;
+      if (open && !isBoss(enemy.kind) && (!windup || enemy.breakUntil < windup.breakUntil ||
+          (enemy.breakUntil === windup.breakUntil && enemy.uid < windup.uid))) windup = enemy;
+      if (enemy.controlledUntil <= this.elapsedMs &&
+          (enemy.z >= .95 || (enemy.z >= .85 && (enemy.dashUntil > this.elapsedMs || isFurnaceOverheat(enemy)))) &&
+          (!urgent || enemy.z > urgent.z || (enemy.z === urgent.z && enemy.uid < urgent.uid))) urgent = enemy;
       if (enemy.kind === 'banner') {
         if (!banner || (enemy.hp - banner.hp ||
             Number(banner.breakUntil > this.elapsedMs) - Number(open) ||
@@ -652,7 +675,20 @@ export class Battle {
         } else if (!boss || (enemy.hp - boss.hp || enemy.uid - boss.uid) < 0) boss = enemy;
       }
     }
-    return casting ?? banner ?? boss;
+    return casting ?? urgent ?? windup ?? banner ?? boss;
+  }
+
+  // Route attacks at cast time. Never pause enemy selection or spend the guard ultimate to target a cloud.
+  private cloudTarget(travelMs = 0) {
+    if (this.cloudLock !== null) return this.cloudLock;
+    if (!this.clouds.length || this.enemies.some(e => isBoss(e.kind) && e.breakUntil > this.elapsedMs)) return null;
+    let next: number | null = null;
+    for (const cloud of this.clouds) {
+      if (cloud.status !== 'gathering' || cloud.strikeMs <= this.elapsedMs + travelMs ||
+          cloud.strikeMs - this.elapsedMs > CLOUD_INTERCEPT_MS) continue;
+      if (next === null || cloud.strikeMs < this.clouds[next].strikeMs) next = cloud.index;
+    }
+    return next;
   }
 
   private syncAutoLock() {
@@ -1056,7 +1092,7 @@ export class Battle {
         if (tier === 3) this.clearShots(shot => shot.kind === 'normal' && shot.z >= .55);
         break;
       case 'greatsword':
-        if (!this.hitCloud(attack) && target) this.hit(target, { ...attack, armorBreak: 2 + breaker, knock: .16 });
+        if ((interrupted || !this.hitCloud(attack)) && target) this.hit(target, { ...attack, armorBreak: 2 + breaker, knock: .16 });
         break;
       case 'thunder':
         this.thunder({ ...attack, armorBreak: 2 + breaker }, tierPower * 3, { chain: true, interrupted });
@@ -1091,7 +1127,7 @@ export class Battle {
       }
     }
     if (this.guestSword && (castKind === 'auto_base' || castKind === 'player_manual') &&
-        ART[art].power && (this.enemies.length || this.cloudLock !== null)) {
+        ART[art].power && (this.enemies.length || this.cloudTarget() !== null)) {
       this.guestSword = false;
       this.launch(this.primary(), { ...attack, minZ: 0, src: 'sword', power: 80, armorBreak: 2, chainDepth: attack.chainDepth + 1 });
     }
@@ -1298,7 +1334,7 @@ export class Battle {
     const threat = (enemy: Enemy) => enemy === interrupted || enemy.breakUntil > this.elapsedMs ? 2 :
       enemy.z >= P.DANTIAN_DANGER_Z || enemy.dashUntil > this.elapsedMs ? 1 : 0;
     const visitedLanes = new Set<number>();
-    if (this.cloudLock !== null) this.hitCloud(attack);
+    this.hitCloud(attack);
     for (let i = 0; i < count; i++) {
       const targets = onlyUid === undefined ? this.targetList() : this.enemies.filter(enemy => enemy.uid === onlyUid);
       const locked = i === 0 ? targets.find(enemy => enemy.uid === this.lockId) : undefined;
@@ -1325,7 +1361,7 @@ export class Battle {
 
   private launch(target: Enemy | undefined, attack: Attack, projectileKind: ProjectileKind = 'echo', returning = false, reflected?: EnemyProjectile) {
     if (attack.chainDepth > P.MAX_CHAIN_DEPTH) return;
-    const cloudIndex = reflected || attack.src === 'guiyuan' ? null : this.cloudLock;
+    const cloudIndex = reflected || attack.src === 'guiyuan' ? null : this.cloudTarget(PROJECTILE_MS);
     if (!target && cloudIndex === null) return;
     const count = this.projectileCounts.get(attack.originCausalId) ?? 0;
     if (attack.chainDepth && count >= P.MAX_PROJECTILES_PER_CAUSAL) {
@@ -1341,7 +1377,7 @@ export class Battle {
       ...attack, uid, projectileKind, targetUid, cloudIndex,
       lane: reflected?.lane ?? lane, z: reflected?.z ?? 1, fromLane: reflected?.lane ?? 1, toLane: lane,
       fromZ: reflected?.z ?? 1,
-      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + 180,
+      bornMs: this.elapsedMs, arriveMs: this.elapsedMs + PROJECTILE_MS,
       bounces: this.wheel.stacks('prism'), pierce: this.wheel.stacks('pierceFeather') + (attack.extraPierce ?? 0),
       returning: returning && this.wheel.stacks('whirlTassel') > 0,
     });
@@ -1419,10 +1455,11 @@ export class Battle {
     return this.elapsedMs < this.buffs.furyUntil ? (10_000 + this.buffs.dmgBp) / 10_000 : 1;
   }
 
-  private hitCloud(attack: Attack, index = this.cloudLock) {
+  private hitCloud(attack: Attack, index = this.cloudTarget()) {
     if (index === null || attack.minZ) return false;
     const cloud = this.clouds[index];
     if (!cloud || cloud.status !== 'gathering') return false;
+    if (attack.src === 'greatsword') this.events.push({ type: 'cloudSlash', index });
     cloud.hp = Math.max(0, cloud.hp - attack.power * this.damageMultiplier());
     if (!cloud.hp) {
       cloud.status = 'severed';

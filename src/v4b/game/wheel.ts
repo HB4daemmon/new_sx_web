@@ -44,7 +44,6 @@ export function passiveProgress(slot: Pick<WheelSlot, 'mod'>, chargeMilli: numbe
 
 export class WheelView {
   readonly root = new Container();
-  private readonly stream = ink();
   private readonly flames = ink();
   private readonly omni = ink();
   private readonly frame = ink();
@@ -73,7 +72,7 @@ export class WheelView {
 
   constructor(private readonly atlas: Art, private readonly budget = new ParticleBudget()) {
     this.lights = new Lights(atlas, 14);
-    this.root.addChild(this.stream, this.lights.root, this.frame, this.shine, this.flames);
+    this.root.addChild(this.lights.root, this.frame, this.shine, this.flames);
     this.root.addChildAt(this.shadow, 0);
     this.base = image(this.root, atlas, 'ui-clay-wheel', 0, 0, 224, 224);
     this.root.setChildIndex(this.base, 1);
@@ -122,10 +121,6 @@ export class WheelView {
     this.invoke = label(this.root, '', 0, 0, { size: 17, kai: true, outline: 3 });
   }
 
-  behindHero(world: Container) {
-    world.addChildAt(this.stream, 1);
-  }
-
   attachFlow(layer: ReturnType<typeof ink>) {
     this.root.addChild(layer);
   }
@@ -170,7 +165,7 @@ export class WheelView {
     if (drag !== null && !this.wasDragging) this.dragAnchor = closest;
     this.wasDragging = drag !== null;
     if (!this.initialized || drag !== null) {
-      this.angle = drag === null ? closest : this.dragAnchor + drag;
+      this.angle = drag === null ? closest : this.dragAnchor + drag - .065 * Math.sin(5 * drag);
       this.velocity = 0;
       this.initialized = true;
     } else {
@@ -195,11 +190,10 @@ export class WheelView {
     this.shine.visible = this.frameFlash > 0;
     this.shine.alpha = this.frameFlash;
     this.shine.scale.set(1 + this.frameFlash * .064);
-    this.stream.clear();
     this.lights.clear();
-    // 玉壶 5 阶起：灵丝带的光点密度提高 30%。
-    if (wheel && options.flow !== false) this.drawFlow(stage, frame, seconds, run.state.realm === 'jindan', !!options.simple,
-      (wheel.passiveOf('riverVase')?.tier ?? 0) >= 5);
+    if (wheel && options.flow !== false && this.pulseAge < .18 && !options.simple) {
+      this.lights.add(frame.x, frame.y, 78, 78, '#76efcb', .5 * (1 - this.pulseAge / .18));
+    }
 
     this.flames.clear();
     this.omni.clear();
@@ -241,6 +235,7 @@ export class WheelView {
         item.name.style.fill = slot.art ? C.paperHi : C.mistText;
         item.name.y = slot.art ? 11 : -9;
       }
+      item.tag.root.visible = !!slot.art && (!wheel || atTop > .45);
       item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
       item.caption.visible = item.badge.visible = !!slot.art;
       item.enamel.visible = !!slot.art && (full || slot.honed);
@@ -302,29 +297,10 @@ export class WheelView {
           const blink = warning ? MILESTONES.indexOf(warning.milestone) : -1;
           milestoneStars(item.stars.clear(), r + 3, MILESTONES.map(m => ptier >= m), item.starPop, blink, seconds, item.starBreak);
         } else tip = tierRing(ring, r - 1, item.shown / tierStep(slot), maxTier);
-        if (tip) {
-          const { x, y } = tip;
-          sparks.circle(x, y, 8 + breathe).fill({ color: '#ffd046', alpha: .27 })
-            .circle(x, y, 5).fill({ color: '#ffcf48', alpha: .95 })
-            .circle(x, y, 3.5).fill('#ffffff');
-          flashMark(sparks, x, y, 9 + breathe, '#ffffff');
-        }
-        if (wheel && slot.index === top && atTop > 0 && !full) {
-          const pulse = (.68 + .28 * Math.sin(6 * seconds)) * atTop;
-          for (let i = 0; i < 3; i++) {
-            const y = 13 - i * 5;
-            ring.ellipse(0, y, 23 - i, 12 + i * 2).fill({ color: i ? '#3cffe6' : '#fff7a7', alpha: pulse * .37 });
-          }
-          for (let i = 0; i < 4; i++) {
-            const u = (seconds * 1.25 + i * .31) % 1;
-            const x = (i % 2 ? -1 : 1) * (18 + i * 1.5);
-            sparks.moveTo(x, 14 - u * 26).lineTo(x, 7 - u * 26)
-              .stroke({ color: '#fffedc', width: 2, cap: 'round', alpha: Math.sin(Math.PI * u) * pulse });
-          }
-        }
+        if (tip && !full) sparks.circle(tip.x, tip.y, 2.7).fill(C.paperHi);
       }
-      item.icon.scale.set(item.iconScale * (1 + pop + (full ? .025 * breathe : 0)));
-      item.icon.y = -3 + (full ? breathe * 1.3 : 0);
+      item.icon.scale.set(item.iconScale * (1 + pop));
+      item.icon.y = -3;
       if (slot.art && !options.simple && (full || item.rise < .33 || ptier >= 5)) {
         this.lights.add(p.x, p.y, 82, 82, passive ? passiveBand(ptier) : TIER[tier],
           item.rise < .33 ? 1 : passive ? .35 + .12 * breathe + (ptier >= 8 ? .2 : 0) : .6 + .18 * breathe);
@@ -335,13 +311,7 @@ export class WheelView {
         aura.roundRect(-13, 14, 26, 24, 7).fill({ color: PASSIVE_TONE.sealEdge, alpha: .16 })
           .roundRect(-16, 12, 32, 5, 2.5).fill({ color: PASSIVE_TONE.seal, alpha: .22 });
       }
-      if (slot.art && full) {
-        aura.circle(0, 0, 40).stroke({ color: C.gold, width: 3.5, alpha: .78 });
-        if (!options.simple) {
-          const a = seconds * 2.5 + slot.index;
-          flashMark(sparks, 36 * Math.cos(a), 36 * Math.sin(a), 5 + breathe * 2, C.paperHi);
-        }
-      }
+      if (slot.art && full && !ready) aura.circle(0, 0, 39).stroke({ color: C.gold, width: 2, alpha: .65 });
       if (slot.art && item.rise < .36) {
         const t = item.rise / .36;
         const radius = r + 15 * (1 - (1 - t) ** 3);
@@ -355,7 +325,7 @@ export class WheelView {
       }
       item.fire.visible = ready;
       if (ready) {
-        const pulse = Math.sin(seconds * 9);
+        const pulse = Math.sin(seconds * 5);
         item.fire.scale.set(1 + pulse * .04);
         item.fire.alpha = .77 + pulse * .18;
       }
@@ -364,7 +334,7 @@ export class WheelView {
       item.shi.visible = passive;
       item.stars.visible = passive;
       if (!passive) item.alert.visible = false;
-      item.seal.scale.set(ready ? 1.05 + Math.sin(seconds * 13) * .05 : Math.min(1, item.broken * 3));
+      item.seal.scale.set(ready ? 1.05 : Math.min(1, item.broken * 3));
       return { ...p, index: slot.index, radius: r * magnify, art: slot.art, charge: slot.chargeMilli, ready };
     });
 
@@ -474,7 +444,7 @@ export class WheelView {
       draw(1, '#346064');
       if (ratio * 12 > i) draw(Math.min(1, ratio * 12 - i), ready ? C.paperHi : color);
     }
-    const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(4 + ratio * 14)) : 0;
+    const sparks = !simple && ratio > 0 ? this.budget.take(Math.ceil(ratio * 5)) : 0;
     for (let i = 0; i < sparks; i++) {
       const u = (i * .381 + seconds * (.65 + ratio * .55)) % 1;
       const a = i * 2.4 + u * 1.8;
@@ -495,56 +465,5 @@ export class WheelView {
     }
   }
 
-  private drawFlow(stage: Stage, frame: Point, seconds: number, double: boolean, simple: boolean, boost = false) {
-    const g = this.stream;
-    const beat = Math.min(1, this.pulseAge * 1000 / WHEEL_PHYSICS.PULSE_INTERVAL_MS);
-    for (const side of [-1, 1]) for (let lane = 0; lane < (double ? 2 : 1); lane++) {
-      const x = side < 0 ? -10 : stage.width + 10;
-      const y = frame.y - 122 + lane * 15;
-      const endX = frame.x + side * (26 + lane * 6), endY = frame.y - 28 + lane * 7;
-      const cx = x - side * 85, cy = y + Math.sin(seconds * 3 + lane) * 10;
-      const dx = endX + side * 70, dy = endY - 8;
-      const ribbon = (width: number, color: string, alpha: number) => g.moveTo(x, y)
-        .bezierCurveTo(cx, cy, dx, dy, endX, endY).stroke({ color, width, alpha });
-      ribbon(lane ? 10 : 17, '#81ffe1', .3);
-      ribbon(lane ? 6 : 10, '#00b1ad', .7);
-      ribbon(lane ? 4 : 7, '#0ff4dc', .84);
-      ribbon(2.4, '#eefffb', .94);
-      g.moveTo(x, y - 6).bezierCurveTo(cx, cy - 11, dx, dy + 11, endX, endY)
-        .stroke({ color: '#ebffff', width: 1.6, alpha: .88 });
-      if (!simple) {
-        this.lights.add(endX, endY, 46, 38, '#58ebcf', .82 * (1 - beat));
-        ribbon(1.5, '#afffe1', .78);
-        g.moveTo(x, y - 21).bezierCurveTo(cx, cy - 18, dx, dy + 20, endX, endY)
-          .stroke({ color: '#74ebc2', width: 1.4, alpha: .58 });
-      }
-      const count = this.budget.take(simple ? 2 : boost ? 7 : 5);
-      for (let i = 0; i < count; i++) {
-        const phase = ((i + beat + lane * .35) / count) % 1;
-        const t = phase * (.36 + .64 * phase), q = 1 - t;
-        const px = q ** 3 * x + 3 * q * q * t * cx + 3 * q * t * t * dx + t ** 3 * endX;
-        const py = q ** 3 * y + 3 * q * q * t * cy + 3 * q * t * t * dy + t ** 3 * endY;
-        const vx = (cx - x) * q * q + 2 * q * t * (dx - cx) + t * t * (endX - dx);
-        const vy = (cy - y) * q * q + 2 * q * t * (dy - cy) + t * t * (endY - dy);
-        const tail = .12 + t * .38;
-        if (!simple) {
-          const tx = px - vx * tail, ty = py - vy * tail;
-          g.moveTo(px, py).quadraticCurveTo((tx + px) / 2, (ty + py) / 2 - 12, tx, ty)
-            .quadraticCurveTo((tx + px) / 2, (ty + py) / 2 + 12, px, py)
-            .fill({ color: '#91ffe0', alpha: .78 });
-          flashMark(g, px, py, 5 + t * 3, C.paperHi);
-          this.lights.add(px, py, 25, 19, '#6ff8cf', .5 + t * .45);
-          const motes = this.budget.take(3);
-          for (let j = 0; j < motes; j++) {
-            const a = seconds * 6 + i * 4 + j * 2;
-            const d = (1 - t) * 10 + 4;
-            g.circle(tx + j * 4, ty + Math.sin(a) * d, 1 + j * .34).fill(j % 2 ? '#a8ffd6' : C.paperHi);
-          }
-        }
-        g.circle(px, py, 1.7 + 2 * t).fill(C.paperHi);
-      }
-      if (beat < .7) flashMark(g, endX + side * 7, endY, 10 * (1 - beat / .7), C.paperHi);
-    }
-  }
 }
 export type WheelGeometry = ReturnType<WheelView['draw']>;

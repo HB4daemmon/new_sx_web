@@ -19,17 +19,13 @@ export function fight(run) {
   // A boss kill routs the field and ends the battle inside any command: stop issuing orders then.
   const act = command => run.battle === battle && !battle.outcome && run.apply(command);
   const red = wheel.slots.find(slot => slot.art === 'greatsword');
-  // 先锁后排幡主，再锁正在蓄力的精锐，最后是首领与重甲。
+  // 判断是否留红封，选敌由战斗系统完成。
   const elites = battle.enemies.filter(enemy => ['banner', 'golem', 'boss', 'caveKing', 'heartDemon'].includes(enemy.kind));
   const elite = elites.find(enemy => enemy.kind === 'banner') ??
     elites.find(enemy => enemy.breakUntil > battle.elapsedMs) ?? elites[0];
   const cloud = battle.clouds.find(item => item.status === 'gathering' &&
     item.strikeMs - battle.elapsedMs < 3200 && item.strikeMs > battle.elapsedMs);
   if (elite?.kind === 'heartDemon' && wheel.puzzleLockActive && elite.breakUntil > battle.elapsedMs) {
-    act({ op: 'tap_enemy', enemyUid: elite.uid });
-  } else if (cloud && !battle.breakWindow) {
-    if (battle.cloudLock !== cloud.index) act({ op: 'tap_cloud', cloud: cloud.index });
-  } else if (elite && battle.lockId !== elite.uid) {
     act({ op: 'tap_enemy', enemyUid: elite.uid });
   }
   if (wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });

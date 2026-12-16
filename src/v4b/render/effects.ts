@@ -105,14 +105,14 @@ export class ImpactField {
     if (simple) return;
     if (kind === 'greatsword') {
       const k = Math.max(1, Math.min(3, Math.round((size - 70) / 40)));
-      this.scatter(p, 'shard', 8 + 5 * k, '#d18b52', 300 + 60 * k, 5 + k);
-      this.scatter(p, 'shard', 2 + k, '#3ad9b2', 260, 4 + k);
-      this.scatter(p, 'dust', 10 + 4 * k, '#ffe59a', 160, 6);
-      this.scatter(p, 'spark', 12, '#fffaf0', 420, 3.5);
+      this.scatter(p, 'shard', 3 + 2 * k, '#d18b52', 200 + 40 * k, 3 + k);
+      this.scatter(p, 'shard', k, '#69b69e', 190, 3 + k);
+      this.scatter(p, 'dust', 4 + 2 * k, '#eac58c', 125, 5);
+      this.scatter(p, 'spark', 6, '#fff1ce', 320, 3);
     } else if (kind === 'fire') {
-      this.scatter(p, 'ember', 14, '#ffab32', 200, 4.5);
+      this.scatter(p, 'ember', 7, '#e18e3e', 165, 4);
     } else if (kind === 'lightning') {
-      this.scatter(p, 'spark', 10, '#ffe59a', 300, 3);
+      this.scatter(p, 'spark', 5, '#ffe59a', 250, 3);
     } else if (kind === 'qinglian') {
       this.scatter(p, 'spark', 12, '#3ad9b2', 210, 3);
     } else if (kind === 'wanfa') {
@@ -484,64 +484,19 @@ export function fireLane(g: Graphics, layout: Layout, lane: number, age: number,
   }
 }
 
-const LOCK_TONES = {
-  manual: { main: '#ff2e2e', ink: '#1e090a' },
-  auto: { main: '#ff2e2e', ink: '#1e090a' },
-  urgent: { main: '#ff2e2e', ink: '#1e090a' },
-};
-
-export interface LockClamp {
-  minY: number;
-  maxY: number;
-  avoidRightX: number;
-  avoidBottomY: number;
+/** Small fired-clay accents share a warm shadow and an upper-left glaze highlight. */
+export function clayBead(g: Graphics, x: number, y: number, r: number, color: string, alpha = 1) {
+  g.circle(x, y + r * .21, r).fill({ color: '#693a27', alpha: .78 * alpha })
+    .circle(x, y, r * .93).fill({ color, alpha })
+    .circle(x - r * .26, y - r * .33, r * .34).fill({ color: '#fff1cd', alpha: .85 * alpha });
 }
 
-/** Bold 4-corner red bracket frame drawn below the health and cast bars. */
-export function lockReticle(g: Graphics, x: number, foot: number, _centerY: number, w: number, h: number,
-  mode: 'manual' | 'auto' | 'urgent', time: number, snapRaw: number, _simple: boolean, clamp?: LockClamp) {
-  const snap = Math.max(0, Math.min(1, snapRaw));
-  const urgent = mode === 'urgent';
-  const tone = LOCK_TONES[mode];
-  const { main, ink } = tone;
-  const cornerScale = 1 + .26 * (1 - snap) ** 3;
-  const pad = 4 + Math.sin(time * (urgent ? 8 : 4)) * 1;
-  const halfW = (w / 2 + pad) * cornerScale, halfH = (h / 2 + pad) * cornerScale;
-  // If the right brackets extend under the speed button column, keep the frame below that button.
-  const rightOverlap = !!clamp && x + halfW + 4 > clamp.avoidRightX;
-  const minY = clamp ? (rightOverlap ? Math.max(clamp.minY, clamp.avoidBottomY) : clamp.minY) : -Infinity;
-  const maxY = clamp ? clamp.maxY : Infinity;
-  const x0 = x - halfW, x1 = x + halfW;
-  const rawY0 = clamp ? Math.max(minY + 4, foot - h / 2 - halfH) : foot - h / 2 - halfH;
-  const rawY1 = clamp ? Math.min(maxY - 4, foot - h / 2 + halfH) : foot - h / 2 + halfH;
-  const y0 = Math.min(rawY0, rawY1);
-  const y1 = Math.max(rawY0, rawY1);
-  const armX = Math.min(18, Math.max(12, w * .19)) + (urgent ? 2 : 0);
-  const armY = Math.min(armX, Math.max(6, (y1 - y0) * .42));
-  const inkW = urgent ? 7.2 : 6.4;
-  const redW = urgent ? 4.4 : 3.8;
-  for (const [color, width, alpha] of [[ink, inkW, .85], [main, redW, 1]] as const) {
-    for (const [px, dx] of [[x0, -1], [x1, 1]] as const) for (const [py, dy] of [[y0, -1], [y1, 1]] as const) {
-      g.moveTo(px - dx * armX, py).lineTo(px, py).lineTo(px, py - dy * armY);
-    }
-    g.stroke({ color, width, alpha, join: 'round', cap: 'round' });
-  }
-  return tone;
-}
-
-export function runeShield(g: Graphics, x: number, y: number, r: number, layers: number, time: number, alpha: number) {
-  g.circle(x, y, r).stroke({ color: '#064e61', width: 5, alpha: alpha * .75 })
-    .circle(x, y, r).stroke({ color: '#68ffdf', width: 2, alpha });
-  for (let i = 0; i < 4; i++) {
-    const a = time * 1.9 + i * Math.PI / 2;
-    g.regularPoly(x + Math.cos(a) * r, y + Math.sin(a) * r, 4.4, 4, a)
-      .fill({ color: C.gold, alpha }).stroke({ color: '#136865', width: 1, alpha });
-  }
-  // 盾层圆点固定在下缘，不随符文旋转。
+/** Shield charges only. No orbiting frame around the enemy silhouette. */
+export function runeShield(g: Graphics, x: number, y: number, r: number, layers: number, alpha: number) {
   const count = Math.min(12, layers);
   for (let i = 0; i < count; i++) {
     const dx = (i - (count - 1) / 2) * Math.min(9, r * 1.6 / count);
-    g.circle(x + dx, y + r, 3.6).fill({ color: '#ffdf72', alpha }).stroke({ color: '#064e61', width: 1.5, alpha });
+    clayBead(g, x + dx, y, 3.3, '#eab44b', alpha);
   }
 }
 
@@ -591,8 +546,7 @@ export function enemyOrb(g: Graphics, x: number, y: number, radius: number, kind
     .circle(x, y, r).fill(base).stroke({ color: rim, width: 1.6 })
     .circle(x, y, r * .65).fill(core);
   if (kind === 'bossWave') {
-    g.ellipse(x, y, r * 1.55, r * .56).stroke({ color: rim, width: 2.3 })
-      .regularPoly(x, y, r * .75, 4).fill('#fff3be');
+    clayBead(g, x, y, r * .8, '#f4bd5f');
   } else if (kind === 'venom') {
     for (let i = 0; i < 3; i++) {
       const a = phase * 2 + i * Math.PI * 2 / 3;
@@ -664,7 +618,7 @@ export function dizzyStars(g: Graphics, x: number, y: number, rx: number, ry: nu
 }
 
 /**
- * Summon portal: a ground rune ring that opens, spins its glyph ticks and closes, with rising wisps.
+ * Summons rise from a soft bed of earth with a few flecks of glazed clay.
  * `t` is 0 → 1 over the portal's life. `wisps` comes from the shared particle budget.
  */
 export function summonPortal(g: Graphics, glow: Graphics, x: number, y: number, r: number, t: number, color: string,
@@ -673,13 +627,11 @@ export function summonPortal(g: Graphics, glow: Graphics, x: number, y: number, 
   const open = Math.min(1, t / .22), close = t > .7 ? 1 - (t - .7) / .3 : 1;
   const alpha = open * close, rr = r * (.55 + .45 * (1 - (1 - open) ** 3)), ry = rr * .3;
   if (!simple) glow.ellipse(x, y, rr * 1.25, ry * 1.4).fill({ color, alpha: .22 * alpha });
-  g.ellipse(x, y + 1.5, rr, ry).stroke({ color: '#5a3418', width: 4, alpha: .45 * alpha })
-    .ellipse(x, y, rr, ry).stroke({ color, width: 2.6, alpha })
-    .ellipse(x, y, rr * .7, ry * .7).stroke({ color: C.paperHi, width: 1.2, alpha: .8 * alpha });
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4 + t * 3.2;
-    const px = x + Math.cos(a) * rr * .86, py = y + Math.sin(a) * ry * .86;
-    g.regularPoly(px, py, 2.6 + rr * .03, 4, a).fill({ color: i % 2 ? C.gold : color, alpha });
+  g.ellipse(x, y + 2, rr, ry).fill({ color: '#75422d', alpha: .36 * alpha })
+    .ellipse(x, y, rr * .88, ry * .84).fill({ color, alpha: .42 * alpha });
+  for (let i = 0; i < (simple ? 3 : 5); i++) {
+    const a = i * 2.4;
+    clayBead(g, x + Math.cos(a) * rr, y + Math.sin(a) * ry, 2.2 + rr * .04, i % 2 ? '#dfad69' : color, alpha);
   }
   for (let i = 0; i < wisps; i++) {
     const u = (t * 1.6 + i / Math.max(1, wisps)) % 1;
@@ -758,19 +710,14 @@ export function timeCompass(g: Graphics, L: Layout, time: number, simple: boolea
     g.rect(-15, L.lineY + 5 * i, L.bg.w + 30, 5).fill({ color: '#1d234a', alpha: .34 * (1 - i / 12) });
   }
   const radius = Math.min(136, (L.lineY - L.horizonY) * .46);
-  for (let i = 0; i < (simple ? 1 : 3); i++) {
-    const t = (time * .34 + i / 3) % 1;
-    g.circle(x, y, radius * (.34 + t)).stroke({ color: C.gold, width: 2, alpha: .75 * (1 - t) });
+  // Twelve porcelain studs suggest a clock without drawing a dial over the enemies.
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    const pulse = Math.max(0, Math.cos(a - time * 3)) ** 6;
+    if (simple && i % 3) continue;
+    clayBead(g, x + radius * Math.sin(a), y - radius * Math.cos(a), i % 3 ? 2.6 : 4,
+      i % 3 ? '#baaada' : '#e9b962', .4 + .5 * pulse);
   }
-  g.circle(x, y, radius).stroke({ color: '#b9b0f2', width: 2.4, alpha: .75 });
-  const count = simple ? 12 : 48;
-  for (let i = 0; i < count; i++) {
-    const a = i * Math.PI * 2 / count - time * .16;
-    const dx = Math.cos(a), dy = Math.sin(a);
-    const len = i % (count / 12) ? 4 : 12;
-    g.moveTo(x + radius * dx, y + radius * dy).lineTo(x + (radius - len) * dx, y + (radius - len) * dy);
-  }
-  g.stroke({ color: C.gold, width: 1.6, alpha: .88 });
 }
 
 export function reflectedOrb(g: Graphics, head: Point, from: Point, simple: boolean) {
@@ -790,22 +737,15 @@ export function reflectedOrb(g: Graphics, head: Point, from: Point, simple: bool
 export function chargeRay(g: Graphics, rays: Graphics, x: number, y: number, p: Point, radius: number,
   time: number, simple: boolean) {
   const dx = p.x - x, dy = p.y - y;
-  const phase = (time * 2.3) % 1;
+  const phase = (time * 1.5) % 1;
   const t = .27 + .25 * phase;
   const color = '#ffbd38';
   // Draw the rays over the hub only up to the socket edge. Flames stay beneath all five labels.
   const endX = x + dx * .54, endY = y + dy * .54;
-  if (!simple) rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 13, alpha: .55 });
-  rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 6 })
+  if (!simple) rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 9, alpha: .25 });
+  rays.moveTo(x, y).lineTo(endX, endY).stroke({ color, width: 4, alpha: .72, cap: 'round' })
     .moveTo(x, y).lineTo(endX, endY).stroke({ color: '#fffac4', width: 2 });
   flashMark(rays, x + dx * t, y + dy * t, 6, '#fffdea');
-  g.circle(p.x, p.y, radius).stroke({ color, width: 4, alpha: .88 });
-  if (simple) return;
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4 + time * 1.7;
-    const u = Math.cos(a), v = Math.sin(a);
-    const px = p.x + radius * u, py = p.y + radius * v;
-    g.moveTo(px - v * 4, py + u * 4).quadraticCurveTo(px + 8 * u, py + 8 * v,
-      px + 7 * u + 9 * v, py + 7 * v - 9 * u).lineTo(px + v * 4, py - u * 4).fill('#ffe785');
-  }
+  const inset = radius / Math.max(1, Math.hypot(dx, dy));
+  if (!simple) clayBead(g, p.x - dx * inset, p.y - dy * inset, 3.5, '#f2bb51', .85);
 }

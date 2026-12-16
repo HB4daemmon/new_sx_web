@@ -17,6 +17,7 @@ export class WheelGesture {
   readonly kind = 'wheel';
   angle = 0;
   private arc = 0;
+  get detent() { return Math.sign(this.angle) * Math.round(Math.abs(this.angle) / SLOT_STEP); }
   private mode: 'swipe' | 'rim' | undefined;
   private direction = 0;
   private reversed = false;
@@ -35,13 +36,18 @@ export class WheelGesture {
     const x = p.x - this.center.x, y = p.y - this.center.y;
     const a = this.previous.x - this.center.x, b = this.previous.y - this.center.y;
     this.previous = p;
-    const before = this.angle;
-    this.arc += Math.atan2(a * y - b * x, a * x + b * y);
+    const before = this.angle, previousTooth = this.detent;
+    const arcStep = Math.atan2(a * y - b * x, a * x + b * y);
+    this.arc += arcStep;
     if (!this.mode) this.mode = this.radius < 34 || Math.abs(dx) > Math.abs(dy) * 1.35 ? 'swipe' : 'rim';
     // A genuine arc starting at twelve or six initially looks horizontal. Switch only
     // once it bends around the hub, never on a chord through the middle.
-    const curved = this.mode === 'swipe' && this.radius >= 34 && Math.abs(dy) > 15 &&
-      Math.abs(dy) > Math.abs(dx) * .29 && Math.abs(Math.hypot(x, y) - this.radius) < 14 && Math.abs(this.arc) < 1.75;
+    // A lower-rim trace bends the opposite way to a straight thumb swipe. Recognize
+    // a sustained curve before it crosses the first detent, even across six o’clock.
+    const followsRim = Math.abs(this.arc) > .32 && Math.abs(Math.hypot(x, y) - this.radius) < 3 &&
+      Math.abs(dy) > 3 && Math.abs(arcStep) < .3;
+    const curved = this.mode === 'swipe' && this.radius >= 34 && (followsRim || (Math.abs(dy) > 15 &&
+      Math.abs(dy) > Math.abs(dx) * .29 && Math.abs(Math.hypot(x, y) - this.radius) < 14 && Math.abs(this.arc) < 1.75));
     if (curved) {
       this.mode = 'rim';
       this.direction = 0;
@@ -55,11 +61,11 @@ export class WheelGesture {
     }
     this.samples.push({ angle: this.angle, time });
     while (this.samples.length > 2 && this.samples[1].time < time - 85) this.samples.shift();
-    return Math.round(before / (SLOT_STEP / 3)) !== Math.round(this.angle / (SLOT_STEP / 3));
+    return previousTooth !== this.detent;
   }
 
   release(time: number) {
-    let teeth = Math.round(this.angle / SLOT_STEP);
+    let teeth = this.detent;
     if (!teeth) {
       // Include time spent stationary before lifting, to cancel a flick after a pause.
       const first = this.samples.find(sample => sample.time >= time - 100);

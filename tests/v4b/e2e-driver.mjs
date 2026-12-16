@@ -147,10 +147,7 @@ export async function fight(driver, tracking, onFrame, onCast) {
     const elite = state.enemies.find(enemy => eliteKinds.has(enemy.kind));
     const cloud = state.clouds.find(cloud => cloud.status === 'gathering' &&
       cloud.strikeMs - state.time < 3100 && cloud.strikeMs > state.time);
-    if (cloud && !state.breakWindow) {
-      const hit = layout.clouds.find(target => target.index === cloud.index);
-      if (hit && state.cloudLock !== cloud.index) await tap(toCenter(hit));
-    } else if (elite && (state.lock !== elite.uid || (state.puzzleLock && elite.breakUntil > state.time))) {
+    if (elite && state.puzzleLock && elite.breakUntil > state.time) {
       const hit = layout.enemies.find(target => target.uid === elite.uid);
       if (hit) await tap(toCenter(hit));
     }
