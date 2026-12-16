@@ -112,16 +112,19 @@ export const COPY: Copy = {
     settlementLose: '暂歇归山',
     runNo: '第 {n} 趟历练',
     unlockTitle: '新解锁',
-    diagnosisTitle: '历练回顾',
-    statsTitle: '本次战绩',
+    unlockNext: '下一趟解锁：{items}',
+    unlockMore: '等 {n} 项',
+    diagnosisTitle: '下趟试试',
+    adviceWon: '这一趟打得漂亮：换一件本命法宝，再走一遍会是另一种打法',
+    adviceLost: '稳住山门就有下一步：下趟多拨一拨玉轮，把红封留给硬骨头',
+    stoppedAt: '止步第{act}幕第 {step} 步 · 距首领 {left} 步',
+    stoppedAtBoss: '止步第{act}幕首领战 · 只差这一战',
     stats: {
       kills: '伏妖',
       maxCombo: '最高连斩',
-      casts: '破封次数',
-      dantian: '丹田绝技',
-      voided: '溢出灵力',
       time: '历练用时',
     },
+    lotDrawn: '本趟灵签',
   },
 
   hints: {
@@ -589,11 +592,11 @@ export const COPY: Copy = {
 
   nodes: {
     n1_firstFight: {
-      title: '山门试锋', intro: '可选石狮护盾',
+      title: '山门试锋', intro: '石傀重甲，走得慢、扛得住',
       banner: '山门试锋', bannerSub: '拨轮充能，蓄满红封碎石傀重甲',
     },
     n1_batRaid: {
-      title: '夜蝠袭林', intro: '可选铜铃引雷',
+      title: '夜蝠袭林', intro: '蝠群飞得快，成片扑门',
       banner: '夜蝠袭林', bannerSub: '高速蝠群来袭，群伤控场稳守',
     },
     n2a_crowTide: {
@@ -649,15 +652,16 @@ export const COPY: Copy = {
 
   factions: {},
 
+  // 模板里不留空格：结算页按宽度折行，空格处会把数字单独甩到行尾。
   diagnostics: {
-    gateLeak: '第{node}步失血 {hp}：下次留护盾/青莲无敌，抓首领读条打断',
-    slowRed: '携 {count} 枚红封均需 {avgSec} 秒才满：配疾灵纹或涌泉纹提速',
-    nearSet: '已凑齐 {have}，差 {need} 成联动：可留槽或跳过待它',
-    unusedDantian: '满丹田闲置 {sec} 秒：点盘心放绝技扭转战局',
-    skippedLock: '后排 {enemy} 威胁大，飞剑连击可拆盾',
-    cloudsHeavy: '渡劫带 {clouds} 朵劫云：可在灵泉先散去一朵',
-    overflowWaste: '整趟浪费 {points} 灵：早换顶位或配连环玉扣承接',
-    passiveLow: '{art} 均值仅 {tier} 阶：起手先冲5阶，预警时回顶续一口',
+    gateLeak: '第{node}步掉了{hp}点气血：下趟留一手护盾，或趁首领读条打断它',
+    slowRed: '{count}枚红封平均{avgSec}秒才满：下趟配一枚疾灵纹，爆发能快一拍',
+    nearSet: '已有{have}件，只差{need}件就成联动：下趟见到它就拿下',
+    unusedDantian: '丹田满了又等了{sec}秒：下趟一满就点盘心，局面会轻松不少',
+    skippedLock: '后排{enemy}放了{sec}秒冷箭：下趟点它一下，先集火打掉',
+    cloudsHeavy: '渡劫顶着{clouds}朵劫云：下趟路过灵泉先散一朵',
+    overflowWaste: '有{points}点灵气溢出没用上：下趟早些换顶位接住它',
+    passiveLow: '{art}平均只有{tier}阶：下趟开局先转到顶位，养到5阶',
   },
 
   unlockReveal: '下趟已解锁：{items}，即刻入盘试手！',

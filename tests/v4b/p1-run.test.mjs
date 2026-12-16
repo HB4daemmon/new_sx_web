@@ -7,7 +7,9 @@ import { ART, RELIC } from '../../build/v4b/core/content.js';
 import { diagnose } from '../../build/v4b/core/diagnostics.js';
 import { battleSpec, createMap } from '../../build/v4b/core/map.js';
 import { drawLot, relicOffers } from '../../build/v4b/core/offers.js';
-import { createProfile, FIRST_UNLOCKS, migrate } from '../../build/v4b/core/profile.js';
+import {
+  ALL_UNLOCKS, createProfile, migrate, nextUnlocks, settleProfile, UNLOCK_QUEUE, unlocksThrough,
+} from '../../build/v4b/core/profile.js';
 import { createStreams, random, stateHash } from '../../build/v4b/core/rng.js';
 import { BATTLE_HEAL, RUN_SAVE_KEY, Run } from '../../build/v4b/core/run.js';
 import { chargeCap, redLine, slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
@@ -205,7 +207,7 @@ test('RNG isolation, offer exhaustion and renormalized lot groups', () => {
   assert.deepEqual(offers, [{ kind: 'relic', id: 'splitSword', resonance: [{ id: 'withArt', art: 'sword' }] }]);
   for (let i = 0; i < 25; i++) assert.equal(drawLot(['xiangchi'], a), 'xiangchi');
   const plain = new Set(['qingshi', 'qingzhuang', 'shunfeng', 'shouzhuo']);
-  const fraction = Array.from({ length: 6000 }, () => drawLot(FIRST_UNLOCKS.lots, a)).filter(lot => plain.has(lot)).length / 6000;
+  const fraction = Array.from({ length: 6000 }, () => drawLot(ALL_UNLOCKS.lots, a)).filter(lot => plain.has(lot)).length / 6000;
   assert.ok(fraction > 0.57 && fraction < 0.63, fraction);
 });
 
@@ -275,13 +277,14 @@ test('node checkpoints reload atomically and profile migration reveals first-set
   assert.equal(storage.writes, 3);
   resumed.apply({ op: 'retreat' });
   assert.equal(storage.writes, 4);
-  assert.deepEqual(resumed.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
+  assert.deepEqual(resumed.state.settlement.unlocks, { ...UNLOCK_QUEUE[0], shortShare: true });
   assert.equal(resumed.profile.totalRuns, 1);
   const saved = Run.resume(storage);
   assert.equal(saved.hash(), resumed.hash());
   assert.equal(saved.profile.totalRuns, 1);
   assert.equal(saved.state.carryOver.puzzleLockActive, false);
-  assert.deepEqual(migrate({ schemaVersion: 0, runs: 1 }).unlockedOmens, FIRST_UNLOCKS.lots);
+  // A save from before the unlock queue (no stagedUnlocks mark) keeps the whole first-settlement grant.
+  assert.deepEqual(migrate({ schemaVersion: 0, runs: 1 }).unlockedOmens, ALL_UNLOCKS.lots);
   assert.deepEqual(migrate(JSON.parse(JSON.stringify(saved.profile))), saved.profile);
   assert.throws(() => migrate({ schemaVersion: 99 }), /Unsupported/);
   const run2 = new Run(47, { storage });
@@ -289,7 +292,7 @@ test('node checkpoints reload atomically and profile migration reveals first-set
   assert.equal(run2.state.phase, 'lot');
   assert.equal(choose(run2, 'n1_firstFight'), false);
   assert.equal(run2.apply({ op: 'draw_lot' }), true);
-  assert.ok(FIRST_UNLOCKS.lots.includes(run2.state.omenId));
+  assert.ok(UNLOCK_QUEUE[0].lots.includes(run2.state.omenId));
   assert.notDeepEqual(run2.state.actGraph, run.state.actGraph);
   assert.ok(choose(run2, 'n1_firstFight'));
   storage.remove(RUN_SAVE_KEY);
@@ -392,6 +395,55 @@ test('storage retry writes the preserved boundary after live combat has advanced
   assert.equal(recovered.hash(), Run.replay(recovered.replayRecord()).hash());
 });
 
+test('meta unlocks are spread over five settlements, and no earlier player loses anything', () => {
+  const profile = createProfile();
+  const sizes = [];
+  for (let run = 1; run <= UNLOCK_QUEUE.length + 1; run++) {
+    const upcoming = nextUnlocks(profile);
+    const got = settleProfile(profile, false);
+    const count = got.lots.length + got.mods.length + got.relics.length + (got.arts?.length ?? 0);
+    sizes.push(count);
+    // The settlement screen announces exactly what the next settlement hands out.
+    assert.deepEqual({ ...upcoming, arts: upcoming?.arts.length ? upcoming.arts : undefined },
+      run <= UNLOCK_QUEUE.length ? { ...got, arts: got.arts } : { arts: undefined });
+    assert.equal(got.shortShare, run === 1);
+  }
+  assert.deepEqual(sizes, [5, 4, 4, 3, 3, 0]);
+  assert.equal(nextUnlocks(profile), null);
+  for (const key of ['lots', 'mods', 'relics']) {
+    assert.deepEqual(new Set(profile[{ lots: 'unlockedOmens', mods: 'unlockedMods', relics: 'unlockedRelics' }[key]]),
+      new Set(ALL_UNLOCKS[key]));
+  }
+  assert.ok(ALL_UNLOCKS.arts.every(id => profile.unlockedArtifacts.includes(id)));
+  // Run two draws from these lists: the first batch must fill a three-card relic shelf, a mod and a lot.
+  const first = unlocksThrough(1);
+  assert.ok(first.lots.length >= 1 && first.mods.length >= 1 && first.relics.length >= 3);
+
+  // A queue-era profile after one run holds the first batch only, and migrating it again changes nothing.
+  const staged = createProfile();
+  settleProfile(staged, false);
+  assert.deepEqual(staged.unlockedRelics, UNLOCK_QUEUE[0].relics);
+  assert.deepEqual(migrate(JSON.parse(JSON.stringify(staged))), staged);
+  // Saves from before the queue unlocked everything at the first settlement: migration keeps all of it, whether
+  // or not the lists were ever written out, and keeps anything extra the save already held.
+  const legacy = JSON.parse(JSON.stringify(staged));
+  delete legacy.stagedUnlocks;
+  for (const old of [legacy, { runs: 1 }, { totalRuns: 3, unlockedRelics: ['arcRing'], unlockedOmens: [] }]) {
+    const moved = migrate(old);
+    assert.equal(moved.stagedUnlocks, true);
+    assert.ok(ALL_UNLOCKS.lots.every(id => moved.unlockedOmens.includes(id)));
+    assert.ok(ALL_UNLOCKS.mods.every(id => moved.unlockedMods.includes(id)));
+    assert.ok(ALL_UNLOCKS.relics.every(id => moved.unlockedRelics.includes(id)));
+    assert.ok(ALL_UNLOCKS.arts.every(id => moved.unlockedArtifacts.includes(id)));
+    assert.deepEqual(migrate(JSON.parse(JSON.stringify(moved))), moved, 'the migrated legacy save is stable');
+  }
+  assert.ok(migrate({ totalRuns: 3, unlockedRelics: ['arcRing'] }).unlockedRelics.includes('arcRing'));
+  // A queue-era save never drops what it holds, even if it is ahead of its run count.
+  const ahead = migrate({ ...JSON.parse(JSON.stringify(staged)), unlockedMods: ['ward', 'swift'] });
+  assert.deepEqual(new Set(ahead.unlockedMods), new Set(['swift', 'ward']));
+  assert.equal(migrate({}).unlockedOmens.length, 0);
+});
+
 test('death settlement emits numeric diagnoses and the concrete next-run items', () => {
   const run = new Run(4);
   assert.ok(choose(run, 'n1_firstFight'));
@@ -406,7 +458,7 @@ test('death settlement emits numeric diagnoses and the concrete next-run items',
   assert.ok(choose(run, 'n2a_crowTide'));
   run.step(90);
   assert.equal(run.state.settlement.outcome, 'lost');
-  assert.deepEqual(run.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
+  assert.deepEqual(run.state.settlement.unlocks, { ...UNLOCK_QUEUE[0], shortShare: true });
   assert.equal(run.state.gateHp, 0);
   assert.equal(run.state.battleReports[1].gateFloorHit, undefined);
   assert.deepEqual(run.state.settlement.diagnoses.find(item => item.id === 'gateLeak')?.params,

@@ -33,7 +33,8 @@ function checkbox(label: string, text: string) {
   return { wrap, input };
 }
 
-export function mountWorkbench(host: Host) {
+/** `floating` shows the on-canvas launch button (a developer shortcut); the pause-menu entry works either way. */
+export function mountWorkbench(host: Host, floating = false) {
   const launch = button('launch'), drawer = el<HTMLDialogElement>('drawer'), tools = el('tools');
   const body = select('body'), ult = select('ult'), realm = select('realm'), scene = select('scene'), enemy = select('enemy');
   const warm = el<HTMLInputElement>('warm');
@@ -247,7 +248,7 @@ export function mountWorkbench(host: Host) {
     sync(current: string, paused: boolean) {
       launch.dataset.scene = current;
       launch.disabled = current === 'loading';
-      launch.hidden = paused || !!trial;
+      launch.hidden = !floating || paused || !!trial;
       tools.hidden = paused || current !== 'battle' || !trial?.battle;
     },
   };

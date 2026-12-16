@@ -2,7 +2,7 @@
 // confirm before discarding a run in progress, and a read-only (newer) profile.
 import assert from 'node:assert/strict';
 import { launch } from '../v3/pw.mjs';
-import { fight, makeDriver } from './e2e-driver.mjs';
+import { clear, fight, makeDriver } from './e2e-driver.mjs';
 
 const browser = await launch();
 try {
@@ -28,9 +28,9 @@ try {
   // 2. A wheel drag held across the end of a battle never commits a command afterwards.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open } = d;
+    const { page, read, wait, press, load, open, begin } = d;
     await load(); await wait('title');
-    await press('start'); await wait('map');
+    await begin();
     await open('n1_firstFight');
     const s = await wait('battle');
     const session = await page.context().newCDPSession(page);
@@ -49,6 +49,11 @@ try {
     assert.equal((await read()).state.commandCount, before, 'A gesture from the finished battle committed a command');
     // 3. With a run in progress, Start needs a confirming second tap.
     await load(); await wait('title');
+    if (!(await read()).layout.buttons.some(b => b.id === 'continue')) {
+      // The unattended battle above was lost and settled: put a fresh run in progress first.
+      await begin();
+      await load(); await wait('title');
+    }
     const ids = (await read()).layout.buttons.map(b => b.id);
     assert.ok(ids.includes('continue'), 'continue offered for the saved run');
     const runId = await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.runId);
@@ -79,7 +84,7 @@ try {
   // 5. Long session: repeated scene rebuilds keep GL buffers flat (Pixi "auto" graphics leaked ~18 per route-map build).
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, tap } = d;
+    const { page, wait, press, load, begin } = d;
     await page.addInitScript(() => {
       window.__gl = { buf: 0 };
       for (const C of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
@@ -89,20 +94,20 @@ try {
       }
     });
     await load(); await wait('title');
-    await press('start'); await wait('map');
+    await begin();
     const start = await page.evaluate(() => window.__gl.buf);
-    for (let i = 0; i < 12; i++) { await press('tune'); await wait('tune'); await press('confirm'); await wait('map'); }
-    for (let i = 0; i < 12; i++) { const { layout } = await read(); await tap(layout.nodes.find(n => n.open && n.visible)); }
+    // A route sign now enters its node at once, so the map is rebuilt through the loadout round trip only.
+    for (let i = 0; i < 24; i++) { await press('tune'); await wait('tune'); await press('confirm'); await wait('map'); }
     const end = await page.evaluate(() => window.__gl.buf);
-    assert.ok(end - start <= 4, `GL buffers grew from ${start} to ${end} over 24 map rebuilds/selections`);
+    assert.ok(end - start <= 4, `GL buffers grew from ${start} to ${end} over 24 map rebuilds`);
     await page.close();
   }
   // 6. A storage write that throws (quota) must not wedge the reward screen.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open, speed } = d;
-    await load(); await wait('title'); await press('start'); await wait('map');
-    await open('n1_firstFight'); await wait('battle'); await speed(24); await wait('map'); await speed(1);
+    const { page, read, wait, press, load, open, speed, begin } = d;
+    await load(); await wait('title'); await begin();
+    await clear(d, 'n1_firstFight');
     await open('n2a_crowTide'); await wait('battle'); await fight(d, {}); await wait('offer'); await speed(1);
     await page.evaluate(() => { window.__orig = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('skip');
@@ -118,7 +123,9 @@ try {
     await load(); await wait('title');
     await page.evaluate(() => { localStorage.clear(); Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('start');
-    await page.waitForFunction(() => !['loading', 'title'].includes(window.__v4b.scene), null, { timeout: 5000 });
+    await wait('starter');
+    await press('starter-confirm');
+    await wait('map');
     assert.equal((await read()).state.phase, 'map');
     assert.deepEqual(d.errors, []);
     await page.close();
@@ -126,8 +133,8 @@ try {
   // 8. Corrupt presentation stats never stall a valid saved battle.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open, speed } = d;
-    await load(); await wait('title'); await press('start'); await wait('map');
+    const { page, read, wait, press, load, open, begin } = d;
+    await load(); await wait('title'); await begin();
     await open('n1_firstFight'); await wait('battle');
     const runId = await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.runId);
     await page.evaluate(id => {
@@ -137,7 +144,7 @@ try {
       localStorage.setItem('v4b.presentation-stats', JSON.stringify({ runId: id, boundary: `${id}:0`, stats: null }));
     }, runId);
     await load(); await wait('title'); await press('continue'); await wait('battle');
-    await speed(24); await wait('map'); await speed(1);
+    await fight(d, {}); await wait('offer');
     assert.ok((await read()).state.stats.kills > 0, 'kills counted from a fresh stats record');
     assert.deepEqual(d.errors, []);
     await page.close();
@@ -153,8 +160,8 @@ try {
     for (const deltas of cadences) {
       assert.ok(Math.abs(deltas.reduce((a, b) => a + b) - 4900) < 1e-6);
       const d = await makeDriver(browser, { seed: 7 });
-      const { page, wait, press, load, open, speed } = d;
-      await load(); await wait('title'); await press('start'); await wait('map');
+      const { page, wait, load, open, speed, begin } = d;
+      await load(); await wait('title'); await begin();
       await speed(0); await open('n1_firstFight'); await wait('battle');
       results.push(await page.evaluate(list => window.__v4b.drive(list), deltas));
       assert.deepEqual(d.errors, []);
@@ -170,9 +177,8 @@ try {
   // 10. Storage quota errors on presentation stats or over an old save never wedge play.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open, speed } = d;
-    await load(); await wait('title'); await press('start'); await wait('map');
-    await open('n1_firstFight'); await wait('battle');
+    const { page, read, wait, press, load, open, speed, begin } = d;
+    await load(); await wait('title'); await begin();
     await page.evaluate(() => {
       const set = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -180,7 +186,7 @@ try {
         return set.call(this, key, value);
       };
     });
-    await speed(24); await wait('map'); await speed(1);
+    await clear(d, 'n1_firstFight');
     assert.equal((await read()).state.phase, 'map');
     // The main save failing on the battle-ending frame must still hand over to the next scene.
     await page.evaluate(() => {
@@ -196,39 +202,43 @@ try {
     await page.evaluate(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
     await press('start'); await page.waitForTimeout(150); await press('start');
     await page.waitForFunction(() => !['loading', 'title'].includes(window.__v4b.scene), null, { timeout: 5000 });
-    assert.equal((await read()).state.phase, 'map');
+    assert.equal((await read()).state.phase, 'starter', 'the replacement run opens on its starter picker');
+    await press('starter-confirm');
+    await wait('map');
     await page.close();
   }
   // 11. Storage that becomes unreadable mid-battle (SecurityError on read and write) still hands over after the fight,
   // and gestures during the post-battle slow motion never reach the map.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open, speed } = d;
-    await load(); await wait('title'); await press('start'); await wait('map');
+    const { page, read, wait, load, open, begin } = d;
+    await load(); await wait('title'); await begin();
     await open('n1_firstFight'); await wait('battle');
     await page.evaluate(() => {
       const deny = () => { throw new DOMException('denied', 'SecurityError'); };
       Storage.prototype.getItem = deny;
       Storage.prototype.setItem = deny;
     });
-    await speed(24);
-    await page.waitForFunction(() => window.__v4b.state.phase !== 'battle', null, { timeout: 90000, polling: 'raf' });
-    await speed(1);
-    const commands = (await read()).state.commandCount;
-    const c = (await read()).layout.dantian;
-    if ((await read()).scene === 'battle' && c) await d.tap(c);
-    assert.equal((await read()).state.commandCount, commands, 'no command lands during the outro');
-    await wait('map');
-    assert.equal((await read()).state.phase, 'map');
+    let outro = false;
+    await fight(d, { onOutro: async () => {
+      // The battle is decided but its slow-motion outro is still on screen.
+      const commands = (await read()).state.commandCount;
+      const c = (await read()).layout.dantian;
+      if ((await read()).scene === 'battle' && c) { await d.tap(c); outro = true; }
+      assert.equal((await read()).state.commandCount, commands, 'no command lands during the outro');
+    } });
+    assert.ok(outro, 'the outro was on screen when the gesture arrived');
+    await wait('offer');
+    assert.equal((await read()).state.phase, 'offer');
     await page.close();
   }
   // 12. A title that failed to read the save once never lets Start silently replace the run in progress; and a fresh
   // run with the same fixed seed never inherits the previous run's stats.
   {
     const d = await makeDriver(browser, { seed: 7 });
-    const { page, read, wait, press, load, open, speed } = d;
-    await load(); await wait('title'); await press('start'); await wait('map');
-    await open('n1_firstFight'); await wait('battle'); await speed(24); await wait('map'); await speed(1);
+    const { page, read, wait, press, load, begin } = d;
+    await load(); await wait('title'); await begin();
+    await clear(d, 'n1_firstFight');
     assert.ok((await read()).state.stats.kills > 0);
     await page.addInitScript(() => {
       if (sessionStorage.getItem('flakyOnce')) return;
@@ -247,7 +257,7 @@ try {
     assert.equal((await read()).scene, 'title', 'Start re-reads the disk instead of replacing the run');
     assert.ok((await read()).layout.buttons.some(b => b.id === 'continue'), 'continue is offered once the save is readable');
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.battleReports.length), 1);
-    await press('start'); await page.waitForTimeout(150); await press('start'); await wait('map');
+    await press('start'); await page.waitForTimeout(150); await begin();
     await load(); await wait('title'); await press('continue'); await wait('map');
     assert.equal((await read()).state.stats.kills, 0, 'the new run (same seed, same runId) starts from zero stats');
     assert.deepEqual(d.errors, []);

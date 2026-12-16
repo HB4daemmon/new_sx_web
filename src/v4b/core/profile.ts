@@ -27,6 +27,8 @@ export interface ProfileState {
   unlockedOmens: LotId[];
   unlockedActs: (1 | 2 | 3)[];
   shortShareUnlocked: boolean;
+  /** 解锁按 UNLOCK_QUEUE 逐趟发放的档。缺此标记的旧档在迁移时保留「首趟全开」的全部解锁。 */
+  stagedUnlocks: true;
   enlightenments: string[];
   veinContract: { mode: 'none'; bannedEngine: null; preferredEngine: null };
   season: { activeSeasonId: 's1'; seasonPoints: number; claimedSeasonMilestones: string[] };
@@ -40,16 +42,53 @@ export interface UnlockBatch {
   mods: ModId[];
   relics: RelicId[];
   shortShare: boolean;
-  /** Passive artifacts unlocked by this settlement (第 1 趟); omitted when none. */
+  /** Passive artifacts unlocked by this settlement; omitted when none. */
   arts?: ArtId[];
 }
 
-export const FIRST_UNLOCKS = {
-  lots: LOT_IDS,
-  mods: MOD_IDS,
-  relics: ['splitSword', 'twinChannel', 'quakeDrum', 'thunderBell', 'pierceFeather', 'stoneLion'],
-  shortShare: true,
-} as const satisfies { lots: readonly LotId[]; mods: readonly ModId[]; relics: readonly RelicId[]; shortShare: boolean };
+type UnlockStep = { lots: readonly LotId[]; mods: readonly ModId[]; relics: readonly RelicId[] };
+/**
+ * 局外解锁队列：第 N 趟结算发第 N 批，最能改变打法的排在前面；被动法宝另见 PASSIVE_UNLOCKS。
+ * 第 1 批必须同时带签、灵纹和至少三件奇珍：第二趟的抽签与战利品池直接取自这些列表。
+ */
+export const UNLOCK_QUEUE = [
+  { lots: ['qingshi'], mods: ['swift'], relics: ['splitSword', 'thunderBell', 'stoneLion'] },
+  { lots: ['jianming'], mods: ['breaker'], relics: ['twinChannel'] },
+  { lots: ['xiangchi'], mods: ['retain'], relics: ['quakeDrum'] },
+  { lots: ['shunfeng'], mods: ['wellspring'], relics: ['pierceFeather'] },
+  { lots: ['qingzhuang', 'shouzhuo'], mods: ['ward'], relics: [] },
+] as const satisfies readonly UnlockStep[];
+
+/** Everything the queue hands out, in unlock order (the whole pre-queue first-settlement grant). */
+export const ALL_UNLOCKS = unlocksThrough(Infinity);
+
+/** The queue's cumulative grant after `runs` settlements. */
+export function unlocksThrough(runs: number) {
+  const steps: readonly UnlockStep[] = UNLOCK_QUEUE.slice(0, Math.max(0, runs));
+  return {
+    lots: steps.flatMap(step => step.lots), mods: steps.flatMap(step => step.mods),
+    relics: steps.flatMap(step => step.relics),
+    arts: PASSIVE_UNLOCKS.flatMap(([at, arts]) => at <= runs ? arts : []),
+  };
+}
+
+/** What settlement number `run` adds to this profile (already-owned entries left out). */
+function unlockStep(profile: ProfileState, run: number): Required<UnlockBatch> {
+  const step: UnlockStep | undefined = UNLOCK_QUEUE[run - 1];
+  return {
+    lots: (step?.lots ?? []).filter(id => !profile.unlockedOmens.includes(id)),
+    mods: (step?.mods ?? []).filter(id => !profile.unlockedMods.includes(id)),
+    relics: (step?.relics ?? []).filter(id => !profile.unlockedRelics.includes(id)),
+    arts: (PASSIVE_UNLOCKS.find(([at]) => at === run)?.[1] ?? []).filter(id => !profile.unlockedArtifacts.includes(id)),
+    shortShare: run === 1 && !profile.shortShareUnlocked,
+  };
+}
+
+/** The batch the next settlement will unlock, for the "下一趟解锁" line; null once the queue is spent. */
+export function nextUnlocks(profile: ProfileState): Required<UnlockBatch> | null {
+  const step = unlockStep(profile, profile.totalRuns + 1);
+  return step.lots.length + step.mods.length + step.relics.length + step.arts.length ? step : null;
+}
 
 export function createProfile(): ProfileState {
   return {
@@ -60,7 +99,7 @@ export function createProfile(): ProfileState {
       ...PASSIVE_STARTERS,
     ],
     unlockedMods: [], unlockedRelics: [], unlockedDantians: [...EXPEDITION_ULTS], unlockedOmens: [],
-    unlockedActs: [1, 2, 3], shortShareUnlocked: false, enlightenments: [],
+    unlockedActs: [1, 2, 3], shortShareUnlocked: false, stagedUnlocks: true, enlightenments: [],
     veinContract: { mode: 'none', bannedEngine: null, preferredEngine: null },
     season: { activeSeasonId: 's1', seasonPoints: 0, claimedSeasonMilestones: [] },
     settings: { spiritSlowCruise: false, sfxEnabled: true, screenShakeLevel: 2 },
@@ -119,16 +158,18 @@ export function migrate(value: unknown): ProfileState {
   const settings = record(old.settings);
   const season = record(old.season);
   const totalRuns = counter(old.totalRuns ?? old.runs);
+  // 已有的解锁只增不减：存档里的列表原样保留，再并上按趟数应得的批次。
+  // 没有 stagedUnlocks 标记的旧档来自解锁队列之前（首趟结算即全开），按旧规则整批补全。
+  const earned = old.stagedUnlocks !== true && totalRuns ? ALL_UNLOCKS : unlocksThrough(totalRuns);
   return {
     ...base,
     totalRuns, clearedAct3Count: counter(old.clearedAct3Count), bestEndlessFloor: counter(old.bestEndlessFloor),
     unlockedBodies: ids(old.unlockedBodies, BODY_IDS, base.unlockedBodies),
-    unlockedArtifacts: ids(old.unlockedArtifacts, ART_IDS,
-      [...base.unlockedArtifacts, ...(totalRuns ? PASSIVE_UNLOCKS.flatMap(([runs, arts]) => runs <= totalRuns ? arts : []) : [])]),
-    unlockedMods: ids(old.unlockedMods, MOD_IDS, totalRuns ? FIRST_UNLOCKS.mods : []),
-    unlockedRelics: ids(old.unlockedRelics, RELIC_IDS, totalRuns ? FIRST_UNLOCKS.relics : []),
+    unlockedArtifacts: ids(old.unlockedArtifacts, ART_IDS, [...base.unlockedArtifacts, ...earned.arts]),
+    unlockedMods: ids(old.unlockedMods, MOD_IDS, earned.mods),
+    unlockedRelics: ids(old.unlockedRelics, RELIC_IDS, earned.relics),
     unlockedDantians: ids(old.unlockedDantians, ULT_IDS, base.unlockedDantians),
-    unlockedOmens: ids(old.unlockedOmens ?? old.unlockedLots, LOT_IDS, totalRuns ? FIRST_UNLOCKS.lots : []),
+    unlockedOmens: ids(old.unlockedOmens ?? old.unlockedLots, LOT_IDS, earned.lots),
     unlockedActs: ids(old.unlockedActs, [1, 2, 3], base.unlockedActs),
     shortShareUnlocked: totalRuns > 0 || old.shortShareUnlocked === true,
     enlightenments: strings(old.enlightenments),
@@ -147,21 +188,14 @@ export function migrate(value: unknown): ProfileState {
 export function settleProfile(profile: ProfileState, won: boolean): UnlockBatch {
   profile.totalRuns++;
   if (won) profile.clearedAct3Count++;
-  const unlocked: UnlockBatch = { lots: [], mods: [], relics: [], shortShare: false };
-  if (profile.totalRuns === 1) {
-    unlocked.lots = FIRST_UNLOCKS.lots.filter(id => !profile.unlockedOmens.includes(id));
-    unlocked.mods = FIRST_UNLOCKS.mods.filter(id => !profile.unlockedMods.includes(id));
-    unlocked.relics = FIRST_UNLOCKS.relics.filter(id => !profile.unlockedRelics.includes(id));
-    unlocked.shortShare = !profile.shortShareUnlocked;
-    profile.unlockedOmens.push(...unlocked.lots);
-    profile.unlockedMods.push(...unlocked.mods);
-    profile.unlockedRelics.push(...unlocked.relics);
-    profile.shortShareUnlocked = true;
-  }
-  const arts = PASSIVE_UNLOCKS.find(([runs]) => runs === profile.totalRuns)?.[1]
-    .filter(id => !profile.unlockedArtifacts.includes(id)) ?? [];
+  const { arts, ...rest } = unlockStep(profile, profile.totalRuns);
+  const unlocked: UnlockBatch = rest;
+  profile.unlockedOmens.push(...unlocked.lots);
+  profile.unlockedMods.push(...unlocked.mods);
+  profile.unlockedRelics.push(...unlocked.relics);
+  profile.shortShareUnlocked = true;
   if (arts.length) {
-    unlocked.arts = [...arts];
+    unlocked.arts = arts;
     profile.unlockedArtifacts.push(...arts);
   }
   return unlocked;

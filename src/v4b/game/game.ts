@@ -97,7 +97,8 @@ function sceneArt(scene: Exclude<Scene, 'loading'>) {
     for (const id of CLAY_IMPACT_FRAMES) ids.add(id);
   }
   if (combatScene(scene) || scene === 'map') ids.add('ui-ingot');
-  if (scene === 'lot') { ids.add('ui-cup'); ids.add('ui-slip'); }
+  if (scene === 'lot') ids.add('ui-cup');
+  if (scene === 'lot' || scene === 'starter') ids.add('ui-slip');
   return ids;
 }
 
@@ -641,6 +642,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     };
     if (scene === 'starter') {
       const view = starterScreen(content, art, stage, run, selectedStarter);
+      updateMotion = view.motion;
       for (const item of view.items) {
         add('starter-detail-' + item.art, '', item.detailRect,
           () => openDetail(artEntry(createSlots([{ art: item.art, maxTier: 1 }])[0], run!)), false);

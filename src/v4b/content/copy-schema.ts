@@ -89,8 +89,14 @@ export interface Copy {
     resonance: Record<ResonanceId, string>; // templates, e.g. withArt: '共鸣·{art}'
     actNames: [string, string, string];
     settlementWin: string; settlementLose: string; /** template {n} */ runNo: string;
-    unlockTitle: string; diagnosisTitle: string; statsTitle: string;
-    stats: { kills: string; maxCombo: string; casts: string; dantian: string; voided: string; time: string };
+    unlockTitle: string; /** template {items} */ unlockNext: string; /** template {n} */ unlockMore: string;
+    /** Heading of the single settlement suggestion, and the fallback lines when the run raised none. */
+    diagnosisTitle: string; adviceWon: string; adviceLost: string;
+    /** Defeat progress, templates {act} {step} {left}. */
+    stoppedAt: string; stoppedAtBoss: string;
+    stats: { kills: string; maxCombo: string; time: string };
+    /** Caption of the lot strip on the starter picker (run two onwards). */
+    lotDrawn: string;
   };
   /** In-place tutorial bubbles (no modal tutorials). */
   hints: { rotate: string; manual: string; dantian: string; lock: string; sanxiuDraw: string; sanxiuPour: string; breakWindow: string; breakTap: string; skip: string; bagFull: string };
