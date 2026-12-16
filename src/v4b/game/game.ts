@@ -6,12 +6,12 @@ import type { RunEvent, RunCommand } from '../core/run.js';
 import { BAG_ART_MAX, RUN_SAVE_KEY, Run } from '../core/run.js';
 import { ART_IDS, ENEMY_IDS, RELIC_IDS, type StarterArtId } from '../core/ids.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../core/content.js';
-import { createSlots, SLOT_INDICES, WHEEL_PHYSICS, slotCap, type SlotIndex } from '../core/slots.js';
+import { createSlots, SLOT_INDICES, WHEEL_PHYSICS, slotCap, tierStep, type SlotIndex } from '../core/slots.js';
 import { FRAME_MS } from '../core/clock.js';
 import type { LogicalPointer, PlatformAdapter, Sound, Viewport } from '../platform/types.js';
 import { loadAtlas, type SceneAtlas } from '../render/atlas.js';
 import { C, M, T } from '../ui/theme.js';
-import { WheelGesture, turnTo } from './gesture.js';
+import { FIRM_PRESS, WheelGesture, turnTo } from './gesture.js';
 import { BattleView } from './battle-view.js';
 import { CLAY_ACTIVE_MONSTER_FRAMES, clayBaseFrame } from './clay-motion.js';
 import { CLAY_IMPACT_FRAMES } from '../render/clay-impact.js';
@@ -40,6 +40,8 @@ type Drag =
   | { kind: 'tap' };
 type Pointer = {
   id: number; start: Point; at: Point; started: number; moved: boolean; drag: Drag; generation: number;
+  /** Travel (px) before this press becomes a drag; defaults to the core's takeover distance. */
+  slop?: number;
   inspect?: SlotIndex;
   held?: (offset: number) => void;
 };
@@ -60,7 +62,7 @@ const CUES: Record<Sound, string> = {
   clank: '5.233,5.353',
 };
 const SOUND_GAP: Partial<Record<Sound, number>> = {
-  wall: 160, clank: 70, hit: 35, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 105, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
+  wall: 160, clank: 70, hit: 35, sword: 55, fire: 150, bell: 150, thunder: 100, greatsword: 160, kill: 45, orb: 400, bead: 115, tier1: 170, tier2: 170, tier3: 170, ready: 400,
 };
 const WHEEL_ART = ['fx-light', 'ic-dantian', ...ART_IDS.map(id => `ic-${id}`)];
 const RELIC_ART = RELIC_IDS.map(id => `rl-${id}`);
@@ -101,6 +103,12 @@ function sceneArt(scene: Exclude<Scene, 'loading'>) {
 
 const maxDistance = WHEEL_PHYSICS.DRAG_TAKEOVER_PX;
 const HOLD_MS = 350;
+/** In battle a held finger is usually waiting on a seal, so the detail card takes longer to appear. */
+const BATTLE_HOLD_MS = 500;
+/** A tap on a seal that the next pulse fills is held this long (ms) and cast the moment it is ready. */
+const CAST_BUFFER_MS = 300;
+/** Music stays ducked this long (ms) under an ultimate's cut-in. */
+const ULT_DUCK_MS = 700;
 /** Seconds after a scene appears during which new presses are ignored (multi-tap fall-through guard). */
 const SCENE_GRACE = .22;
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
@@ -184,6 +192,12 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   let bagPage = 0;
   let tuneMotion: { left: SlotIndex; right: SlotIndex; start: number } | undefined;
   let lastDantian = -Infinity; // performance.now() of the last accepted dantian tap
+  /** A buffered tap on a seal that is one pulse short of full. */
+  let pendingCast: { slot: SlotIndex; until: number; generation: number } | undefined;
+  /** Each slot's charge at the last render frame and the size of its latest gain: predicts what the next pulse brings. */
+  const chargeSeen = [0, 0, 0, 0, 0];
+  const chargeGain = [0, 0, 0, 0, 0];
+  let chargeWheel: object | undefined;
   let confirmStart = false;
   let notice: string | null = null;
   let noticeUntil = 0;
@@ -261,13 +275,13 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       scene === 'event' || scene === 'settlement' ? 'rest' : 'roam');
   }
 
-  function play(sound: Sound, heavy = false, ms = sound === 'tooth' ? 10 : 0) {
+  function play(sound: Sound, heavy = false, ms = sound === 'tooth' ? 10 : 0, rate = 1) {
     const now = performance.now();
     if (!muted && now - (soundAt.get(sound) ?? -Infinity) >= (SOUND_GAP[sound] ?? 0)) {
       soundAt.set(sound, now);
-      if (!platform.audio.playSample(sound)) {
-        if (platform.audio.playCue) platform.audio.playCue(sound, heavy);
-        else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`);
+      if (!platform.audio.playSample(sound, rate)) {
+        if (platform.audio.playCue) platform.audio.playCue(sound, heavy, rate);
+        else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`, rate);
       }
     }
     // Do not let a weaker cue truncate a stronger vibration in the same volley.
@@ -1000,6 +1014,9 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
   function consume(events: RunEvent[]) {
     if (!run || !events.length) return;
     tally(stats, streak, events, run.state.frame);
+    if (events.some(event => event.type === 'onProjectileFire' && 'effect' in event && event.effect in COPY.ults)) {
+      platform.audio.duck?.(ULT_DUCK_MS);
+    }
     battleView?.events(events);
   }
 
@@ -1020,7 +1037,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const target = scene === 'offer' ? rewardLift(stage) : 0;
       lift = target + (lift - target) * Math.exp(-dt * 4 / T.liftWheel);
       if (timeScale !== 1 || !run.battle) battleView?.advanceFeedback(Math.round(dt * 1e6));
-      wheel = battleView?.draw(stage, dt, lift, drag, scene === 'battle', swaps.length ? stagedSlots : undefined);
+      wheel = battleView?.draw(stage, dt, lift, drag, scene === 'battle', swaps.length ? stagedSlots : undefined,
+        simStall > 0);
     } else if ((scene === 'map' || scene === 'event') && wheelView) {
       const { scale, center } = routeWheel(stage, scene === 'map');
       wheel = wheelView.draw(stage, run, age, dt, stage.layout.wheelY - center, null,
@@ -1088,6 +1106,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const buttonHits = paused ? pauseButtons : buttons;
       const overButton = buttonHits.find(r => contains(r, p));
       const started = performance.now();
+      let firm = false;
       let face = overButton?.face;
       if (paused && !overButton && book && contains(book.area, p)) drag = { kind: 'book', offset: bookOffset };
       if (!paused && !overButton) {
@@ -1097,7 +1116,8 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         if (index >= 0 && !overCardDetail) drag = { kind: 'card', index };
         else if (slot !== undefined && (scene === 'offer' || scene === 'tune') && !overRowDetail) drag = { kind: 'slot', index: slot };
         else if (scene === 'battle' && wheel && (slot !== undefined || within(p, wheel.center, stage.layout.ringR + stage.layout.slotR))) {
-          drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started);
+          firm = slot !== undefined && !!run!.battle?.wheel.canRelease(slot);
+          drag = new WheelGesture(run!.battle?.wheel.top ?? run!.state.activeSlotIndex, wheel.center, p, started, firm);
         }
         if (drag.kind === 'card') face = cardFaces[drag.index];
         else if (slot !== undefined && !overRowDetail) {
@@ -1111,7 +1131,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         updatePress(0);
         if (paused) { app.start(); app.render(); }
       }
-      pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation,
+      pointer = { id: p.id, start: p, at: p, started, moved: false, drag, generation, slop: firm ? FIRM_PRESS.slopPx : undefined,
         inspect: paused || overButton || !['battle', 'tune', 'offer', 'event', 'map'].includes(scene) ? undefined : slot };
       return;
     }
@@ -1142,7 +1162,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     gesture.at = p;
     // A slow frame cannot turn a completed hold into a drag between ticks.
     if (!gesture.moved && !gesture.held) inspect(gesture);
-    if (!within(gesture.start, p, maxDistance) && !gesture.held) gesture.moved = true;
+    if (!within(gesture.start, p, gesture.slop ?? maxDistance) && !gesture.held) gesture.moved = true;
     if (gesture.held) gesture.held(gesture.start.y - p.y);
     else if (gesture.moved) move(gesture);
     if (p.phase !== 'up') return;
@@ -1150,12 +1170,14 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     clear(hover);
     // A press that began under another scene (or during loading) never commits in the new one.
     if (gesture.held || gesture.generation !== generation) return;
-    if (gesture.moved) settleDrag(gesture);
+    // A quick jab that rolled a few pixels off a ready seal is still a tap.
+    const { drag } = gesture;
+    if (gesture.moved && !(drag.kind === 'wheel' && drag.pokes(p, performance.now()))) settleDrag(gesture);
     else tap(gesture, p);
   }
 
   function inspect(gesture: Pointer) {
-    if (!run || !atlas || (gesture.inspect === undefined && gesture.drag.kind !== 'card') || performance.now() - gesture.started < HOLD_MS) return;
+    if (!run || !atlas || (gesture.inspect === undefined && gesture.drag.kind !== 'card') || performance.now() - gesture.started < (scene === 'battle' ? BATTLE_HOLD_MS : HOLD_MS)) return;
     detailAge = 0;
     if (gesture.inspect !== undefined) {
       const index = gesture.inspect;
@@ -1214,6 +1236,56 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     animate(0);
   }
 
+  /** A committed turn: the frame locks on the new top, the hero starts a pose and the wheel seats with a firm click. */
+  function turned(click = true) {
+    pendingCast = undefined;
+    const top = run?.battle?.wheel.top;
+    if (top !== undefined) battleView?.turned(top);
+    if (click) play('tap', false, 25);
+  }
+
+  function refuse(slot: SlotIndex) {
+    battleView?.rejectSlot(slot);
+    play('clank');
+  }
+
+  /** Whether a seal that cannot be released yet is within one pulse of full, judging by its latest gain. */
+  function fillsNextPulse(index: SlotIndex) {
+    const sim = run?.battle?.wheel;
+    if (!sim || sim.kindOf(index) !== 'manual' || index === sim.sealedSlot) return false;
+    const slot = sim.slots[index];
+    const missing = (slot.maxTier ?? 3) * tierStep(slot) - slot.chargeMilli;
+    return missing > 0 && missing <= chargeGain[index];
+  }
+
+  /** Once per render frame: track per-slot gains and fire a buffered seal tap as soon as its slot fills. */
+  function settleBufferedCast() {
+    const sim = scene === 'battle' ? run?.battle?.wheel : undefined;
+    if (sim !== chargeWheel) {
+      // A new battle (or none): carried-over charge is not a gain.
+      chargeWheel = sim;
+      pendingCast = undefined;
+      chargeGain.fill(0);
+      for (const slot of sim?.slots ?? []) chargeSeen[slot.index] = slot.chargeMilli;
+    }
+    if (!sim) return;
+    for (const slot of sim.slots) {
+      const delta = slot.chargeMilli - chargeSeen[slot.index];
+      if (delta) chargeGain[slot.index] = Math.max(0, delta);
+      chargeSeen[slot.index] = slot.chargeMilli;
+    }
+    if (!pendingCast) return;
+    const { slot, until } = pendingCast;
+    if (pendingCast.generation !== generation) pendingCast = undefined;
+    else if (sim.canRelease(slot)) {
+      pendingCast = undefined;
+      dispatch({ op: 'tap_slot', slotIdx: slot });
+    } else if (performance.now() > until) {
+      pendingCast = undefined;
+      refuse(slot);
+    }
+  }
+
   function slotAt(p: Point) {
     return wheel?.slots.find(slot => within(slot, p, slot.radius));
   }
@@ -1251,7 +1323,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     const slot = slotAt(at);
     if (drag.kind === 'wheel') {
       const command = drag.release(performance.now());
-      if (command && dispatch(command) && drag.detent === 0) play('tooth');
+      if (command && dispatch(command)) turned();
     } else if (drag.kind === 'card' && slot) {
       completeReward({ op: 'choose_offer', index: drag.index, slotIdx: slot.index });
     } else if (drag.kind === 'slot' && scene === 'tune') {
@@ -1318,7 +1390,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       return;
     }
     if (scene !== 'battle' || !run.battle || !wheel || !battleView) return;
-    if (performance.now() - gesture.started >= HOLD_MS) return;
+    if (performance.now() - gesture.started >= BATTLE_HOLD_MS) return;
     const sim = run.battle.wheel;
     // Hold on to the slot under the finger at touch-down even if a previous snap is still settling.
     const target = gesture.inspect;
@@ -1326,10 +1398,21 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const canPipe = sim.bodyId === 'sanxiu' && sim.pipePending && !sim.puzzleLockActive &&
         sim.kindOf(target) !== 'passive' && sim.slots[target].chargeMilli < slotCap(sim.slots[target]);
       if (sim.canRelease(target) || canPipe) {
+        pendingCast = undefined;
         dispatch({ op: 'tap_slot', slotIdx: target });
+      } else if (pendingCast?.slot === target) {
+        // Already waiting on this seal: a second tap must not turn the wheel away from it.
+      } else if (fillsNextPulse(target)) {
+        pendingCast = { slot: target, until: performance.now() + CAST_BUFFER_MS, generation };
+        play('tap');
       } else {
+        pendingCast = undefined;
+        const sealed = sim.kindOf(target) === 'manual';
         const command = turnTo(sim.top, target);
-        if (command && dispatch(command)) play('tooth');
+        const moved = !!command && dispatch(command);
+        if (moved) turned(!sealed);
+        // An unfilled seal says so, whether or not the wheel turned to it.
+        if (sealed) refuse(target);
       }
     } else if (within(p, wheel.center, stage.layout.danR)) {
       // Debounce on the input's wall clock, not the render-animation clock (which caps each frame at 35 ms).
@@ -1439,6 +1522,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       }
     }
     if (!simulating) simBacklog = simResidue = simStall = 0;
+    settleBufferedCast();
     if (!holdPresentation) animate(dt);
   }
 

@@ -20,6 +20,9 @@ import { pointOnWheel, type Stage } from './layout.js';
 export const batch = ink;
 const TAU = Math.PI * 2;
 const TOP_SCALE = 1.12;
+const REFUSE_SECONDS = .22;
+/** Pale gold wash on the socket a drag would commit to on release. */
+const ARRIVING_TINT = '#ffe2a0';
 const DAN_COLOR: Record<UltId, string> = {
   guiyuan: '#63ffcd', qinglian: '#80ffef', wanfa: '#ffbb38', zixiao: '#c399ff', jiuzhuan: '#ff9c38',
 };
@@ -58,7 +61,7 @@ export class WheelView {
   private readonly invoke;
   private danPulse = 1;
   private releaseAge = 1;
-  private pulseAge = 1;
+  private readyAge = 1;
   private angle = 0;
   private velocity = 0;
   private initialized = false;
@@ -111,7 +114,7 @@ export class WheelView {
       label(alert, '!', 0, 0, { size: 13, kai: true }).anchor.y = .5;
       root.addChild(level);
       return { mount, root, socket, caption, badge, enamel, aura, plate, ring, fire, icon, name, tag, level, sparks, seal, shi, stars, alert,
-        starPop: [1, 1, 1], starBreak: [1, 1, 1], rise: 1, absorb: 1, broken: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0,
+        starPop: [1, 1, 1], starBreak: [1, 1, 1], rise: 1, absorb: 1, broken: 1, refuse: 1, iconScale: 1, plateKey: '', shown: 0, from: 0, to: 0,
         elapsed: 0, art: undefined as WheelSlot['art'] | undefined };
     });
     this.root.addChild(this.sweepFx);
@@ -127,10 +130,11 @@ export class WheelView {
 
   slotFace(index: SlotIndex) { return this.items[index].root; }
 
-  receive(index: SlotIndex, natural = false) {
-    this.items[index].absorb = 0;
-    if (natural) this.pulseAge = 0;
-  }
+  receive(index: SlotIndex) { this.items[index].absorb = 0; }
+  /** A refused tap: the slot shakes its head once. */
+  reject(index: SlotIndex) { this.items[index].refuse = 0; }
+  /** The dantian just filled: one bounce of its icon. */
+  ready() { this.readyAge = 0; }
 
   rise(index: SlotIndex) { this.items[index].rise = 0; }
   /** A passive reached milestone 3 / 5 / 8: the star squashes in; 5 and 8 sweep one or two rings around the wheel. */
@@ -183,7 +187,6 @@ export class WheelView {
     this.hub.position.set(L.cx, y);
     this.base.rotation = angle;
     contact(this.shadow.clear(), L.cx, y + 12, 114, 105, 1.65);
-    this.pulseAge += dt;
     this.frameFlash = Math.max(0, this.frameFlash - dt * 4);
     this.frame.position.set(frame.x, frame.y);
     this.shine.position.copyFrom(this.frame.position);
@@ -191,9 +194,6 @@ export class WheelView {
     this.shine.alpha = this.frameFlash;
     this.shine.scale.set(1 + this.frameFlash * .064);
     this.lights.clear();
-    if (wheel && options.flow !== false && this.pulseAge < .18 && !options.simple) {
-      this.lights.add(frame.x, frame.y, 78, 78, '#76efcb', .5 * (1 - this.pulseAge / .18));
-    }
 
     this.flames.clear();
     this.omni.clear();
@@ -202,13 +202,18 @@ export class WheelView {
       const item = this.items[slot.index];
       const p = options.moving?.get(slot.index) ?? pointOnWheel(stage, angle, slot.index, lift);
       const atTop = Math.max(0, 1 - Math.hypot(p.x - frame.x, p.y - frame.y) / 40);
-      const magnify = 1 + (TOP_SCALE - 1) * atTop;
+      // Qi keeps pouring into the committed top slot until the finger lifts. A slot merely passing under the frame
+      // mid-drag is only "arriving": a warm tint and a hint of lift, never the active socket.
+      const arriving = drag !== null && !!wheel && slot.index !== top;
+      const magnify = 1 + (TOP_SCALE - 1) * atTop * (arriving ? .3 : 1);
       const r = L.slotR;
       if (chargingAll) chargeRay(this.flames, this.omni, L.cx, y, p, (r + 5) * magnify, seconds, !!options.simple);
       const ready = wheel?.canRelease(slot.index) ?? false;
       const passive = isPassiveSlot(slot);
       const sealed = !passive && (wheel ? wheel.kindOf(slot.index) === 'manual' : manualArt(slot.art));
-      item.mount.position.set(p.x, p.y);
+      item.refuse += dt;
+      const refuse = Math.min(1, item.refuse / REFUSE_SECONDS);
+      item.mount.position.set(p.x + Math.sin(refuse * Math.PI * 3) * 4 * (1 - refuse), p.y);
       item.rise += dt;
       item.absorb += dt;
       item.broken += dt;
@@ -236,7 +241,9 @@ export class WheelView {
         item.name.y = slot.art ? 11 : -9;
       }
       item.tag.root.visible = !!slot.art && (!wheel || atTop > .45);
-      item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : atTop > .45 ? 'ui-active' : 'ui-socket')!;
+      const focused = wheel && drag !== null ? slot.index === top : atTop > .45;
+      item.socket.texture = this.atlas.get(!slot.art ? 'ui-center' : focused ? 'ui-active' : 'ui-socket')!;
+      item.socket.tint = arriving && atTop > .45 ? ARRIVING_TINT : '#ffffff';
       item.caption.visible = item.badge.visible = !!slot.art;
       item.enamel.visible = !!slot.art && (full || slot.honed);
       const selected = options.selected === slot.index;
@@ -391,6 +398,8 @@ export class WheelView {
     seconds: number, dt: number, simple: boolean, guardMs: number | null) {
     this.danPulse += dt;
     this.releaseAge += dt;
+    this.readyAge += dt;
+    const bounce = .25 * Math.sin(Math.PI * Math.min(1, this.readyAge / .3));
     const g = this.charge.clear();
     const ready = !!verb;
     const urgent = guardMs !== null && guardMs <= 1200;
@@ -456,7 +465,7 @@ export class WheelView {
       g.circle(x, y, 23 + t * 118).stroke({ color, width: 6 * (1 - t), alpha: 1 - t });
     }
     this.dantian.position.set(x, y - (ready ? 5 : 0));
-    this.dantian.scale.set(50 / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze));
+    this.dantian.scale.set(50 / this.dantian.texture.orig.width * (1 + pulse + .13 * absorb - .38 * squeeze + bounce));
     this.dantian.alpha = ratio || ready ? 1 : .91;
     this.invoke.visible = ready;
     if (ready) {

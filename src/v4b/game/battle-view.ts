@@ -34,7 +34,17 @@ const SIZE: Record<Enemy['kind'], number> = {
 };
 const RAIN_LAND_US = 390_000;
 const RAIN_DRUM_LEFT_US = RAIN_LAND_US - 80_000;
-const SWORD_LAND_US = 260_000;
+const SWORD_LAND_US = 200_000;
+/** The field dims this long before the great sword lands, on the hero's wind-up peak. */
+const SWORD_DARKEN_US = 60_000;
+/** Camera shake in px for a trauma of 0..1; mid-weight blows read at 2–3px, the heaviest stay at 6px. */
+const SHAKE_PX = 7, SHAKE_MAX_PX = 6;
+/** Hit-recoil (px at lane scale 1) and its decay time constant (s): about 120ms back to rest. */
+const RECOIL_PX = 5, RECOIL_DECAY = .04;
+/** Kills resolved in one batch that earn a hit-stop (s): [kills, stop]. */
+const MULTI_KILL: readonly (readonly [number, number])[] = [[6, .09], [3, .06]];
+/** Combo count thresholds and their number styles. */
+const COMBO_STYLE: readonly (readonly [number, number, string])[] = [[20, 35, '#ff7a4d'], [10, 35, '#ffb347'], [5, 31, '#fff0a0'], [0, 27, C.gold]];
 const ORB_SECONDS = .42;
 const HP_VISIBLE_SECONDS = 1.2;
 const HP_FADE_SECONDS = .25;
@@ -77,6 +87,8 @@ const INK_TINT: Record<Enemy['kind'], string> = {
   furnace: '#ff6b24', boss: '#ff9a2a', caveKing: '#ab75c7', heartDemon: '#ee6248',
 };
 type EnemySprite = { sprite: Sprite; kind: Enemy['kind']; entrance: number; hpTime: number; trailingHp: number; squeeze: number; force: number; flash: number;
+  /** Presentation-only knock-back along screen −y (px), springing home. */
+  recoil: number;
   tumble: number; kick: number; hurt: number; hurtMax: number; release: number; ascended: boolean; transform: number;
   wasDashing: boolean; wasFrozen: boolean;
   /** Battle ms when a break/interrupt stagger began (presentation only); −∞ when none. */
@@ -90,7 +102,7 @@ type SkillFx = { skill: BossSkillId; uid: number; age: number; x: number; y: num
 type Orb = Point & { age: number; wave: number; color: string };
 type NumberFx = Point & { heavy: boolean; side: number; age: number; text: Text };
 type Leg = SlotIndex | 'dantian' | 'pipe' | 'abacus';
-type Bead = { from: Leg; to: Leg; age: number; received: number; voided: number; fast: boolean };
+type Bead = { from: Leg; to: Leg; age: number; received: number; voided: number; fast: boolean; cue: boolean };
 type CloudTarget = Box & { index: number };
 type Target = Box & { uid: number };
 
@@ -159,7 +171,7 @@ export class BattleView {
   private crucible = 9;
   private readonly crucibleBeads: (Point & { age: number })[] = [];
   private readonly beads: Bead[] = Array.from({ length: 24 }, () =>
-    ({ from: 0, to: 0, age: 1, received: 0, voided: 0, fast: false }));
+    ({ from: 0, to: 0, age: 1, received: 0, voided: 0, fast: false, cue: false }));
   private nextBead = 0;
   private danTotal = 0;
   private pipeTotal = 0;
@@ -188,6 +200,8 @@ export class BattleView {
   /** Hit-stop request (s), consumed by the game loop as simulation stall debt right after the frame that raised it. */
   freeze = 0;
   private lastKillFrame = -1000;
+  private comboTier = 0;
+  private lastOrbPulse = -1;
   private readonly passiveBanner: Text;
   private readonly castTag: Text;
   private readonly statusPill: Text;
@@ -197,7 +211,7 @@ export class BattleView {
   enemies: Target[] = [];
   cloudTargets: CloudTarget[] = [];
 
-  constructor(private atlas: Art, private run: Run, private play: (sound: Sound, heavy?: boolean, ms?: number) => void) {
+  constructor(private atlas: Art, private run: Run, private play: (sound: Sound, heavy?: boolean, ms?: number, rate?: number) => void) {
     const act = run.state.actIndex;
     this.background = image(this.world, atlas, ['bg-dusk', 'bg-cave', 'bg-peak'][act - 1], 0, 0, 1, 1, true);
     this.clouds = cloudRow(this.cloudLayer, atlas, run.battle?.clouds.length ?? 0, { x: 0, y: 0, w: 360, h: 48 });
@@ -297,6 +311,29 @@ export class BattleView {
     this.freeze = Math.max(this.freeze, stop);
   }
 
+  /** The wheel committed a new top slot: the frame locks, the slot seats and the hero starts a cast pose. */
+  turned(slot: SlotIndex) {
+    this.wheel.pulseFrame();
+    this.wheel.receive(slot);
+    if (this.recoil <= 0) {
+      this.manualPose = false;
+      this.recoil = .17;
+    }
+  }
+
+  /** A tap the wheel refused (seal not full): the slot shakes its head. */
+  rejectSlot(slot: SlotIndex) {
+    if (!this.reduced && !this.simple) this.wheel.reject(slot);
+  }
+
+  /** Several kills resolved in the same instant earn one shared hit-stop and buzz. */
+  private multiKill(kills: number) {
+    const tier = MULTI_KILL.find(([count]) => kills >= count);
+    if (!tier) return;
+    this.shake(tier[0] >= 6 ? .5 : .4, tier[1]);
+    this.play('kill', true, 40);
+  }
+
   private screen(color: string, alpha: number) {
     if (alpha < this.flash) return;
     this.flashColor = color;
@@ -322,6 +359,9 @@ export class BattleView {
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const strike = this.pending[i];
       strike.remaining -= us;
+      if (strike.art === 'greatsword' && strike.remaining <= SWORD_DARKEN_US) {
+        this.darken = Math.max(this.darken, .07 + strike.tier * .045);
+      }
       if (strike.drum && strike.remaining <= RAIN_DRUM_LEFT_US) {
         strike.drum = false;
         this.play('drum', true, 60);
@@ -330,21 +370,23 @@ export class BattleView {
       this.pending.splice(i, 1);
       const { tier, point, art } = strike;
       if (art === 'greatsword') {
-        this.shake(.26 + tier * .23, [0, .04, .068, .105][tier]);
+        this.shake([0, .57, .71, .84][tier], [0, .06, .085, .12][tier]);
         this.effects.burst(point, 70 + tier * 40, art, C.gold, true, this.simple);
         if (tier >= 2) this.stamp(tier >= 3 ? COPY.arts.greatsword.verb : COPY.stamps.breakThrough[0], tier >= 3 ? 73 : 55);
         this.play('greatsword', true, 30 + tier * 25);
         this.play('sword');
       } else {
-        this.shake(.95, .085);
+        this.shake(.84, .085);
         this.screen('#ffe575', .11);
         this.stamp(COPY.ults.guiyuan.verb, 85, true);
         this.play('ultimate', true, 140);
       }
+      let kills = 0;
       for (const event of strike.contacts) {
-        if (event.type === 'kill') this.held.delete(event.uid);
+        if (event.type === 'kill') { this.held.delete(event.uid); kills++; }
         this.contact(event, true);
       }
+      this.multiKill(kills);
     }
     if (!this.pending.length && this.clearPending) this.clearBattle();
   }
@@ -401,9 +443,16 @@ export class BattleView {
         this.nextOrb = (this.nextOrb + 1) % this.orbs.length;
         Object.assign(orb, { x, y, age: 0, wave: event.uid % 2 ? 1 : -1, color: JADE });
       }
-      if (!delayed && !elite && event.kind !== 'furnace' && this.run.state.frame - this.lastKillFrame > 90) this.shake(.16, .018);
-      this.play('kill');
+      if (!delayed && !elite && event.kind !== 'furnace' && this.run.state.frame - this.lastKillFrame > 90) this.shake(.28, .018);
       this.combo = this.run.state.frame - this.lastKillFrame > 90 ? 1 : this.combo + 1;
+      // Each kill of a chain rings a step higher.
+      this.play('kill', false, 0, 1 + Math.min(this.combo - 1, 12) * .04);
+      const [comboTier, comboSize, comboColor] = COMBO_STYLE.find(([count]) => this.combo >= count)!;
+      if (comboTier !== this.comboTier) {
+        this.comboTier = comboTier;
+        this.comboText.style.fontSize = comboSize;
+        this.comboText.style.fill = comboColor;
+      }
       this.lastKillFrame = this.run.state.frame;
       this.comboClock = .9;
       this.comboPulse = 1;
@@ -415,7 +464,7 @@ export class BattleView {
         this.stamp(COPY.stamps.defeat, 72, false, true);
         this.play('greatsword', true, 120);
       } else if (elite) {
-        this.shake(.3, .045);
+        this.shake(.6, .07);
         this.effects.burst(at, 70, 'ring', C.gold, true, this.simple);
         this.play('drum', true, 30);
       }
@@ -443,7 +492,10 @@ export class BattleView {
         if (event.armorBroken) this.effects.scatter(at, 'shard', 10, '#b79d69', 265, 5, -Math.PI / 2);
       }
       vis.squeeze = .17;
-      vis.force = heavy ? Math.min(1, .62 + h * .22) : .18 + h * .08;
+      const lively = !this.reduced && !this.simple;
+      vis.force = heavy ? Math.min(1, .62 + h * .22) : lively ? .32 + h * .1 : .18 + h * .08;
+      // Every hit, however light, visibly knocks its victim back.
+      if (lively) vis.recoil = Math.max(vis.recoil, RECOIL_PX * p.s);
       if (h >= 2) {
         vis.tumble = .32;
         vis.kick = event.lane === 0 ? -1 : event.lane === 2 ? 1 : event.uid % 2 ? -1 : 1;
@@ -460,7 +512,7 @@ export class BattleView {
     if (!delayed) {
       // One camera impulse per volley. Incidental hits never stack into a full-screen shake.
       if (h >= 2) {
-        this.trauma = Math.max(this.trauma, .13 * h);
+        this.trauma = Math.max(this.trauma, .2 + .1 * h);
         this.freeze = Math.max(this.freeze, .018 * h);
       }
       if (event.damage && this.clock - this.lastPulse >= .115) {
@@ -503,6 +555,7 @@ export class BattleView {
     const beat = this.run.battle ?? this.original;
     let strike: Strike | undefined;
     let blastStrike: Strike | undefined;
+    let kills = 0;
     for (const event of events) {
       switch (event.type) {
         case 'furnaceBlast':
@@ -516,12 +569,12 @@ export class BattleView {
           if (delayed) {
             delayed.contacts.push(event);
             if (event.type === 'kill') this.held.add(event.uid);
-          } else this.contact(event);
+          } else {
+            this.contact(event);
+            if (event.type === 'kill') kills++;
+          }
           break;
         }
-        case 'onNaturalPulse':
-          if (event.amountMilli) this.wheel.receive(event.slotIdx, true);
-          break;
         case 'onGather':
           this.bead(event.slotIdx, 'dantian', 0, event.amountMilli, 0, false);
           break;
@@ -585,7 +638,6 @@ export class BattleView {
             foe ? project(L, foe.lane, foe.z) : { x: L.cx, y: L.lineY - 35 };
           if (art === 'greatsword') {
             if (!manual) this.play('seal');
-            this.darken = Math.max(this.darken, .07 + tier * .045);
             strike = { art, point: p, tier, remaining: SWORD_LAND_US, drum: false, contacts: [] };
             this.pending.push(strike);
           } else if (art === 'thunder') {
@@ -772,6 +824,7 @@ export class BattleView {
           break;
       }
     }
+    this.multiKill(kills);
   }
 
   /** Break / interrupt: a dizzy stagger, never an ice block. A pearl hit in the same batch cancels it. */
@@ -1027,13 +1080,15 @@ export class BattleView {
     }
   }
 
-  bead(from: Leg, to: Leg, hop: number, received: number, voided: number, fast: boolean) {
+  bead(from: Leg, to: Leg, hop: number, received: number, voided: number, fast: boolean, cue = false) {
     const bead = this.beads[this.nextBead];
     this.nextBead = (this.nextBead + 1) % this.beads.length;
-    Object.assign(bead, { from, to, age: -hop * (fast ? .075 : .13), received, voided, fast });
+    Object.assign(bead, { from, to, age: -hop * (fast ? .075 : .13), received, voided, fast, cue });
   }
 
-  draw(stage: Stage, dt: number, lift: number, drag: number | null, active: boolean, order?: readonly SlotIndex[]) {
+  /** `stalled`: the simulation is paying hit-stop debt, so gaits and hit poses hold while particles, numbers and the
+   *  camera keep moving. */
+  draw(stage: Stage, dt: number, lift: number, drag: number | null, active: boolean, order?: readonly SlotIndex[], stalled = false) {
     this.stage = stage;
     const raw = dt;
     if (this.clearSlow > 0 && active) {
@@ -1042,7 +1097,9 @@ export class BattleView {
     }
     this.clock += dt;
     // 紫霄时停 holds every gait and shot spin mid-pose.
-    if (!remainingMs(this.run.battle, 'timeStopUntil')) this.gaitClock += dt;
+    if (!stalled && !remainingMs(this.run.battle, 'timeStopUntil')) this.gaitClock += dt;
+    /** Seconds the monsters' own pose timers advance this frame. */
+    const poseDt = stalled ? 0 : dt;
     this.trauma = Math.max(0, this.trauma - raw * 3.3);
     this.flash = Math.max(0, this.flash - raw * 5);
     this.darken = Math.max(0, this.darken - raw * 1.2);
@@ -1073,7 +1130,7 @@ export class BattleView {
       this.beadLayer.clear();
       return this.wheel.draw(stage, this.run, this.clock, dt, lift, null, { order, flow: false, simple: this.simple });
     }
-    const shake = this.reduced ? 0 : this.trauma ** 2 * (this.simple ? 2 : 6);
+    const shake = this.reduced ? 0 : Math.min(SHAKE_MAX_PX, this.trauma ** 1.5 * SHAKE_PX) * (this.simple ? 1 / 3 : 1);
     const kickPhase = 1 - this.kickTime / .095;
     const impulse = this.reduced ? 0 : this.kickStrength * Math.cos(kickPhase * Math.PI * 1.5) * (1 - kickPhase) ** 2;
     this.kickTime = Math.max(0, this.kickTime - raw);
@@ -1095,10 +1152,13 @@ export class BattleView {
         this.wheel.gather();
         // Direct taps fill the pipe without emitting an overflow hop.
         if (wheel.pipeMilli > this.pipeTotal && !this.beads.some(b => b.to === 'pipe' && b.age <= 0)) {
-          this.bead(wheel.top, 'pipe', 0, wheel.dantianTotalMilli - this.danTotal, 0, false);
+          this.bead(wheel.top, 'pipe', 0, wheel.dantianTotalMilli - this.danTotal, 0, false, true);
         }
       }
-      if (wheel.canUseUltimate && !this.danReady) this.play('ready', true);
+      if (wheel.canUseUltimate && !this.danReady) {
+        this.play('ready', true, 40);
+        this.wheel.ready();
+      }
       this.pipeTotal = wheel.pipeMilli;
       this.danTotal = wheel.dantianTotalMilli;
       this.danReady = wheel.canUseUltimate;
@@ -1265,7 +1325,7 @@ export class BattleView {
         // Every arrival pops in from zero, wherever it spawns; squads called together land one after another.
         vis = { sprite, kind: enemy.kind, entrance: -delay / ENTRANCE_SECONDS,
           hpTime: enemy.hp < enemy.maxHp ? HP_VISIBLE_SECONDS : 0, trailingHp: enemy.hp / enemy.maxHp,
-          squeeze: 0, force: 0, flash: 0, tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0,
+          squeeze: 0, force: 0, flash: 0, recoil: 0, tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0,
           wasDashing: false, wasFrozen: false, staggerMs: -Infinity, staggerSide: 1, castSkill: enemy.castSkill,
           releaseSkill: null, hold: 0, holdArmed: false, lateral: 0, lastZ: enemy.z, lastMs: now, vz: 0 };
         this.foes.set(enemy.uid, vis);
@@ -1325,15 +1385,15 @@ export class BattleView {
         motion = frozen ? clayMotion('walk', 0, 0, true, true) : batMotion(gait, enemy.uid, this.reduced);
       }
       vis.wasDashing = dash;
-      vis.hurt = Math.max(0, vis.hurt - dt);
-      if (vis.hold > 0) vis.hold = Math.max(0, vis.hold - dt);
-      else vis.release = Math.max(0, vis.release - dt);
+      vis.hurt = Math.max(0, vis.hurt - poseDt);
+      if (vis.hold > 0) vis.hold = Math.max(0, vis.hold - poseDt);
+      else vis.release = Math.max(0, vis.release - poseDt);
       if (this.mobs.getChildIndex(sprite) !== index) this.mobs.setChildIndex(sprite, index);
       const p = project(L, enemy.lane, enemy.z);
       const flying = enemy.kind === 'bat' || enemy.kind === 'crow';
       const size = SIZE[enemy.kind];
       // Pop in once with an elastic overshoot and a small landing hop. Knockback never replays it.
-      vis.entrance = Math.min(1, vis.entrance + dt / ENTRANCE_SECONDS);
+      vis.entrance = Math.min(1, vis.entrance + poseDt / ENTRANCE_SECONDS);
       const e = Math.max(0, vis.entrance);
       const fade = Math.min(1, e * 3.5);
       const popIn = e >= 1 ? 1 : .55 + .45 * (1 + 2.2 * (e - 1) ** 3 + 1.2 * (e - 1) ** 2);
@@ -1374,6 +1434,12 @@ export class BattleView {
       const liftFromHud = Math.max(0, floor - L.horizonY);
       const foot = boss ? Math.max(baseY, floor) :
         Math.max(floor, baseY + liftFromHud * Math.max(0, (L.lineY - ground.y) / (L.lineY - L.horizonY)));
+      // The white-flash filter is capped at two a frame. Anyone hit beyond that is shoved and squashed harder instead,
+      // so every victim of a sweep visibly reacts.
+      if (vis.flash >= .055 && flashing >= 2 && !this.reduced && !this.simple) {
+        vis.force = Math.max(vis.force, .5);
+        vis.recoil = Math.max(vis.recoil, RECOIL_PX * 1.6 * p.s);
+      }
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       const compression = vis.squeeze / .17;
       const hover = flying ? 22 * p.s : 0;
@@ -1389,9 +1455,11 @@ export class BattleView {
       // The contact shadow stays on the ground line and shrinks and fades as the body leaves it.
       contact(shadows, baseX + (motion?.shift ?? 0) * motionScale * .5, foot, width * .45 * spread,
         width * .135 * spread, fade * (flying ? .75 : 1.2) * (1 - airborne * .45));
-      sprite.position.set(baseX + (motion?.shift ?? 0) * motionScale + flight * vis.kick * 31, foot - rise);
+      sprite.position.set(baseX + (motion?.shift ?? 0) * motionScale + flight * vis.kick * 31, foot - rise - vis.recoil);
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression + (motion?.stretch ?? 0);
-      vis.squeeze = Math.max(0, vis.squeeze - dt);
+      vis.squeeze = Math.max(0, vis.squeeze - poseDt);
+      vis.recoil *= Math.exp(-poseDt / RECOIL_DECAY);
+      if (vis.recoil < .25) vis.recoil = 0;
       sprite.scale.set(scale * (1 + squash), scale * (1 - squash));
       sprite.rotation = (motion?.rotation ?? 0) + flight * vis.kick * .64;
       if (frozen) sprite.tint = '#d8f4ff';
@@ -1696,13 +1764,13 @@ export class BattleView {
       screen.rect(0, 0, stage.width, stage.height).stroke({ color: '#ff8a2a', width: 22, alpha: .38 * a })
         .rect(6, 6, stage.width - 12, stage.height - 12).stroke({ color: TIER_APEX.edge, width: 4, alpha: .6 * a });
     }
-    // 守境息：每 0.5 秒一声木鱼轻响与轻触感。
+    // 守境息：每 0.5 秒一声木鱼轻响，不震动。
     if (beat) for (const slot of beat.wheel.slots) {
       if (!slot.passiveGraceTicks) continue;
       this.graceClock[slot.index] += raw;
       if (this.graceClock[slot.index] >= .5) {
         this.graceClock[slot.index] -= .5;
-        this.play('tooth', false, 10);
+        this.play('tooth', false, 0);
       }
     }
     this.bannerAge += raw;
@@ -1741,8 +1809,12 @@ export class BattleView {
       orb.age += dt;
       const t = orb.age / ORB_SECONDS;
       if (t >= 1) {
-        this.wheel.pulseFrame();
-        if (beat) this.wheel.receive(beat.wheel.top);
+        // Only the first orb of a chain lands on the wheel with a pulse and a chime.
+        if (this.clock - this.lastOrbPulse >= .4) {
+          this.lastOrbPulse = this.clock;
+          this.wheel.pulseFrame();
+          if (beat) this.wheel.receive(beat.wheel.top);
+        }
         this.play('orb');
         continue;
       }
@@ -1757,9 +1829,9 @@ export class BattleView {
       if (bead.age < 0) continue;
       const t = bead.age / life;
       if (t >= 1) {
-        if (bead.received) {
-          if (typeof bead.to === 'number') this.wheel.receive(bead.to);
-          else if (bead.to !== 'abacus') this.wheel.gather();
+        // Routine overflow beads land silently; a tier they complete has its own chime. Only a hand-drawn pour is heard.
+        if (bead.received && bead.cue) {
+          this.wheel.gather();
           this.play('bead');
         }
         continue;

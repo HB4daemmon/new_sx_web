@@ -50,10 +50,13 @@ export interface PlatformAdapter {
     unlock(): void;
     /** Preload a short, bundled sound for playback by path. */
     preloadSfx(path: string): Promise<void>;
-    playSfx(path: string): void;
+    /** `rate` (1 = as recorded) re-pitches the cue where the backend can; others play it unchanged. */
+    playSfx(path: string, rate?: number): void;
     music(track: Track | null): void;
-    playSample(sound: Sound): boolean;
-    playCue?(sound: Sound, heavy: boolean): void;
+    /** Briefly lower the music under a peak moment, then restore it. */
+    duck?(milliseconds?: number): void;
+    playSample(sound: Sound, rate?: number): boolean;
+    playCue?(sound: Sound, heavy: boolean, rate?: number): void;
   };
   vibrate(type: Vibration, milliseconds?: number): void;
   onPointer(logicalSize: () => Size, listener: (pointer: LogicalPointer) => void): Unsubscribe;

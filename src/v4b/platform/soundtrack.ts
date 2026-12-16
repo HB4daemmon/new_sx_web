@@ -2,6 +2,8 @@ import type { Sound } from './types.js';
 import type { createShortAudio } from './audio.js';
 
 export type Track = 'roam' | 'battle' | 'rest';
+const MUSIC_VOLUME = .48;
+const DUCK_VOLUME = .22;
 const skills: readonly Sound[] = ['sword', 'fire', 'bell', 'greatsword', 'thunder', 'ultimate'];
 
 export interface MusicPlayer {
@@ -28,6 +30,8 @@ export function withSoundtrack(
   let unlocked = false, visible = true, playing = false;
   let ready = !load, loading = false, prepared = false;
   let attempt = 0;
+  let ducking: ReturnType<typeof setTimeout> | undefined;
+  const volume = (value: number) => { try { if (player) player.volume = value; } catch { /* keep playing */ } };
   const samples = new Set<Sound>();
 
   function sync() {
@@ -55,7 +59,8 @@ export function withSoundtrack(
       if (current !== track) {
         if (playing) player.pause();
         player.loop = true;
-        player.volume = .48;
+        clearTimeout(ducking);
+        player.volume = MUSIC_VOLUME;
         player.src = `music/${track}.mp3`;
         current = track;
       }
@@ -91,9 +96,19 @@ export function withSoundtrack(
       prepare();
       sync();
     },
-    playSample(sound: Sound) {
+    /** Pull the music under an ultimate's cut-in, then step it back up. */
+    duck(milliseconds = 700) {
+      if (!player || !playing) return;
+      clearTimeout(ducking);
+      volume(DUCK_VOLUME);
+      ducking = setTimeout(() => {
+        volume((MUSIC_VOLUME + DUCK_VOLUME) / 2);
+        ducking = setTimeout(() => volume(MUSIC_VOLUME), 120);
+      }, milliseconds);
+    },
+    playSample(sound: Sound, rate = 1) {
       if (!samples.has(sound)) return false;
-      audio.playSfx(`music/${sound}.wav`);
+      audio.playSfx(`music/${sound}.wav`, rate);
       return true;
     },
     unlock() {

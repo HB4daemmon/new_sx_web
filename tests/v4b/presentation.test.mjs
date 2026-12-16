@@ -234,13 +234,18 @@ test('contact, sound, vibration and stop share one clock for all sword tiers and
       cues.length = 0;
       view.events([{ type: 'onCast', art: 'greatsword', tier, castKind: 'player_manual', slotIdx: 0 },
         { type: 'hit', src: 'greatsword', damage: 180, lane: 1, z: .5, uid: 1, armorBroken: true }]);
-      view.advanceFeedback(259999);
+      view.darken = 0;
+      view.advanceFeedback(139999);
+      assert.equal(view.darken, 0, 'the field stays lit through the wind-up');
+      view.advanceFeedback(60000);
+      assert.ok(view.darken > 0, 'and dims 60 ms before the blade lands');
       assert.deepEqual(cues, [['seal', 25]]);
       assert.equal(view.freeze, 0);
       assert.equal(view.nextBeat, 1);
       view.advanceFeedback(1);
       assert.deepEqual(cues[1], ['greatsword', 30 + tier * 25]);
-      assert.equal(view.freeze, [0, .04, .068, .105][tier]);
+      assert.equal(view.freeze, [0, .06, .085, .12][tier]);
+      assert.equal(view.trauma, [0, .57, .71, .84][tier]);
       assert.equal(view.diagnostics.impactCount, tier);
     }
     view.freeze = 0;
@@ -274,7 +279,7 @@ test('ordinary volleys stay readable and repeated heavy contacts do not stack ca
     assert.equal(view.freeze, 0);
     view.events(Array(8).fill({ ...hit, damage: 230 }));
     assert.equal(view.numbers.filter(n => n.age === 0 && n.heavy).length, 1);
-    assert.equal(view.trauma, .39);
+    assert.equal(view.trauma, .5);
     assert.equal(Math.round(view.freeze * 1e6), 54_000);
     view.setEffects(true);
     view.events([{ ...hit, z: .1 }]);
@@ -316,6 +321,117 @@ test('a short flick commits once, slow movement, pauses, jitter and a last-secon
   flick.move({ x: 10, y: 60 }, 175);
   flick.move({ x: 38, y: 60 }, 209);
   assert.equal(flick.release(214).targetSlotIdx, 4, 'only the last part of a slow-starting gesture counts');
+});
+
+test('a press on a ready seal needs a firmer flick, and a quick jab that rolls off it stays a tap', () => {
+  const press = (firm, dx, ms) => {
+    const g = new WheelGesture(4, { x: 0, y: 0 }, { x: -20, y: 70 }, 0, firm);
+    g.move({ x: -20 + dx, y: 70 }, ms);
+    return g;
+  };
+  // 12px in 40ms: a poke. On an ordinary slot the same motion still flicks the wheel one tooth.
+  assert.equal(press(true, 12, 40).pokes({ x: -8, y: 70 }, 40), true);
+  assert.equal(press(true, 12, 40).release(40), null);
+  assert.equal(press(false, 14, 40).pokes({ x: -6, y: 70 }, 40), false);
+  assert.equal(press(false, 14, 40).release(40).teethPassed, 1);
+  // 17px is under the firm flick angle (.28 rad = 21px) however fast; 24px commits.
+  assert.equal(press(true, 17, 30).release(30), null);
+  assert.equal(press(true, 24, 30).release(30).teethPassed, 1);
+  // Neither a long travel nor a slow press is a poke.
+  assert.equal(press(true, 19, 40).pokes({ x: -1, y: 70 }, 40), false);
+  assert.equal(press(true, 12, 185).pokes({ x: -8, y: 70 }, 185), false);
+  // A deliberate drag past a detent turns the wheel from a ready seal as before.
+  assert.equal(press(true, 60, 300).release(300).teethPassed, 1);
+});
+
+test('hit-stop holds gaits and hit poses, light hits knock back, and a swept pack earns one shared stop', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const run = new Run(5);
+    run.apply({ op: 'choose_starter', art: 'sword' });
+    run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+    while (!run.battle.enemies.length) run.step(.25);
+    const cues = [];
+    const view = new BattleView({ get: () => Texture.WHITE }, run, (sound, _heavy, ms, rate) => cues.push([sound, ms, rate]));
+    const draw = (dt, stalled) => view.draw(portrait, dt, 0, null, true, undefined, stalled);
+    draw(.5, false);
+    const foe = run.battle.enemies[0], vis = view.foes.get(foe.uid);
+    const light = { type: 'hit', src: 'sword', damage: 27, lane: foe.lane, z: foe.z, uid: foe.uid };
+    view.events([light]);
+    assert.equal(view.freeze, 0, 'automatic light hits never stop the simulation');
+    assert.equal(view.trauma, 0);
+    assert.ok(vis.recoil >= 5 * project(portrait.layout, foe.lane, foe.z).s - 1e-9);
+    assert.ok(Math.abs(vis.force - .32) < 1e-9);
+    const gait = view.gaitClock, recoil = vis.recoil, squeeze = vis.squeeze;
+    vis.hurt = vis.hurtMax = .28;
+    draw(.016, true);
+    assert.equal(view.gaitClock, gait);
+    assert.deepEqual([vis.recoil, vis.squeeze, vis.hurt], [recoil, squeeze, .28], 'the struck pose is held');
+    const y = vis.sprite.y;
+    draw(.016, false);
+    assert.ok(view.gaitClock > gait && vis.recoil < recoil && vis.hurt < .28);
+    for (let i = 0; i < 9; i++) draw(.016, false);
+    assert.equal(vis.recoil, 0, 'home again in about 120 ms');
+    assert.ok(vis.sprite.y > y);
+
+    // Reduced motion and the simple effects mode skip the new displacement.
+    for (const quiet of ['setReducedMotion', 'setEffects']) {
+      view[quiet](true);
+      view.events([light]);
+      assert.equal(vis.recoil, 0);
+      assert.ok(Math.abs(vis.force - .18) < 1e-9);
+      view[quiet](false);
+    }
+
+    const kill = uid => ({ type: 'kill', src: 'fire', kind: 'crow', lane: 1, z: .5, uid });
+    for (const [count, stop] of [[2, .018], [3, .06], [6, .09]]) {
+      draw(2, false);
+      view.freeze = view.trauma = 0;
+      view.lastKillFrame = -1000;
+      cues.length = 0;
+      view.events(Array.from({ length: count }, (_, i) => kill(900 + i)));
+      assert.equal(view.freeze, stop);
+      assert.equal(cues.some(([sound, ms]) => sound === 'kill' && ms === 40), count >= 3);
+      assert.deepEqual(cues.filter(([sound, ms]) => sound === 'kill' && !ms).map(([, , rate]) => Math.round(rate * 100)),
+        Array.from({ length: count }, (_, i) => 100 + 4 * i), 'each kill of a chain rings a step higher');
+    }
+    assert.equal(view.comboText.style.fontSize, 31);
+    view.destroy();
+  } finally {
+    DOMAdapter.set(adapter);
+  }
+});
+
+test('routine pulses and overflow beads stay silent; a full dantian announces itself once', () => {
+  const adapter = mockTextMetrics();
+  try {
+    const run = new Run(5);
+    run.apply({ op: 'choose_starter', art: 'sword' });
+    run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' });
+    run.step(.25);
+    const cues = [];
+    const view = new BattleView({ get: () => Texture.WHITE }, run, (sound, _heavy, ms) => cues.push([sound, ms]));
+    const draw = () => view.draw(portrait, .05, 0, null, true);
+    draw();
+    const absorb = () => view.wheel.items.map(item => item.absorb < .05);
+    view.events([{ type: 'onNaturalPulse', slotIdx: 0, amountMilli: 3000, requestedMilli: 3000 },
+      { type: 'onOverflowHop', from: 0, to: 1, hop: 0, receivedMilli: 500, voidedMilli: 0 },
+      { type: 'onGather', slotIdx: 0, amountMilli: 300 }]);
+    for (let i = 0; i < 12; i++) {
+      draw();
+      assert.ok(absorb().every(squeezed => !squeezed), 'no slot squeezes for routine qi');
+    }
+    assert.deepEqual(cues, []);
+    const wheel = run.battle.wheel;
+    Object.defineProperty(wheel, 'canUseUltimate', { value: true, configurable: true });
+    draw();
+    draw();
+    assert.deepEqual(cues, [['ready', 40]]);
+    assert.ok(view.wheel.readyAge < .2);
+    view.destroy();
+  } finally {
+    DOMAdapter.set(adapter);
+  }
 });
 
 test('direct taps take the shortest legal path for every slot pair', () => {

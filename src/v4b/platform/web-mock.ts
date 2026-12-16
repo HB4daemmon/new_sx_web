@@ -130,14 +130,14 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
     },
     audio: {
       ...audio,
-      playCue(sound, heavy) {
+      playCue(sound, heavy, rate = 1) {
         if (!visible) return;
         const now = performance.now();
         if (now - (recent.get(sound) ?? -Infinity) < (cueInterval[sound] ?? 0)) return;
         recent.set(sound, now);
         try {
           synth.unlock();
-          synth.play(synthCue[sound], heavy ? 1.33 : .78, sound === 'tier3' ? 3 : sound === 'tier2' ? 2 : 1);
+          synth.play(synthCue[sound], heavy ? 1.33 : .78, sound === 'tier3' ? 3 : sound === 'tier2' ? 2 : rate);
           if (sound === 'ultimate') synth.play('boom', 1.2);
         } catch { /* The game can continue on devices without WebAudio. */ }
       },

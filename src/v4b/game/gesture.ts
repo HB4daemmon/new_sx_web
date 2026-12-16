@@ -12,6 +12,11 @@ export function turnTo(top: SlotIndex, slot: SlotIndex) {
   return turn(top, wrapSlot(slot - top + 2) - 2);
 }
 
+/** A press that starts on a releasable red-seal slot is far more likely a cast than a turn, so it needs a firmer
+ *  drag, a wider flick and forgives a short, quick poke entirely. Presentation-side thresholds; the core keeps its own. */
+export const FIRM_PRESS = { slopPx: 14, flickAngle: .28, pokePx: 18, pokeMs: 180 } as const;
+const FLICK_ANGLE = .16;
+
 /** A thumb swipe tracks the top edge, even when it crosses the hub. A curved trace follows the rim. */
 export class WheelGesture {
   readonly kind = 'wheel';
@@ -24,8 +29,12 @@ export class WheelGesture {
   private previous: Point;
   private samples: { angle: number; time: number }[];
   private readonly radius: number;
+  private readonly startTime: number;
 
-  constructor(private top: SlotIndex, private center: Point, private start: Point, time: number) {
+  constructor(private top: SlotIndex, private center: Point, private start: Point, time: number,
+    /** Began on a releasable red-seal slot: see FIRM_PRESS. */
+    readonly firm = false) {
+    this.startTime = time;
     this.previous = start;
     this.radius = Math.hypot(start.x - center.x, start.y - center.y);
     this.samples = [{ angle: 0, time }];
@@ -64,13 +73,19 @@ export class WheelGesture {
     return previousTooth !== this.detent;
   }
 
+  /** A short, quick jab on a releasable seal counts as a tap however far the fingertip rolled. */
+  pokes(at: Point, time: number) {
+    return this.firm && time - this.startTime < FIRM_PRESS.pokeMs &&
+      Math.hypot(at.x - this.start.x, at.y - this.start.y) < FIRM_PRESS.pokePx;
+  }
+
   release(time: number) {
     let teeth = this.detent;
     if (!teeth) {
       // Include time spent stationary before lifting, to cancel a flick after a pause.
       const first = this.samples.find(sample => sample.time >= time - 100);
       const velocity = first ? (this.angle - first.angle) / Math.max(16, time - first.time) : 0;
-      if (Math.abs(this.angle) >= .16 && Math.abs(velocity) >= .0045 &&
+      if (Math.abs(this.angle) >= (this.firm ? FIRM_PRESS.flickAngle : FLICK_ANGLE) && Math.abs(velocity) >= .0045 &&
           Math.sign(velocity) === Math.sign(this.angle)) teeth = Math.sign(velocity);
     }
     return turn(this.top, -teeth, this.reversed);

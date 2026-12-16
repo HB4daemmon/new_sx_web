@@ -41,7 +41,8 @@ export function createShortAudio(
     async preloadSfx(path: string) {
       if (read && !encoded.has(path)) encoded.set(path, await read(path));
     },
-    playSfx(clip: string) {
+    /** `rate` re-pitches the WebAudio voice; the native fallback cannot and plays the clip as recorded. */
+    playSfx(clip: string, rate = 1) {
       const [path, fragment] = clip.split('#t=');
       const [start, end] = fragment ? fragment.split(',').map(Number) : [0];
       const duration = end === undefined ? undefined : end - start;
@@ -69,6 +70,8 @@ export function createShortAudio(
         if (!visible) return;
         const source = runtime.createBufferSource();
         source.buffer = sound;
+        // The offset and duration below are measured in buffer time, so a re-pitched cue still ends on its own slice.
+        if (rate !== 1 && source.playbackRate) source.playbackRate.value = rate;
         source.connect(runtime.destination);
         source.start(0, start, duration);
       }).catch(() => {

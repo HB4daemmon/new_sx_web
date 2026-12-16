@@ -102,3 +102,31 @@ test('WeChat playback errors retry on the next gesture, and ordinary hits cannot
   assert.equal(players[1].stops, 0);
   assert.equal(players.length, 6);
 });
+
+test('an ultimate ducks the music and steps it back up, and cues pass their pitch through', async () => {
+  const { audio, calls, player } = fixture();
+  audio.duck(20);
+  assert.equal(player.volume, undefined, 'nothing to duck before music plays');
+  audio.unlock();
+  audio.music('battle');
+  assert.equal(player.volume, .48);
+  audio.duck(20);
+  assert.equal(player.volume, .22);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.ok(player.volume > .22 && player.volume < .48);
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.equal(player.volume, .48);
+  audio.duck(1000);
+  audio.music('rest');
+  assert.equal(player.volume, .48, 'a new track starts at full volume');
+  await flush();
+  const rates = [];
+  const pitched = withSoundtrack({ unlock() {}, resume() {}, suspend() {}, async preloadSfx() {},
+    playSfx(path, rate) { rates.push([path, rate]); } }, () => player);
+  pitched.unlock();
+  pitched.music('battle');
+  await flush();
+  assert.ok(pitched.playSample('sword', 1.2));
+  assert.deepEqual(rates, [['music/sword.wav', 1.2]]);
+  void calls;
+});
