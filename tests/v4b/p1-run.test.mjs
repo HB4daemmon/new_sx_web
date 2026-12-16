@@ -9,7 +9,7 @@ import { battleSpec, createMap } from '../../build/v4b/core/map.js';
 import { drawLot, relicOffers } from '../../build/v4b/core/offers.js';
 import { createProfile, FIRST_UNLOCKS, migrate } from '../../build/v4b/core/profile.js';
 import { createStreams, random, stateHash } from '../../build/v4b/core/rng.js';
-import { RUN_SAVE_KEY, Run } from '../../build/v4b/core/run.js';
+import { BATTLE_HEAL, RUN_SAVE_KEY, Run } from '../../build/v4b/core/run.js';
 import { chargeCap, redLine, slotCap, wrapSlot } from '../../build/v4b/core/slots.js';
 import { playFirstRun } from './bot-p1.mjs';
 
@@ -54,7 +54,7 @@ for (const [realm, cap, base] of [['lianqi', 18_000, 3000], ['zhuji', 21_000, 35
 
 test('five-slot arithmetic · ratios, lower-index remainder, relay, and real rises', () => {
   const setup = {
-    bodyId: 'yaotong', top: 0, relics: { bridge: 1, chainClasp: 1 },
+    bodyId: 'yaotong', top: 0, relics: { bridge: 1, chainClasp: 1 }, idealOverflow: true,
     slots: [{ chargeMilli: 36_000 }, { chargeMilli: 36_000 }, { chargeMilli: 7999, mod: 'swift' }, {}, {}],
   };
   const wheel = new Wheel({ ...setup, realm: 'zhuji', bridgeTarget: 3 });
@@ -116,7 +116,7 @@ test('full seals wait across break windows, a manual volley never spends a repli
 });
 
 test('wu pill requires a later three-tier rise; opening the furnace distributes only actual stored points', () => {
-  const wheel = new Wheel({ realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: -1, dantianMilli: 36_000,
+  const wheel = new Wheel({ realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: -1, dantianMilli: 36_000, idealOverflow: true,
     slots: [{ chargeMilli: 36_000 }, { art: 'stamp', chargeMilli: 34_250, pillProgressMilli: 10_250 }, {}, {}, {}] });
   wheel.pulse();
   assert.equal(wheel.slots[1].wuPills, 1);
@@ -353,10 +353,19 @@ test('inflow splits before pipe redirection, and seal bias preserves the overflo
   const ledger = wheel.pulse();
   assert.deepEqual(charges(wheel), [0, 368, 1050, 1715, 367]);
   assert.equal(ledger.received, 3500);
-  const bias = new Wheel({ bodyId: 'yaotong', realm: 'zhuji', redSealOverflowBias: true,
+  const bias = new Wheel({ bodyId: 'yaotong', realm: 'zhuji', redSealOverflowBias: true, idealOverflow: true,
     slots: [{ chargeMilli: 36_000 }, { art: 'greatsword' }] });
   assert.deepEqual(bias.pulse().transfers[0].receipts,
     [{ slotIdx: 1, amountMilli: 2100 }, { slotIdx: 4, amountMilli: 1400 }]);
+  // 实际规则：溢渡只有一半到得了邻位，空槽不收，份额让给有法宝的那一侧，余量记作废灵。
+  const real = new Wheel({ bodyId: 'yaotong', realm: 'zhuji', redSealOverflowBias: true,
+    slots: [{ art: 'sword', chargeMilli: 36_000 }, { art: 'greatsword' }] });
+  const spill = real.pulse();
+  assert.deepEqual(spill.transfers[0].receipts, [{ slotIdx: 1, amountMilli: 1750 }]);
+  assert.equal(spill.voided, 1750);
+  assert.equal(real.slots[4].chargeMilli, 0);
+  assert.deepEqual(spill.overflowHops.map(({ to, receivedMilli, voidedMilli }) => [to, receivedMilli, voidedMilli]), [[1, 1750, 1750]]);
+  assertLedger(spill);
 });
 
 test('storage retry writes the preserved boundary after live combat has advanced', () => {
@@ -388,11 +397,20 @@ test('death settlement emits numeric diagnoses and the concrete next-run items',
   assert.ok(choose(run, 'n1_firstFight'));
   assert.ok(run.apply({ op: 'drag', dir: -1, teethPassed: 1, targetSlotIdx: 4 }));
   run.step(70);
+  // 首局首场保底：山门留 1 点，不判负，战报记下保底生效。
+  assert.equal(run.state.settlement, null);
+  assert.equal(run.state.phase, 'offer');
+  assert.equal(run.state.battleReports[0].gateFloorHit, true);
+  assert.equal(run.state.gateHp, 1 + BATTLE_HEAL.fight);
+  assert.ok(run.apply({ op: 'skip' }));
+  assert.ok(choose(run, 'n2a_crowTide'));
+  run.step(90);
   assert.equal(run.state.settlement.outcome, 'lost');
   assert.deepEqual(run.state.settlement.unlocks, { ...FIRST_UNLOCKS, arts: ['riverVase', 'sealStele'] });
   assert.equal(run.state.gateHp, 0);
+  assert.equal(run.state.battleReports[1].gateFloorHit, undefined);
   assert.deepEqual(run.state.settlement.diagnoses.find(item => item.id === 'gateLeak')?.params,
-    { node: 'n1_firstFight', hp: 100 });
+    { node: 'n1_firstFight', hp: 99 });
   assert.ok(run.state.settlement.diagnoses.length >= 2);
   assert.equal(run.hash(), Run.replay(run.replayRecord()).hash());
 });
@@ -725,8 +743,11 @@ test('a full artifact bag never drops an artifact: occupied-slot and bank offers
   assert.equal(occupied.apply({ op: 'choose_offer', index: 0, slotIdx: taken }), false);
   // With a full bag, an unpinned offer still auto-equips when an empty legal wheel slot exists.
   const autoOpen = fresh();
-  const empty = autoOpen.state.slots.findIndex(slot => !slot.art);
-  assert.ok(empty >= 0);
+  // 默认落位优先主自动法宝的空邻位（吃得到溢渡），而不是第一个空槽。
+  const empty = autoOpen.defaultSlotFor(autoOpen.state.offers[0]);
+  const mainSlot = autoOpen.state.slots.find(slot => slot.art === 'sword').index;
+  assert.ok(empty !== undefined && !autoOpen.state.slots[empty].art);
+  assert.ok([1, 4].includes((empty - mainSlot + 5) % 5), 'lands next to the main automatic artifact');
   assert.equal(autoOpen.apply({ op: 'choose_offer', index: 0 }), true);
   assert.equal(autoOpen.state.slots[empty].art, 'pearl');
   assert.deepEqual(autoOpen.state.bagArtifacts, ['thunder', 'stamp', 'pipe', 'ladle', 'bell', 'censer']);

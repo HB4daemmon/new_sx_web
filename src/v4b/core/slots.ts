@@ -16,8 +16,13 @@ export const WHEEL_PHYSICS = {
   MAX_NEW_SPIRIT_RATIO_NUM: 3,
   MAX_NEW_SPIRIT_RATIO_DEN: 2,
   AUTO_FIRE_INTERVAL_PULSES: 2,
-  // At four pulses per second a default tier lasts 2.5 s off the top (5 s with retain).
-  AUTO_DECAY_PER_PULSE: 1_200,
+  // At four pulses per second a default tier lasts 7.5 s off the top (15 s with retain):
+  // long enough to spin one artifact up and go feed the next.
+  AUTO_DECAY_PER_PULSE: 400,
+  /** 顶位满后的溢渡只有这一成到两邻，余量作废；想快充就把盘拨过去。 */
+  OVERFLOW_EFFICIENCY_PERCENT: 50,
+  /** 双渠 / 连环玉扣 / 灵桥每层提高的溢渡效率（百分点），合计封顶 100。 */
+  OVERFLOW_EFFICIENCY_PER_RELIC: 15,
   MAX_HARD_CC_MS: 1500,
   CC_IMMUNITY_AFTER_MS: 1000,
   MAX_CHAIN_DEPTH: 4,
@@ -104,9 +109,10 @@ export function passiveDecay(tier: PassiveTier, mod: ModId | null): number {
 }
 export const passiveGracePulses = (mod: ModId | null) => PP.GRACE_PULSES * (mod === 'retain' ? 2 : 1);
 export const passiveHardCap = (slot: Pick<WheelSlot, 'mod'>) => passiveCum(passiveMaxTier(slot.mod), slot.mod);
-/** 外来灵承接上限：cum(3)，玉壶 3 阶起为 cum(5)。 */
+/** 外来灵承接上限：cum(5)，玉壶 3 阶起为 cum(7)；8 阶仍须坐顶。 */
+export const PASSIVE_INTAKE_TIER = { base: 5, vase: 7 } as const;
 export function passiveIntakeCeil(slot: Pick<WheelSlot, 'mod'>, vaseFloor: boolean): number {
-  return Math.min(passiveHardCap(slot), passiveCum(vaseFloor ? 5 : 3, slot.mod));
+  return Math.min(passiveHardCap(slot), passiveCum(vaseFloor ? PASSIVE_INTAKE_TIER.vase : PASSIVE_INTAKE_TIER.base, slot.mod));
 }
 const vaseFloorActive = (slot: Pick<WheelSlot, 'art' | 'mod' | 'chargeMilli'>) =>
   slot.art === 'riverVase' && passiveTierOf(slot) >= 3;

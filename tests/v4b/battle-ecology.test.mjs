@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DOMAdapter, Texture } from 'pixi.js';
-import { Battle, isFurnaceOverheat } from '../../build/v4b/core/battle.js';
+import { Battle, isFurnaceOverheat, KILL_STONES } from '../../build/v4b/core/battle.js';
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { createStreams, stateHash } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
@@ -140,10 +140,16 @@ test('a lock focuses all three blades on a new caster, leaving the entire front 
   assert.deepEqual(battle.projectiles.map(p => p.targetUid), Array(3).fill(caster.uid));
   battle.step(.18);
   assert.deepEqual(hits(battle, 'sword').map(e => e.shieldRemaining), [2, 1, 0]);
-  battle.step(.75);
-  assert.ok(hits(battle, 'sword').length >= 12);
+  // 手动点名增伤让幡主倒得更快：打到它倒下的那一帧为止，前排一根毛都没掉。
+  let untouched = true;
+  for (let i = 0; i < 75 && battle.enemies.includes(caster); i++) {
+    untouched = front.every(enemy => enemy.hp === enemy.maxHp);
+    battle.advanceFrame();
+  }
   assert.ok(!battle.enemies.includes(caster));
-  assert.ok(front.every(enemy => enemy.hp === enemy.maxHp));
+  const onCaster = hits(battle, 'sword').filter(hit => hit.uid === caster.uid);
+  assert.ok(onCaster.length >= 8 && onCaster.every(hit => hit.marked));
+  assert.ok(untouched, 'no blade strays to the front line while the caster stands');
   assert.equal(battle.enemyProjectiles.length, 0);
 });
 
@@ -344,7 +350,7 @@ test('every hit consumes one rune before armor can break, including split blades
   bolts.advanceFrame();
   cast(bolts);
   assert.deepEqual(hits(bolts, 'thunder').slice(0, 5).map(e => e.armorBroken), [false, false, false, false, true]);
-  assert.equal(bolts.stonesEarned, 12);
+  assert.equal(bolts.stonesEarned, KILL_STONES.elite);
 });
 
 test('veteran golems carry runes in live waves and an explicit group setting overrides innate shields', () => {

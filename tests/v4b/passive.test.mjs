@@ -1,7 +1,7 @@
 // 被动蓄势法宝（docs/shanhai/v4/11_PASSIVE_ARTIFACT_DESIGN.md §七.8）。只跑无头内核，不开浏览器。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Battle, BOSS_KINDS } from '../../build/v4b/core/battle.js';
+import { Battle, BOSS_KINDS, sealScale } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
 import { ART, PASSIVE_FORBIDDEN_MODS } from '../../build/v4b/core/content.js';
 import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS } from '../../build/v4b/core/ids.js';
@@ -55,7 +55,7 @@ test('① a passive at the top keeps climbing with no tier ceiling', () => {
   assert.ok(wheel.slots[0].chargeMilli > 3 * 12_000 * 6);
 });
 
-test('② intake cap: a tier-5 passive at the top under jindan spills 2 000 a pulse, 50 / 50, and fires twinChannel', () => {
+test('② intake cap: a tier-5 passive at the top under jindan spills 2 000 a pulse, 65 % of it reaches both neighbours, and fires twinChannel', () => {
   const wheel = new Wheel({
     realm: 'jindan', relics: { twinChannel: 1 },
     slots: [slot('swordStele', 70_000), slot('greatsword'), {}, {}, slot('thunder')],
@@ -64,8 +64,11 @@ test('② intake cap: a tier-5 passive at the top under jindan spills 2 000 a pu
   assertLedger(ledger);
   const record = natural(ledger);
   assert.equal(received(record, 0), 2_500);
-  assert.equal(received(record, 1), 1_000);
-  assert.equal(received(record, 4), 1_000);
+  // 双渠把溢渡效率从 50% 提到 65%：2 000 里 1 300 到得了两邻，各 650，其余作废。
+  assert.equal(wheel.overflowEfficiency, 65);
+  assert.equal(received(record, 1), 650);
+  assert.equal(received(record, 4), 650);
+  assert.equal(ledger.voided, 500, 'the 700 that leaks, less the 200 散修 microflow');
   assert.equal(wheel.events.filter(event => event.type === 'onOverflowPulse')[0].amountMilli, 2_000);
   assert.equal(effects(wheel, 'twinChannel').length, 1);
   // Below tier 5 the top swallows everything; at tier 10+ only 1 000 a pulse.
@@ -86,9 +89,9 @@ test('② 涌泉纹 on a passive top splits 30 % to both neighbours first; that 
   assert.equal(wheel.events.filter(event => event.type === 'onOverflowPulse').length, 0);
 });
 
-test('③ outside spirit only holds a passive up to tier 3; 玉壶 from tier 3 accepts up to tier 5', () => {
+test('③ outside spirit only holds a passive up to tier 5; 玉壶 from tier 3 accepts up to tier 7', () => {
   const run = art => {
-    const wheel = new Wheel({ slots: [slot('sword', 36_000), slot(art, 40_000), {}, {}, slot('greatsword', 36_000)] });
+    const wheel = new Wheel({ slots: [slot('sword', 36_000), slot(art, 70_000), {}, {}, slot('greatsword', 36_000)] });
     const ledger = wheel.pulse();
     assertLedger(ledger);
     return { wheel, record: natural(ledger), ledger };
@@ -96,15 +99,18 @@ test('③ outside spirit only holds a passive up to tier 3; 玉壶 from tier 3 a
   const stele = run('swordStele');
   assert.equal(received(stele.record, 1), 0);
   assert.equal(stele.ledger.voided, 3_000);
-  assert.equal(slotCap(stele.wheel.slots[1]), 36_000);
+  assert.equal(slotCap(stele.wheel.slots[1]), 70_000);
+  assert.equal(slotCap(stele.wheel.slots[1]), passiveCum(5, null));
   const vase = run('riverVase');
-  assert.equal(received(vase.record, 1), 1_620); // its own tier-3 inflow bonus (+240) reaches the full top first
-  assert.equal(slotCap(vase.wheel.slots[1]), 70_000);
+  // 自身 5 阶的入流加成（+400）先到满顶，3 400 溢渡按 50% 效率、两邻对半，玉壶收 850。
+  assert.equal(received(vase.record, 1), 850);
+  assert.equal(slotCap(vase.wheel.slots[1]), passiveCum(7, null));
+  assert.ok(passiveCum(7, null) < passiveCum(8, null), 'tier 8 still has to be earned at the top');
   assert.equal(chargeCap(vase.wheel.slots[1]), passiveCum(30, null));
-  // A tier-0 passive next to a full top fills from overflow, but never past cum(3).
-  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('sealStele', 35_000), {}, {}, slot('greatsword', 36_000)] });
+  // A passive next to a full top fills from overflow, but never past cum(5).
+  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('sealStele', 69_500), {}, {}, slot('greatsword', 36_000)] });
   wheel.pulse();
-  assert.ok(wheel.slots[1].chargeMilli <= 36_000);
+  assert.equal(wheel.slots[1].chargeMilli, 70_000);
 });
 
 test('④ slow decay, threshold clamp and 2 s 守境息, re-armed by returning to the top', () => {
@@ -235,13 +241,13 @@ test('⑥ 玉壶: inflow bonus for other tops, Auto decay −40 % at 5, conserve
   const ledger = wheel.pulse();
   assert.equal(wheel.events.find(event => event.type === 'onNaturalPulse').requestedMilli, 3_400);
   assert.equal(ledger.requested, 4_080);
-  assert.equal(wheel.slots[1].chargeMilli, 24_000 - 720);
+  assert.equal(wheel.slots[1].chargeMilli, 24_000 - 240);
   const self = new Wheel({ slots: [slot('riverVase', 70_000)] });
   self.pulse();
   assert.equal(self.events.find(event => event.type === 'onNaturalPulse').requestedMilli, 3_000, 'no self-feeding');
   const honed = new Wheel({ slots: [slot('sword'), slot('fire', 24_000), slot('riverVase', 70_000, null, { honed: true }), {}, {}] });
   honed.pulse();
-  assert.equal(honed.slots[1].chargeMilli, 24_000 - 480);
+  assert.equal(honed.slots[1].chargeMilli, 24_000 - 160);
   const sea = new Wheel({ slots: [{}, {}, slot('riverVase', 140_000), {}, {}] });
   const before = sea.slots[2].chargeMilli;
   const sip = sea.pulse();
@@ -433,17 +439,18 @@ test('⑨ 势区: one capped additive zone, halved against bosses; 雷印 + 镇�
   const base = release([slot('thunder', 36_000), {}, {}, {}, {}], 'boss');
   const sealed = release([slot('thunder', 36_000), {}, slot('sealStele', 70_000), {}, {}], 'boss');
   assert.ok(BOSS_KINDS.includes('boss'));
-  assert.ok(Math.abs(base - 1080.72) < 0.01, `base ${base}`);
+  assert.ok(Math.abs(base - 1080.72 * sealScale('thunder', 3) / 1.58) < 0.01, `base ${base}`);
   assert.ok(Math.abs(sealed / base - 1.125) < 1e-9);
   assert.ok(sealed <= 0.75 * 1700, `${sealed}`);
-  // Banner stays at tier 10 after one pulse (+32%) and seal adds 25%.
+  // Banner stays at tier 10 after one pulse (+48%) and seal adds 25%: together they hit the 60% zone cap.
   const both = [slot('thunder', 36_000), {}, slot('sealStele', 196_000), slot('thunderBanner', 198_000), {}];
   const mob = release(both, 'golem', 99_999) / release([slot('thunder', 36_000), {}, {}, {}, {}], 'golem', 99_999);
-  assert.ok(Math.abs(mob - 1.57) < 1e-9, `mob ${mob}`);
-  assert.ok(Math.abs(release(both, 'boss') / base - 1.285) < 1e-9);
+  assert.ok(Math.abs(mob - 1.6) < 1e-9, `mob ${mob}`);
+  assert.ok(Math.abs(release(both, 'boss') / base - 1.3) < 1e-9);
   const wheel = new Wheel({ slots: [{}, {}, slot('swordStele', 999_999, 'breaker'), {}, {}] });
-  assert.equal(passiveGain(wheel.slots[2]), 4_320, 'breaker lifts the own cap ×1.35');
-  assert.equal(wheel.passiveBuffs().allBp, 4_320);
+  assert.equal(passiveGain(wheel.slots[2]), 6_480, 'breaker lifts the own cap ×1.35');
+  assert.equal(wheel.passiveBuffs().allBp, 6_480);
+  assert.equal(wheel.castZone(0, 'auto_base', 'sword'), 6_000, 'the zone itself stays capped');
 });
 
 test('⑩ deterministic replay and a balanced ledger across 2 000 random passive pulses', () => {
@@ -519,7 +526,7 @@ test('sword stele counts fire, bell and a manual as three main casts, ignoring p
   assertLedger(wheel.pulse());
   assert.equal(effects(wheel, 'swordGleam').length, 1);
   assert.equal(wheel.slots[3].passiveProcCount, 3);
-  assert.ok(wheel.events.some(e => e.type === 'onCast' && e.art === 'bell' && e.zoneBp === 1200));
+  assert.ok(wheel.events.some(e => e.type === 'onCast' && e.art === 'bell' && e.zoneBp === 1800));
 });
 
 test('fire and bell receive universal sword and thunder bonuses, doubling only the banner share on existing status', () => {
@@ -534,7 +541,7 @@ test('fire and bell receive universal sword and thunder bonuses, doubling only t
         assertLedger(b.pulse());
         const hit = b.events.find(e => e.type === 'hit' && e.src === art);
         const base = art === 'fire' ? 22 : 24 * 1.58;
-        const zone = passive === 'thunderBanner' && status ? 1.64 : 1.32;
+        const zone = passive === 'thunderBanner' && status ? 1.96 : 1.48;
         const extra = { weakenUntil: 1.15, shockUntil: 1.2, vulnerableUntil: 1.35 }[status] ?? 1;
         assert.ok(Math.abs(hit.damage - base * zone * extra) < 1e-8, [art, passive, status, hit.damage].join('/'));
       }

@@ -37,7 +37,38 @@ const RIGHT_WALL_LANE = 2.35;
 /** 清场后下一波最迟这么久就压上来（动态清波）。 */
 export const PACE_LEAD_MS = 800;
 /** 清场提前拉下波时的小额灵石。 */
-export const PACE_STONES = 8;
+export const PACE_STONES = 4;
+/** 击杀掉落的灵石：小怪 / 精英与首领。 */
+export const KILL_STONES = { minion: 1, elite: 8 } as const;
+/** 远征同屏上限（不含首领）：到上限后波次顺延，召唤只补到上限。 */
+export const ALIVE_CAP = { battle: 9, boss: 6 } as const;
+/** 封脉时长：碎魂命中后封住当前顶位槽，逼玩家拨盘。 */
+export const SEAL_PULSE_MS = 3500;
+/** 翻山铜印各阶的回血与护盾。 */
+export const STAMP_MEND = { heal: [2, 4, 6], shield: [0, 1, 2] } as const;
+/**
+ * 红封按已蓄阶数结算：每阶一份基础威力，再乘憋阶加成（三阶一发 ≈ 三发一阶的 1.3 倍）。
+ * 雷印的雷数本身随阶数翻倍，只吃憋阶加成。
+ */
+export const SEAL_TIER_BONUS = [1, 1.15, 1.3] as const;
+export const SEAL_BASE_SCALE = { greatsword: .85, other: 1.06 } as const;
+export function sealScale(art: ArtId, tier: number) {
+  const t = Math.max(1, Math.min(3, tier));
+  const base = art === 'greatsword' ? SEAL_BASE_SCALE.greatsword : SEAL_BASE_SCALE.other;
+  return base * SEAL_TIER_BONUS[t - 1] * (art === 'thunder' ? 1 : t);
+}
+/**
+ * bossBreakTier：打断首领读条所需的红封阶数；该红封上限只有 1 阶时 1 阶即可。精英读条任意阶可断。
+ * manualMarkBonus：手动点名——玩家亲手点选的目标受到的伤害倍率；自动选敌不享受，目标死亡或取消点选即失效。
+ */
+export const COMBAT_RULES = { bossBreakTier: 1, manualMarkBonus: 1.2 };
+export const BOSS_BREAK_TIER = COMBAT_RULES.bossBreakTier;
+export const MANUAL_MARK_BONUS = COMBAT_RULES.manualMarkBonus;
+/** 首领弹幕每发对山门的伤害（山岳震波三路、毒瘴三路、碎魂两路）。 */
+export const BOSS_SHOT = { mountainWave: 4, venomVolley: 9, soulRend: 12 } as const;
+/** 首局首场保底：山门血量最低留这么多，不会战败；超时也按过关结算。 */
+export const FIRST_FIGHT_GATE_FLOOR = 1;
+export const FIRST_FIGHT_MAX_MS = 60_000;
 export type BattleCommand = WheelCommand | { op: 'tap_enemy'; enemyUid: number | null } |
   { op: 'tap_cloud'; cloud: number | null } | { op: 'retreat' } | { op: 'puzzle_stop' };
 
@@ -74,6 +105,8 @@ export interface BattleSpec {
   hpScale?: number;
   /** 问道试剑: an immortal stele, an invincible gate and a fixed clock (see dao.ts). */
   dao?: boolean;
+  /** 同屏存活上限（不含首领）。到上限后波次顺延，召唤只补到上限；不填则不限。 */
+  aliveCap?: number;
 }
 
 export interface BattleSetup extends WheelSetup {
@@ -84,6 +117,8 @@ export interface BattleSetup extends WheelSetup {
   lastBattleUsedArtifacts?: readonly ArtId[];
   suppressStones?: boolean;
   guestSword?: boolean;
+  /** 保底：山门血量不会低于此值（首局首场用）。 */
+  gateFloor?: number;
 }
 
 interface EnemyDef {
@@ -161,6 +196,8 @@ interface Attack extends Cause {
   /** 势区加成（基点），只在命中时乘一次；对首领减半。派生弹继承，不重复乘。 */
   zoneBp?: number;
   extraPierce?: number;
+  /** 阶数不够：这一击的控制破不了首领读条。 */
+  noBossBreak?: boolean;
 }
 
 export interface Projectile extends Attack {
@@ -223,7 +260,8 @@ export type BattleEvent =
   | { type: 'shot'; uid: number; src: CombatSource; targetUid: number | null; originCausalId: number;
       projectileKind: ProjectileKind }
   | { type: 'hit'; uid: number; src: CombatSource; damage: number; lane: number; z: number; armorBroken: boolean;
-      shieldRemaining?: number }
+      shieldRemaining?: number; marked?: true }
+  | { type: 'gateFloor'; hp: number }
   | { type: 'enemyImpact'; lane: number; z: number; blocked: boolean; projectile: EnemyProjectile['kind'] }
   | { type: 'furnaceBlast'; uid: number; lane: number; z: number; friendlyFire: boolean; fizzled: boolean }
   | { type: 'fireField'; lanes: number[] }
@@ -312,8 +350,15 @@ export class Battle {
   readonly stats = {
     voidedMilli: 0, timeFullDantianMs: 0, redCount: 0, redTotalMs: 0,
     wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0, passiveTierTotal: 0, passivePulses: 0,
-    idleMs: 0, pacedMs: 0,
+    idleMs: 0, pacedMs: 0, peakAlive: 0, heldMs: 0,
+  } as {
+    voidedMilli: number; timeFullDantianMs: number; redCount: number; redTotalMs: number; wallLost: number;
+    missedLockMs: number; interrupts: number; redSealSlots: number; passiveTierTotal: number; passivePulses: number;
+    idleMs: number; pacedMs: number; peakAlive: number; heldMs: number;
+    /** 首局首场保底生效过。 */
+    gateFloorHit?: boolean;
   };
+  private readonly gateFloor: number;
 
   constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
     this.spec = spec;
@@ -322,6 +367,7 @@ export class Battle {
     this.stats.redSealSlots = this.wheel.slots.filter(slot => this.wheel.kindOf(slot.index) === 'manual').length;
     this.gateMaxHp = setup.gateMaxHp ?? 100;
     this.gateHp = setup.gateHp ?? this.gateMaxHp;
+    this.gateFloor = Math.max(0, Math.min(this.gateHp, setup.gateFloor ?? 0));
     this.shield = Math.min(5, (setup.shield ?? 0) + this.wheel.stacks('stoneLion'));
     this.preStakedStones = setup.preStakedStones ?? 0;
     this.suppressStones = setup.suppressStones ?? false;
@@ -343,10 +389,12 @@ export class Battle {
       ({ index, hp: 95, strikeMs: 9000 + index * strikeGap, status: 'gathering' }));
     for (const group of spec.groups) {
       const veteran = group.kind === 'golem' && (group.hp ?? 0) > ENEMIES.golem.hp;
+      // 未指定车道的组按三路轮排：随机只定起始道，同一排三只互不同路。
+      const startLane = group.lane ?? Math.floor(random(streams, 'combatStream') * 3);
       for (let i = 0; i < group.count; i++) {
         this.spawns.push({
           atMs: group.atMs + i * group.gapMs, kind: group.kind,
-          lane: group.lane ?? Math.floor(random(streams, 'combatStream') * 3), hp: group.hp ?? this.scaledHp(group.kind),
+          lane: group.lane ?? (startLane + i) % 3, hp: group.hp ?? this.scaledHp(group.kind),
           hitShield: group.hitShield ?? (veteran ? 3 : undefined), wave: group.wave ?? 1,
         });
       }
@@ -366,6 +414,13 @@ export class Battle {
     return this.spec.hpScale ? Math.round(ENEMIES[kind].hp * this.spec.hpScale) : undefined;
   }
 
+  /** 同屏上限之下还能再出几只（首领不占名额）。 */
+  private room() {
+    const cap = this.spec.aliveCap;
+    if (cap === undefined) return Infinity;
+    return cap - this.enemies.reduce((count, enemy) => count + Number(!isBoss(enemy.kind)), 0);
+  }
+
   /** Current wave for the HUD: the newest spawned wave (1-based), never above the total. */
   get waveCurrent() { return Math.max(1, Math.min(this.waveTotal, this.waveSpawned)); }
 
@@ -376,6 +431,8 @@ export class Battle {
         !this.enemies.some(e => e.uid === puzzle.targetUid && e.breakUntil > this.elapsedMs)) return null;
     return puzzle.targetUid;
   }
+  /** 手动点名中的目标（享受 MANUAL_MARK_BONUS），没有则为 null。 */
+  get markedUid() { return this.lockSource === 'manual' ? this.lockId : null; }
   get breakWindow() { return this.enemies.some(enemy => enemy.breakUntil > this.elapsedMs); }
   get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
 
@@ -494,6 +551,12 @@ export class Battle {
     this.elapsedMs += FRAME_MS;
     this.syncStatuses();
     for (let spawn = this.spawns[0]; spawn && spawn.atMs <= this.elapsedMs; spawn = this.spawns[0]) {
+      if (this.room() <= 0 && !isBoss(spawn.kind)) {
+        // 同屏已满：剩余出怪整体顺延一帧，队形与间隔不变。
+        for (const pending of this.spawns) if (!isBoss(pending.kind)) pending.atMs += FRAME_MS;
+        this.stats.heldMs += FRAME_MS;
+        break;
+      }
       this.spawns.shift();
       this.waveSpawned = Math.max(this.waveSpawned, spawn.wave);
       this.spawn(spawn.kind, spawn.lane, 0, spawn.hp, undefined, spawn.hitShield, { source: 'wave' });
@@ -556,7 +619,7 @@ export class Battle {
     this.nextBossCallMs += this.spec.bossCallMs ?? Infinity;
     const boss = this.enemies.find(enemy => enemy.kind === this.spec.boss);
     if (!boss) return;
-    (this.spec.bossCall ?? []).forEach((kind, i) => {
+    (this.spec.bossCall ?? []).slice(0, Math.max(0, this.room())).forEach((kind, i) => {
       this.spawn(kind, (boss.lane + i) % 3, Math.max(0, Math.min(boss.z, .55) - .06 * (i % 2)), this.scaledHp(kind), { stones: 0 },
         undefined, { source: 'reinforce', summonerUid: boss.uid });
     });
@@ -708,13 +771,14 @@ export class Battle {
     const enemy: Enemy = {
       uid: this.nextId++, kind, lane, z, hp: maxHp, maxHp, armor: def.armor,
       hitShield: Math.max(0, Math.floor(hitShield)),
-      carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? 12 : 2 },
+      carry: carry ?? { stones: this.suppressStones ? 0 : def.elite ? KILL_STONES.elite : KILL_STONES.minion },
       controlledUntil: 0, immuneUntil: 0, slowUntil: 0, dashUntil: 0, vulnerableUntil: 0, zixiaoUntil: 0,
       nextActionMs: this.elapsedMs + (kind === 'fox' ? FOX_DASH.intervalMs : kind === 'banner' ? 3400 : 4000),
       castSkill: null, castStartMs: 0, frenzyUntil: 0, weakenUntil: 0, burnUntil: 0, burnNextMs: 0, shockUntil: 0,
       breakUntil: 0, silhouetteIndex: 0, telegraphedArt: null, summons: 0, nextGateAttackMs: 0,
     };
     this.enemies.push(enemy);
+    this.stats.peakAlive = Math.max(this.stats.peakAlive, this.enemies.length);
     const puzzle = this.puzzleProgress;
     const puzzleTargetKind = this.spec.puzzle === 'heartDemon' ? 'heartDemon' : this.spec.puzzleTargetKind;
     if (puzzle && puzzle.targetUid === null && (!puzzleTargetKind || kind === puzzleTargetKind)) puzzle.targetUid = enemy.uid;
@@ -766,7 +830,7 @@ export class Battle {
     this.fireEnemyShot(enemy, 'normal', enemy.lane, ENEMIES.banner.dmg);
     // 召来的墨鸦与幡主共用一份灵石，不会靠拖延反复产出。
     if (enemy.summons < 8) {
-      for (const offset of [1, 2]) {
+      for (const offset of [1, 2].slice(0, Math.max(0, this.room()))) {
         this.spawn('crow', (enemy.lane + offset) % 3, enemy.z, undefined, enemy.carry, undefined,
           { source: 'banner', summonerUid: enemy.uid });
       }
@@ -775,21 +839,21 @@ export class Battle {
   }
 
   private castBossSkill(enemy: Enemy, skill: BossSkillId) {
-    const summon = (...kinds: EnemyId[]) => kinds.forEach((kind, i) => {
+    const summon = (...kinds: EnemyId[]) => kinds.slice(0, Math.max(0, this.room())).forEach((kind, i) => {
       this.spawn(kind, (enemy.lane + i) % 3, Math.max(0, enemy.z - .04 * i), this.scaledHp(kind), { stones: 0 }, undefined,
         { source: 'boss', summonerUid: enemy.uid, skill });
     });
     switch (skill) {
       case 'mountainWave':
-        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, 8);
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'bossWave', lane, BOSS_SHOT.mountainWave);
         break;
       case 'rockFortify':
         enemy.armor = Math.max(enemy.armor, 2);
         enemy.hitShield = Math.max(enemy.hitShield, 3);
-        summon('fox', 'crow', 'crow', 'crow', 'crow');
+        summon('crow', 'crow', 'crow', 'crow');
         break;
       case 'venomVolley':
-        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'venom', lane, 13, 'erode');
+        for (const lane of [0, 1, 2]) this.fireEnemyShot(enemy, 'venom', lane, BOSS_SHOT.venomVolley, 'erode');
         break;
       case 'demonBanner': {
         summon('banner', 'fox', 'fox');
@@ -799,7 +863,7 @@ export class Battle {
         break;
       }
       case 'soulRend':
-        for (const offset of [1, 2]) this.fireEnemyShot(enemy, 'soulOrb', (enemy.lane + offset) % 3, 16, 'sealPulse');
+        for (const offset of [1, 2]) this.fireEnemyShot(enemy, 'soulOrb', (enemy.lane + offset) % 3, BOSS_SHOT.soulRend, 'sealPulse');
         break;
       case 'tribulationOrb': {
         enemy.hitShield = Math.max(enemy.hitShield, 4);
@@ -818,11 +882,16 @@ export class Battle {
       this.debuffs.erodeUntil = untilMs;
       this.events.push({ type: 'status', target: 'player', kind, untilMs });
     } else {
-      const candidates = this.wheel.slots.filter(slot => slot.art && slot.index !== this.wheel.top);
-      if (!candidates.length) return;
-      const untilMs = this.elapsedMs + 3500;
-      if (this.debuffs.sealedUntil === untilMs) return; // 同轮双弹只抽一次槽。
-      const slotIdx = candidates[Math.floor(random(this.streams, 'combatStream') * candidates.length)].index;
+      // 封脉封住当前顶位槽：停盘的主武器哑火，拨开就能继续打。
+      const untilMs = this.elapsedMs + SEAL_PULSE_MS;
+      if (this.debuffs.sealedUntil === untilMs) return; // 同轮双弹只封一次。
+      let slotIdx = this.wheel.top;
+      if (!this.wheel.slots[slotIdx].art) {
+        // 顶位空着时退回旧规则：随机封一个有法宝的槽。
+        const candidates = this.wheel.slots.filter(slot => slot.art);
+        if (!candidates.length) return;
+        slotIdx = candidates[Math.floor(random(this.streams, 'combatStream') * candidates.length)].index;
+      }
       this.debuffs.sealedSlot = slotIdx;
       this.debuffs.sealedUntil = untilMs;
       this.events.push({ type: 'status', target: 'player', kind, untilMs, slotIdx });
@@ -997,7 +1066,11 @@ export class Battle {
     }
     const reduction = this.wheel.passiveBuffs().gateReductionBp;
     if (reduction > 0) damage = Math.floor(damage * (10_000 - reduction) / 100) / 100;
-    const actual = Math.min(this.gateHp, damage);
+    const actual = Math.min(this.gateHp - this.gateFloor, damage);
+    if (this.gateFloor && actual < damage && !this.stats.gateFloorHit) {
+      this.stats.gateFloorHit = true;
+      this.events.push({ type: 'gateFloor', hp: this.gateFloor });
+    }
     this.gateHp -= actual;
     this.stats.wallLost += actual;
     this.events.push({ type: 'wall', damage: actual, lane });
@@ -1043,7 +1116,7 @@ export class Battle {
     const target = this.primary(minZ);
     const tierPower = Math.max(1, tier);
     const mod = this.wheel.slots[slotIdx].mod;
-    const scale = art === 'greatsword' ? [.72, 1.05, 1.45][tierPower - 1] :
+    const scale = ART[art].kind === 'manual' ? sealScale(art, tierPower) :
       art === 'sword' ? [1.28, 1.15, 1.36][tierPower - 1] : art === 'fire' ? 1 : .8 + tierPower * .26;
     let power = ART[art].power * scale;
     if (this.wheel.slots[slotIdx].honed) power *= 1.25;
@@ -1056,9 +1129,11 @@ export class Battle {
       armorBreak: Number(tier === 3) + breaker, minZ, statusBp: this.wheel.passiveBuffs().statusBp,
     };
     const projectileKind = !castKind ? 'echo' : castKind === 'projection' ? 'projection' : 'main';
-    const full = tier >= (this.wheel.slots[slotIdx].maxTier ?? 3);
+    // 任意阶红封都能打断精英读条；首领读条要 BOSS_BREAK_TIER 阶（上限只有 1 阶的红封 1 阶即可）。
+    const bossBreak = tier >= Math.min(COMBAT_RULES.bossBreakTier, this.wheel.slots[slotIdx].maxTier ?? 3);
+    if (castKind === 'player_manual' && !bossBreak) attack.noBossBreak = true;
     // 定风珠在全屏控制命中时逐个破招，避免先行眩晕截短冰封。
-    const interrupted = castKind === 'player_manual' && full && art !== 'pearl' ?
+    const interrupted = castKind === 'player_manual' && tier >= 1 && art !== 'pearl' ?
       this.interrupt(slotIdx, target, attack) : undefined;
     switch (art) {
       case 'sword':
@@ -1107,8 +1182,8 @@ export class Battle {
       case 'stamp':
         this.sweep({ ...attack, knock: .14, minZ: .4 });
         if (castKind !== 'projection') {
-          this.addShield(tier === 1 ? 1 : 2);
-          this.restoreGateHp([5, 8, 12][tierPower - 1]);
+          if (STAMP_MEND.shield[tierPower - 1]) this.addShield(STAMP_MEND.shield[tierPower - 1]);
+          this.restoreGateHp(STAMP_MEND.heal[tierPower - 1]);
           this.fury(2000 + tierPower * 1000, [2000, 2800, 3500][tierPower - 1], 2000);
         }
         break;
@@ -1134,8 +1209,9 @@ export class Battle {
   }
 
   private interrupt(slotIdx: SlotIndex, target: Enemy | undefined, attack: Attack) {
-    const enemy = (target && target.breakUntil > this.elapsedMs ? target : undefined) ??
-      this.enemies.find(candidate => candidate.z >= (attack.minZ ?? 0) && candidate.breakUntil > this.elapsedMs);
+    const open = (candidate: Enemy) => candidate.breakUntil > this.elapsedMs && !(attack.noBossBreak && isBoss(candidate.kind));
+    const enemy = (target && open(target) ? target : undefined) ??
+      this.enemies.find(candidate => candidate.z >= (attack.minZ ?? 0) && open(candidate));
     if (!enemy) return;
     this.completeBreak(enemy, slotIdx, attack.src === 'greatsword' ? 1200 : 750);
     // 符盾挡下打断的额外破甲伤害，不能让一记重斩拆掉两层。
@@ -1490,7 +1566,7 @@ export class Battle {
         enemy.vulnerableUntil = Math.max(enemy.vulnerableUntil, this.elapsedMs + 3000);
       }
     }
-    if (attack.ccMs || attack.src === 'guiyuan' || attack.src === 'zixiao') {
+    if ((attack.ccMs && !(attack.noBossBreak && isBoss(enemy.kind))) || attack.src === 'guiyuan' || attack.src === 'zixiao') {
       this.completeBreak(enemy, attack.slotIdx, 0);
     }
     if (attack.src === 'zixiao') enemy.vulnerableUntil = enemy.zixiaoUntil = this.elapsedMs + 4000;
@@ -1521,7 +1597,8 @@ export class Battle {
     const combined = Math.min(Math.max(PP.ZONE_CAP_BP, status * 2), (attack.zoneBp ?? 0) + status);
     const zone = isBoss(enemy.kind) ? Math.floor(combined * PP.BOSS_ZONE_PERMILLE / 1000) : combined;
     const base = zone ? attack.power * (10_000 + zone) / 10_000 : attack.power;
-    const power = attack.src === 'jiuzhuan' ? enemy.hp : base * this.damageMultiplier() * (weakened ? 1.15 : 1) * (shocked ? 1.2 : 1) *
+    const marked = this.lockSource === 'manual' && this.lockId === enemy.uid && attack.src !== 'puzzleTap';
+    const power = attack.src === 'jiuzhuan' ? enemy.hp : base * this.damageMultiplier() * (marked ? COMBAT_RULES.manualMarkBonus : 1) * (weakened ? 1.15 : 1) * (shocked ? 1.2 : 1) *
       (vulnerable ? (zixiao ? 1.4 : VULNERABLE_FACTOR) : 1) * (shielded ? SHIELD_CHIP : 1) * (armorBroken || !enemy.armor ? 1 : ARMOR_CHIP);
     // Preserve a heart demon at one HP until its break can be completed.
     const damage = puzzle?.condition === 'firstBreak' && this.wheel.puzzleLockActive ?
@@ -1531,7 +1608,7 @@ export class Battle {
     enemy.hp -= damage;
     if (enemy.uid === this.dao?.steleUid) enemy.hp = enemy.maxHp;
     this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken,
-      ...(shielded ? { shieldRemaining: enemy.hitShield } : {}) });
+      ...(shielded ? { shieldRemaining: enemy.hitShield } : {}), ...(marked ? { marked: true as const } : {}) });
     this.events.push({ type: 'onEnemyHit', originCausalId: attack.originCausalId, chainDepth: attack.chainDepth,
       enemyUid: enemy.uid, slotIdx: attack.slotIdx, castKind: attack.castKind, amount: damage });
     if (puzzle && puzzle.condition !== 'firstBreak' && (++puzzle.hits >= PUZZLE_BREAK_HITS || enemy.hp <= 0)) {
@@ -1610,7 +1687,14 @@ export class Battle {
     else if (this.bossSlain !== null) this.rout();
     else if (this.elapsedMs >= (this.spec.minMs ?? FRAME_MS) && !this.spawns.length &&
         !this.enemies.length && !this.enemyProjectiles.length && !this.cloudsRemaining) this.finish('won');
-    else if (this.elapsedMs >= (this.spec.maxMs ?? (this.spec.puzzle === 'treasure' ? 25_000 : 90_000))) {
+    else if (this.gateFloor && this.elapsedMs >= (this.spec.maxMs ?? FIRST_FIGHT_MAX_MS)) {
+      // 保底场不判负：拖到时限，残敌散去，按过关结算。
+      this.stats.gateFloorHit = true;
+      this.enemies.length = this.enemyProjectiles.length = this.zones.length = this.spawns.length = 0;
+      this.lockId = null;
+      this.lockSource = null;
+      this.finish('won');
+    } else if (this.elapsedMs >= (this.spec.maxMs ?? (this.spec.puzzle === 'treasure' ? 25_000 : 90_000))) {
       this.finish('timeout');
     }
   }

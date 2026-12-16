@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ARMOR_CHIP, Battle } from '../../build/v4b/core/battle.js';
+import { ARMOR_CHIP, Battle, sealScale } from '../../build/v4b/core/battle.js';
 import { assertLedger, Wheel } from '../../build/v4b/core/bus.js';
 import { createStreams, stateHash } from '../../build/v4b/core/rng.js';
 
@@ -15,7 +15,7 @@ const close = (ledger, expected) => {
 
 test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retaining the other pill', () => {
   const wheel = new Wheel({
-    realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: 1,
+    realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: 1, idealOverflow: true,
     slots: [slot('sword', 36_000, 'wellspring'), slot('greatsword', 24_000), {}, {}, slot('ladle', 24_000)],
     relics: { volley: 1, quakeDrum: 1 },
   });
@@ -52,7 +52,7 @@ test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retainin
 
 test('07 ledger 2 · long arc, thunder kills, replica, then manual ember detonation', () => {
   const battle = new Battle({ groups: [], minMs: 999_000 }, {
-    bodyId: 'leigu', realm: 'zhuji', top: 0,
+    bodyId: 'leigu', realm: 'zhuji', top: 0, idealOverflow: true,
     slots: [slot('fire', 20_500, 'swift'), slot('thunder', 34_000, 'ward'), slot('greatsword', 36_000), {}, {}],
     relics: { thunderBell: 1, thunderCore: 1, arcRing: 1, chimeJade: 1 },
   }, createStreams(101));
@@ -104,7 +104,7 @@ test('07 ledger 2 · long arc, thunder kills, replica, then manual ember detonat
 
 test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile count', () => {
   const battle = new Battle({ groups: [], minMs: 60_000 }, {
-    realm: 'zhuji', mainProjectiles: 22, relics: { splitSword: 1, prism: 1, whirlTassel: 1, swordManual: 1 },
+    realm: 'zhuji', mainProjectiles: 22, idealOverflow: true, relics: { splitSword: 1, prism: 1, whirlTassel: 1, swordManual: 1 },
     slots: [slot('censer', 36_000, null, { incense: 3 }), slot('sword', 24_000, 'retain')],
   }, createStreams(503));
   const wheel = battle.wheel;
@@ -113,31 +113,37 @@ test('07 ledger 3 · pipe handoff, three smoke projections and main-projectile c
   close(apply({ op: 'tap_dantian' }), [18_000, 18_000, 0, 0, 0]);
   assert.deepEqual(charges(wheel), [18_000, 24_000, 0, 0, 0]);
   assert.equal(wheel.pipeMilli, 18_000);
-  close(apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 }), [0, 0, 0, 0, 0]);
+  // 拨到飞剑当拍即时出手：带走第一缕香，并预支掉下一次到点出手（第 2 拍作废）。
+  const arrival = apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
+  close(arrival, [0, 0, 0, 0, 0]);
+  assert.deepEqual(arrival.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]), [[1, 'auto_base', 0], [1, 'projection', 0]]);
   assert.equal(wheel.slots[0].incense, 0);
-  assert.deepEqual(wheel.slots[1].bonusEchoQueue, ['incense', 'incense', 'incense']);
+  assert.deepEqual(wheel.slots[1].bonusEchoQueue, ['incense', 'incense']);
+  assert.equal(wheel.mainProjectiles, 24);
   close(apply({ op: 'tap_slot', slotIdx: 1 }), [12_000, 12_000, 0, 0, 0]);
   assert.deepEqual(charges(wheel), [18_000, 36_000, 0, 0, 0]);
   assert.equal(wheel.pipeMilli, 6000);
   let decks = 0;
   for (let i = 1; i <= 6; i++) {
     const tick = battle.pulse();
-    close(tick, [4200, 4200, 0, 0, 1200]);
+    close(tick, [4200, 4200, 0, 0, 400]);
+    const fires = i === 4 || i === 6;
+    const fired = Number(i >= 4) + Number(i >= 6);
     assert.deepEqual(tick.casts.map(c => [c.slotIdx, c.castKind, c.spentMilli]),
-      i % 2 ? [] : [[1, 'auto_base', 0], [1, 'projection', 0]], 'the tick ledger audits projections as their own source');
-    assert.deepEqual(charges(wheel), [18_000 + i * 550, 36_000, i * 1750, 0, 0]);
-    assert.deepEqual(wheel.slots[1].bonusEchoQueue, Array(3 - Math.floor(i / 2)).fill('incense'));
-    assert.equal(wheel.mainProjectiles, 22 + 3 * Math.floor(i / 2));
-    assert.deepEqual(events(wheel, 'onCast').map(e => e.castKind), i % 2 ? [] : ['auto_base', 'projection']);
+      fires ? [[1, 'auto_base', 0], [1, 'projection', 0]] : [], 'the tick ledger audits projections as their own source');
+    assert.deepEqual(charges(wheel), [18_000 + i * 1350, 36_000, i * 1750, 0, 0]);
+    assert.deepEqual(wheel.slots[1].bonusEchoQueue, Array(2 - fired).fill('incense'));
+    assert.equal(wheel.mainProjectiles, 24 + 3 * fired);
+    assert.deepEqual(events(wheel, 'onCast').map(e => e.castKind), fires ? ['auto_base', 'projection'] : []);
     const effects = battle.drainEvents().filter(e => e.type === 'onProjectileFire' && e.effect === 'swordManual');
     decks += effects.length;
-    if (i === 2) assert.equal(effects[0]?.count, 6);
+    if (i === 4) assert.equal(effects[0]?.count, 6);
   }
   assert.equal(decks, 1);
-  assert.equal(wheel.ledger.closing, 60_000 + 6 * 4200 - 6 * 1200);
+  assert.equal(wheel.ledger.closing, 60_000 + 6 * 4200 - 6 * 400);
   close(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 3 }), [0, 0, 0, 0, 0]);
-  close(wheel.pulse(), [4200, 4200, 0, 0, 1800]);
-  assert.deepEqual(charges(wheel), [20_100, 35_400, 10_500, 3500, 0]);
+  close(wheel.pulse(), [4200, 4200, 0, 0, 600]);
+  assert.deepEqual(charges(wheel), [25_700, 35_800, 10_500, 3500, 0]);
 });
 
 test('07 ledger 4 · funded abacus, two tri-color rising edges and retain payment', () => {
@@ -208,7 +214,7 @@ test('07 ledger 3 field effects · one extra split sword per Auto cast, plus reb
 
 test('bridge direct shares settle before clockwise relay, with zero-receipt paths', () => {
   const wheel = new Wheel({
-    realm: 'zhuji', bodyId: 'yaotong', top: 0, bridgeTarget: 2, relics: { bridge: 1, chainClasp: 1 },
+    realm: 'zhuji', bodyId: 'yaotong', top: 0, bridgeTarget: 2, relics: { bridge: 1, chainClasp: 1 }, idealOverflow: true,
     slots: [slot(null, 36_000), slot(null, 36_000), slot(null, 35_900), {}, {}],
   });
   const ledger = wheel.pulse();
@@ -346,7 +352,7 @@ test('arc ring ledger records kill income, truncation, and causal manual detonat
 });
 
 test('post-zhuji microflow reclaims all 100 would-be voided milli from asymmetric 3500 overflow', () => {
-  const wheel = new Wheel({ bodyId: 'sanxiu', realm: 'zhuji',
+  const wheel = new Wheel({ bodyId: 'sanxiu', realm: 'zhuji', idealOverflow: true,
     slots: [slot(null, 36_000), slot(null, 34_350), {}, {}, {}] });
   const ledger = wheel.pulse();
   assert.deepEqual(charges(wheel), [36_000, 36_000, 0, 0, 1750]);
@@ -366,7 +372,8 @@ test('swift and breaker preserve full area, breaker adds one armor break and 35%
     const hits = events(battle, 'hit');
     assert.deepEqual(hits.map(hit => hit.uid), foes.map(foe => foe.uid), mod);
     assert.deepEqual(foes.map(foe => foe.armor), mod === 'breaker' ? [0, 3, 0] : [2, 3, 2]);
-    assert.equal(hits[0].damage, 45 * (0.8 + 3 * 0.26) * (mod === 'breaker' ? 1.35 : ARMOR_CHIP));
+    const tier = mod === 'swift' ? 3 : 3;
+    assert.equal(hits[0].damage, 45 * sealScale('pearl', tier) * (mod === 'breaker' ? 1.35 : ARMOR_CHIP));
     assertLedger(battle.lastLedger);
   }
 });
@@ -395,7 +402,7 @@ test('Battle.step gives the same hash for 60×1/60 and 20×0.05 seconds', () => 
 });
 
 test('drainLedgers preserves every stepped pulse and terminal zero-receipt overflow hops', () => {
-  const battle = openField({ slots: Array.from({ length: 5 }, () => slot(null, 36_000)) });
+  const battle = openField({ idealOverflow: true, slots: Array.from({ length: 5 }, () => slot(null, 36_000)) });
   battle.step(0.75);
   const ledgers = battle.drainLedgers();
   assert.deepEqual(ledgers.map(ledger => ledger.tick), [1, 2, 3]);
@@ -434,7 +441,7 @@ test('pulse orders native Auto and due replicas by slot index while ward keeps m
 });
 
 test('bridge keeps its bound 30 percent share after top rotation', () => {
-  const wheel = new Wheel({ realm: 'zhuji', bodyId: 'yaotong', bridgeTarget: 2, relics: { bridge: 1 },
+  const wheel = new Wheel({ realm: 'zhuji', bodyId: 'yaotong', bridgeTarget: 2, relics: { bridge: 1 }, idealOverflow: true,
     slots: [{}, { chargeMilli: 36_000 }] });
   wheel.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
   const ledger = wheel.pulse();
@@ -499,20 +506,23 @@ test('prism rebounds only when the extended line meets the side wall before the 
   }
 });
 
-test('each tier sustains 10 pulses off top, or 20 with retain, with no extra cast debit', () => {
-  for (const [mod, loss, pulses] of [[null, 1200, 10], ['retain', 600, 20]]) {
+test('each tier sustains 30 pulses off top, or 60 with retain, with no extra cast debit', () => {
+  for (const [mod, loss, pulses] of [[null, 400, 30], ['retain', 200, 60]]) {
     for (const tier of [1, 2, 3]) {
       const wheel = new Wheel({ slots: [slot('sword', 0, mod), {}, slot('fire', 0)] });
       for (let i = 0; i < tier * 4; i++) assertLedger(wheel.pulse());
       assert.equal(wheel.slots[0].chargeMilli, 12_000 * tier);
-      assertLedger(wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 }));
+      const arrival = wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 2 });
+      assertLedger(arrival);
+      assert.deepEqual(arrival.casts.map(cast => cast.slotIdx), [2], 'the new top fires on arrival');
       for (let i = 1; i <= pulses * tier + 2; i++) {
         const ledger = wheel.pulse();
         assertLedger(ledger);
         assert.equal(ledger.spent, 0);
         assert.equal(ledger.decayed, i <= pulses * tier ? loss : 0);
         assert.equal(wheel.slots[0].chargeMilli, Math.max(0, 12_000 * tier - i * loss));
-        const firing = i < pulses * tier ? [0, 2] : [2];
+        // 离火落位时预支了第 2 拍的出手，之后回到两拍一发。
+        const firing = [...(i < pulses * tier ? [0] : []), ...(i === 2 ? [] : [2])];
         assert.deepEqual(ledger.casts.map(cast => cast.slotIdx), i % 2 ? [] : firing);
         assert.ok(ledger.casts.every(cast => cast.castKind === 'auto_base' && !cast.spentMilli));
       }
@@ -521,13 +531,14 @@ test('each tier sustains 10 pulses off top, or 20 with retain, with no extra cas
 });
 
 test('overflow cannot start an untouched Auto and partial final decay never overdraws', () => {
-  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('fire', 0), slot('bell', 601, 'retain')] });
+  const wheel = new Wheel({ slots: [slot('sword', 36_000), slot('fire', 0), slot('bell', 201, 'retain')] });
   for (let i = 0; i < 24; i++) {
     const ledger = wheel.pulse();
     assertLedger(ledger);
-    assert.equal(ledger.decayed, 1200 + (i === 0 ? 600 : i === 1 ? 1 : 0));
+    // 飞剑满后每拍溢 3000，效率 50%，离火（唯一有法宝的邻位）全收 1500，再衰减 400；远位的玉钟只衰减。
+    assert.equal(ledger.decayed, 400 + (i === 0 ? 200 : i === 1 ? 1 : 0));
     assert.ok(ledger.casts.every(cast => cast.slotIdx === 0));
   }
-  assert.equal(wheel.slots[1].chargeMilli, 7200);
+  assert.equal(wheel.slots[1].chargeMilli, 24 * 1100);
   assert.equal(wheel.slots[2].chargeMilli, 0);
 });

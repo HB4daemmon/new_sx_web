@@ -125,6 +125,7 @@ test('market charges upfront, rerolls all three goods and never accepts credit',
   snapshot(run);
   for (const index of [0, 2]) {
     const other = venue('market');
+    other.state.spiritStones = Math.max(other.state.spiritStones, 200); // 收紧后的经济：前两战的灵石未必买得起奇珍
     const [offer, stones] = [other.state.offers[index], other.state.spiritStones];
     assert.ok(other.apply({ op: 'buy', index, slotIdx: 0 }));
     assert.equal(other.state.spiritStones, stones - PRICES[offer.kind]);
@@ -327,7 +328,7 @@ test('expedition 5 checkpoints expire without losing permanent unlocks or settin
   const storage = new Map();
   const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
   const run = new Run(27, { storage, profile });
-  assert.equal(run.state.contentVersion, 'v4b-expedition-6');
+  assert.equal(run.state.contentVersion, 'v4b-expedition-7');
   const old = JSON.parse(storage.get(RUN_SAVE_KEY));
   old.run.contentVersion = 'v4b-expedition-5';
   storage.set(RUN_SAVE_KEY, JSON.stringify(old));
