@@ -1,3 +1,4 @@
+import { withSoundtrack } from './soundtrack.js';
 import { webHaptics } from './web-haptics.js';
 import { Audio } from '../ui/audio.js';
 import { createShortAudio } from './audio.js';
@@ -50,17 +51,14 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
   const synth = new Audio();
   const haptics = webHaptics(canvas);
   const recent = new Map<Sound, number>();
-  let packaged = false;
-  const audio = createShortAudio(() => {
-    const Constructor = window.AudioContext ?? (window as Window & {
-      webkitAudioContext?: typeof AudioContext;
-    }).webkitAudioContext;
-    return Constructor ? new Constructor() : undefined;
+  const audio = withSoundtrack(createShortAudio(() => {
+    synth.unlock();
+    return synth.ctx ?? undefined;
   }, async path => {
     const response = await fetch(path);
     if (!response.ok) throw new Error(`SFX could not load: ${path}`);
     return response.arrayBuffer();
-  });
+  }), () => new window.Audio());
 
   const hide = new Set<() => void>();
   const show = new Set<(query: ReturnType<typeof launchQuery>) => void>();
@@ -70,14 +68,12 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
     visible = next;
     if (next) {
       audio.resume();
-      void synth.ctx?.resume().catch(() => {});
       for (const listener of show) listener(launchQuery());
     } else {
       try {
         for (const listener of hide) listener();
       } finally {
         audio.suspend();
-        void synth.ctx?.suspend().catch(() => {});
       }
     }
   };
@@ -134,11 +130,6 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
     },
     audio: {
       ...audio,
-      preloadSfx(path) { packaged = true; return audio.preloadSfx(path); },
-      unlock() {
-        if (packaged) audio.unlock();
-        else try { synth.unlock(); } catch { /* audio is optional */ }
-      },
       playCue(sound, heavy) {
         if (!visible) return;
         const now = performance.now();
@@ -163,6 +154,8 @@ export function createWebPlatform(canvas = document.querySelector<HTMLCanvasElem
           event.preventDefault();
           canvas.setPointerCapture(event.pointerId);
         }
+        // Touch browsers may only grant media activation on release.
+        if (phase === 'up' && event.pointerType === 'touch') audio.unlock();
         const bounds = canvas.getBoundingClientRect();
         if (viewport.width && viewport.height) {
           haptics.pointer(event, () => listener(logicalPointer(phase, event.pointerId,

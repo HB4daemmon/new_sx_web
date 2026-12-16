@@ -39,6 +39,7 @@ await Promise.all([
   copyFile('src/v4b/monster-motion.html', 'dist-v4b/monster-motion.html'),
   buildAtlas('dist-v4b/atlas'),
   writeTapSound('dist-v4b/assets'),
+  cp('assets/v4b/audio', 'dist-v4b/music', { recursive: true }),
 ]);
 console.log('V4-B 墨焰聚灵 build OK: dist-v4b/{index,legacy,pixi}.html');
 if (process.argv.includes('--serve')) {

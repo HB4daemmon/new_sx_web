@@ -256,12 +256,19 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
     for (const child of layer.removeChildren()) child.destroy({ children: true });
   };
 
+  function updateMusic() {
+    platform.audio.music(muted ? null : combatScene(scene) ? 'battle' :
+      scene === 'event' || scene === 'settlement' ? 'rest' : 'roam');
+  }
+
   function play(sound: Sound, heavy = false, ms = sound === 'tooth' ? 10 : 0) {
     const now = performance.now();
     if (!muted && now - (soundAt.get(sound) ?? -Infinity) >= (SOUND_GAP[sound] ?? 0)) {
       soundAt.set(sound, now);
-      if (platform.audio.playCue) platform.audio.playCue(sound, heavy);
-      else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`);
+      if (!platform.audio.playSample(sound)) {
+        if (platform.audio.playCue) platform.audio.playCue(sound, heavy);
+        else platform.audio.playSfx(`${SOUND_FILE}#t=${CUES[sound]}`);
+      }
     }
     // Do not let a weaker cue truncate a stronger vibration in the same volley.
     if (ms && (ms === 25 || ms === 40 || ms > vibrationMs || now - vibrationAt >= Math.max(ms, vibrationMs, 35))) {
@@ -608,6 +615,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       sound.addChild(icon);
       buttons.push({ id: 'mute', ...audio, face: sound, action: () => {
         muted = !muted;
+        updateMusic();
         try { platform.storage.set(SETTINGS, muted ? '0' : '1'); } catch { /* a cosmetic setting */ }
         refresh();
       } });
@@ -895,6 +903,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       lift = next === 'battle' ? 0 : rewardLift(stage);
     }
     scene = next;
+    updateMusic();
     age = 0;
     refreshBackground();
     refresh();

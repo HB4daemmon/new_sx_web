@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { prepareWxLocal, reportWxSize, wxDist, wxLocal } from './build-wxgame.mjs';
+import { musicFiles, prepareWxLocal, reportWxSize, wxDist, wxLocal } from './build-wxgame.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(new URL('../tools/wx-ci/package.json', import.meta.url));
@@ -44,21 +44,25 @@ async function validateProject() {
   if (!frames.has('ui-clay-wheel') || !frames.has('bg-map') || [...frames].some(id => id.startsWith('story-'))) {
     throw new Error('Expected only the V4-B clay atlas without story illustrations.');
   }
+  if (!game.subpackages?.some(pkg => pkg.name === 'music' && pkg.root === 'music')) {
+    throw new Error('Missing music subpackage');
+  }
+  required.push(...musicFiles);
   const allowed = new Set([...required, 'project.config.json', '.gitignore']);
   async function inspectDirectory(relative = '') {
     for (const entry of await readdir(path.join(wxDist, relative), { withFileTypes: true })) {
       const name = path.posix.join(relative, entry.name);
-      if (entry.isDirectory() && (name === 'atlas' || name === 'assets')) await inspectDirectory(name);
+      if (entry.isDirectory() && (name === 'atlas' || name === 'assets' || name === 'music')) await inspectDirectory(name);
       else if (!entry.isFile() || !allowed.has(name)) throw new Error(`Unexpected file in the WeChat build: ${name}`);
     }
   }
   await inspectDirectory();
-  const bytes = (await Promise.all(required.map(async name => {
+  const sizes = await Promise.all(required.map(async name => {
     const file = await lstat(path.join(wxDist, name));
     if (!file.isFile() || !file.size) throw new Error(`Invalid WeChat build file: ${name}`);
-    return file.size;
-  }))).reduce((total, size) => total + size, 0);
-  if (bytes > 4 * 1024 ** 2) throw new Error('WeChat build exceeds the 4 MiB main package limit.');
+    return [name, file.size];
+  }));
+  reportWxSize('WeChat main package (validated)', Object.fromEntries(sizes));
   return { config, required };
 }
 

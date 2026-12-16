@@ -1,3 +1,5 @@
+import type { Track } from './soundtrack.js';
+
 export interface Rect {
   left: number;
   top: number;
@@ -49,6 +51,8 @@ export interface PlatformAdapter {
     /** Preload a short, bundled sound for playback by path. */
     preloadSfx(path: string): Promise<void>;
     playSfx(path: string): void;
+    music(track: Track | null): void;
+    playSample(sound: Sound): boolean;
     playCue?(sound: Sound, heavy: boolean): void;
   };
   vibrate(type: Vibration, milliseconds?: number): void;

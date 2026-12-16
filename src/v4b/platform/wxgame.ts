@@ -1,3 +1,4 @@
+import { withSoundtrack, type MusicPlayer } from './soundtrack.js';
 import { createShortAudio, type SoundContext } from './audio.js';
 import {
   logicalPointer, unavailable, type LaunchQuery, type PlatformAdapter, type Rect, type Vibration, type Viewport,
@@ -23,7 +24,7 @@ interface WxWindowInfo extends WxWindowSize {
   benchmarkLevel?: number;
 }
 
-interface InnerAudio {
+interface InnerAudio extends MusicPlayer {
   src: string;
   volume: number;
   startTime?: number;
@@ -32,6 +33,7 @@ interface InnerAudio {
 }
 
 export interface WxGameApi {
+  loadSubpackage?(options: { name: string; success(): void; fail(error: unknown): void }): void;
   createCanvas(): HTMLCanvasElement;
   createImage(): HTMLImageElement;
   getWindowInfo?(): WxWindowInfo;
@@ -75,16 +77,29 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
   const canvas = api.createCanvas(); // The first WeChat canvas is the screen.
   const fs = api.getFileSystemManager();
   const pool: InnerAudio[] = [];
+  const skills = new Map<string, InnerAudio>();
   const stopTimers: (ReturnType<typeof setTimeout> | undefined)[] = [];
   const poolSize = 4;
   let nextAudio = 0;
   // WeChat's obeyMuteSwitch option applies to InnerAudioContext on iOS.
-  const audio = createShortAudio(() => webAudio ? api.createWebAudioContext?.() : undefined, webAudio ? filePath =>
+  const shortAudio = createShortAudio(() => webAudio ? api.createWebAudioContext?.() : undefined, webAudio ? filePath =>
     new Promise((resolve, reject) => {
       fs.readFile({ filePath, success: ({ data }) => resolve(data), fail: reject });
     }) : undefined, {
     play(path, start, duration) {
       if (!api.createInnerAudioContext) return;
+      // Keep long skill tails out of the rotating tap/hit pool.
+      if (path.startsWith('music/')) {
+        let skill = skills.get(path);
+        if (!skill) {
+          skill = api.createInnerAudioContext();
+          skill.src = path;
+          skill.volume = .85;
+          skills.set(path, skill);
+        } else skill.stop();
+        skill.play();
+        return;
+      }
       const index = nextAudio;
       nextAudio = (nextAudio + 1) % poolSize;
       const sound = pool[index] ?? (pool[index] = api.createInnerAudioContext());
@@ -97,9 +112,16 @@ export function createWxPlatform(api = wx, { webAudio = false } = {}): PlatformA
       if (duration !== undefined) stopTimers[index] = setTimeout(() => sound.stop(), duration * 1000);
     },
     stop() {
+      for (const skill of skills.values()) skill.stop();
       pool.forEach((sound, index) => { clearTimeout(stopTimers[index]); sound.stop(); });
     },
   });
+
+  const audio = withSoundtrack(shortAudio, () => api.createInnerAudioContext?.(), () =>
+    new Promise<void>((success, fail) => {
+      if (!api.loadSubpackage) { fail(new Error('Subpackages unavailable')); return; }
+      api.loadSubpackage({ name: 'music', success, fail });
+    }));
 
   let query: LaunchQuery = { ...api.getLaunchOptionsSync().query };
   let visible = true;

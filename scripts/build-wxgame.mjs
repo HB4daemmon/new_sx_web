@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -8,6 +8,17 @@ import { buildAtlas, writeTapSound } from './atlas-v4b.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const wxDist = path.join(root, 'dist-wxgame');
 export const wxLocal = path.join(root, 'var/wx-ci');
+
+const tracks = ['roam.mp3', 'battle.mp3', 'rest.mp3', 'sword.wav', 'fire.wav', 'greatsword.wav',
+  'bell.wav', 'thunder.wav', 'ultimate.wav'];
+export const musicFiles = [...tracks, 'game.js'].map(name => 'music/' + name);
+
+async function buildMusic() {
+  const dir = path.join(wxDist, 'music');
+  await mkdir(dir, { recursive: true });
+  await Promise.all(tracks.map(name => copyFile(path.join(root, 'assets/v4b/audio', name), path.join(dir, name))));
+  await writeFile(path.join(dir, 'game.js'), "'use strict';\n");
+}
 
 export async function prepareWxLocal() {
   await mkdir(wxLocal, { recursive: true });
@@ -19,9 +30,12 @@ export async function prepareWxLocal() {
 export function reportWxSize(label, files) {
   const target = 2.5 * 1024 ** 2;
   const limit = 4 * 1024 ** 2;
-  const total = Object.values(files).reduce((sum, size) => sum + size, 0);
+  const music = Object.entries(files).reduce((sum, [name, size]) => sum + (name.startsWith('music/') ? size : 0), 0);
+  const total = Object.values(files).reduce((sum, size) => sum + size, 0) - music;
   const mib = size => `${(size / 1024 ** 2).toFixed(2)} MiB`;
   for (const [name, size] of Object.entries(files)) console.log(`  ${name}  ${size} B`);
+  console.log(`WeChat music subpackage: ${music} B (${mib(music)})`);
+  if (music > 2 * 1024 ** 2) throw new Error('Music exceeds its 2 MiB budget');
   console.log(`${label}: ${total} B (${mib(total)}). Target < 2.5 MiB, hard limit 4 MiB.`);
   if (total > limit) throw new Error(`WeChat main package exceeds the 4 MiB limit: ${total} B`);
   if (total >= target) console.warn('WeChat main package is over the 2.5 MiB target.');
@@ -50,7 +64,8 @@ export async function buildWxgame() {
     }),
     buildAtlas(path.join(wxDist, 'atlas'), 'png'),
     writeTapSound(path.join(wxDist, 'assets')),
-    writeJson('game.json', { deviceOrientation: 'portrait' }),
+    buildMusic(),
+    writeJson('game.json', { deviceOrientation: 'portrait', subpackages: [{ name: 'music', root: 'music' }] }),
     writeJson('project.config.json', {
       appid: process.env.WX_APPID?.trim() || 'touristappid',
       compileType: 'game',
@@ -62,7 +77,7 @@ export async function buildWxgame() {
   const unsupported = ['Object.hasOwn(', '.at(-', 'structuredClone(', '.findLast(', '.findLastIndex('].filter(api => bundle.includes(api));
   if (unsupported.length) throw new Error(`game.js uses built-ins missing on older WeChat iOS: ${unsupported.join(', ')}`);
   const atlas = (await readdir(path.join(wxDist, 'atlas'))).map(name => `atlas/${name}`);
-  const files = ['game.js', 'game.json', 'assets/tap.wav', ...atlas];
+  const files = ['game.js', 'game.json', 'assets/tap.wav', ...atlas, ...musicFiles];
   const sizes = await Promise.all(files.map(async name => [name, (await stat(path.join(wxDist, name))).size]));
   reportWxSize('WeChat main package (build files)', Object.fromEntries(sizes));
 }
