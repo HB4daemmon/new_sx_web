@@ -1,5 +1,5 @@
 import { ALIVE_CAP, type BattleSpec, type SpawnGroup } from './battle.js';
-import type { ChoiceId, EnemyId, NodeId } from './ids.js';
+import type { AffixId, ChoiceId, EnemyId, NodeId } from './ids.js';
 import { pick, type RngStreams } from './rng.js';
 
 type Act = 1 | 2 | 3;
@@ -80,7 +80,7 @@ export const VETERAN_HP = { 1: 1.15, 2: 1.25, 3: 1.3 } as const;
 /** 第二场（首幕第二步）的血量倍率：玩家手里只有两三件法宝。 */
 const OPENING_HP = 1.4;
 /** 三位首领的血量：幕末总考，要撑过数轮读条与援军。 */
-export const BOSS_HP = { n4_mountainLord: 24_000, n8_caveKing: 34_000, n12_tribulation: 62_000 } as const;
+export const BOSS_HP = { n4_mountainLord: 24_000, n8_caveKing: 40_000, n12_tribulation: 70_000 } as const;
 /** 波距（秒）：清场会提前拉下一波，所以这是上限节奏。普通战按幕 8 / 9 / 10，精英与首领更宽。 */
 const PACE = { 1: 8, 2: 9, 3: 10 } as const;
 const ELITE_PACE = { 1: 9, 2: 10, 3: 11 } as const;
@@ -295,6 +295,41 @@ const BATTLES = {
       [mob('bat', 6, 0), mob('furnace', 2, .8), each('banner', 2, 6, undefined, .4)],
       [each('golem', 0, 6), each('golem', 2, 6), mob('fox', 5, .6)]) },
 } satisfies Record<string, BattleSpec>;
+
+// 新怪与精英词缀编进既有波次：提灯鬼自第一幕后半登场，噬灵童子、穿山妖与词缀精英自第二幕起；
+// 第三幕把它们混编成「验证构筑」的考题（点名、对空、近身防守、多段命中各有高光场）。
+const tagged = (affix: AffixId, part: Part): Part => (n, seconds) => part(n, seconds).map(item => ({ ...item, affix }));
+const reinforce = (key: keyof typeof BATTLES, act: 1 | 2 | 3, ...extras: readonly (readonly [number, ...Part[]])[]) => {
+  const groups: SpawnGroup[] = BATTLES[key].groups;
+  for (const [n, ...parts] of extras) for (const part of parts) groups.push(...part(n, n > 1 ? (n - 1) * PACE[act] : .1));
+};
+reinforce('a1_dusk', 1, [3, mob('lanternGhost', 2, 1)]);
+reinforce('a1_duskAlt', 1, [4, mob('lanternGhost', 2, 1)]);
+reinforce('a1_swarm', 1, [3, mob('lanternGhost', 3, 1.2)]);
+reinforce('a1_ridgeAlt', 1, [4, mob('lanternGhost', 2, 1)]);
+reinforce('a1_guard', 1, [3, mob('lanternGhost', 2, 1.2)]);
+reinforce('a2_pass', 2, [3, mob('lanternGhost', 3, 1.5)], [4, each('burrower', 1, undefined, undefined, 1)]);
+reinforce('a2_flood', 2, [3, tagged('split', mob('crow', 2, 1.5))], [5, mob('lanternGhost', 3, 1.5)]);
+reinforce('a2_patrol', 2, [2, each('spiritboy', 2, undefined, undefined, 1.2)], [4, each('spiritboy', 0, undefined, undefined, 1.5)]);
+reinforce('a2_patrolAlt', 2, [3, mob('spiritboy', 2, 1.2)]);
+reinforce('a2_tide', 2, [2, each('burrower', 1, undefined, undefined, 1)], [4, mob('burrower', 2, 1)]);
+reinforce('a2_kiln', 2, [3, tagged('swift', mob('fox', 2, 1.2))], [4, each('burrower', 0, undefined, undefined, 1)]);
+reinforce('a2_wall', 2, [3, tagged('guard', each('golem', 1, undefined, undefined, .6))], [4, each('spiritboy', 1, undefined, undefined, 1.2)]);
+reinforce('a2_rampart', 2, [3, tagged('thick', each('golem', 1, undefined, undefined, .6))], [4, mob('lanternGhost', 2, 1.2)]);
+reinforce('n7_eliteBreak', 2, [2, tagged('guard', each('golem', 2, 3, undefined, .8))], [4, mob('burrower', 2, 1)]);
+reinforce('a2_hunt', 2, [3, mob('spiritboy', 2, 1.2)], [4, tagged('mend', each('banner', 1, 3, undefined, .8))]);
+reinforce('n8_caveKing', 2, [2, each('spiritboy', 0, undefined, undefined, 1.5)]);
+reinforce('n9_harvest', 3, [3, tagged('split', mob('crow', 3, 1.5))], [4, mob('lanternGhost', 4, 1.2)]);
+reinforce('a3_legion', 3, [2, mob('lanternGhost', 4, 1.2)], [4, tagged('split', mob('bat', 2, 1.5)), tagged('mend', each('banner', 1, 4, undefined, 1))]);
+reinforce('a3_patrol', 3, [2, mob('spiritboy', 2, 1.2)], [4, tagged('mend', each('banner', 1, 4, undefined, .8))]);
+reinforce('a3_rite', 3, [3, mob('spiritboy', 2, 1.2)], [4, mob('burrower', 2, 1)]);
+reinforce('a3_raid', 3, [2, mob('burrower', 3, 1)], [4, tagged('swift', mob('fox', 3, 1.2))]);
+reinforce('a3_storm', 3, [3, mob('lanternGhost', 4, 1.2)], [4, mob('burrower', 2, 1)]);
+reinforce('a3_bastion', 3, [3, tagged('guard', each('golem', 1, 4, undefined, .6))], [4, tagged('thick', each('golem', 0, undefined, undefined, .6))]);
+reinforce('a3_bastionAlt', 3, [2, tagged('guard', each('golem', 1, 4, undefined, .6))], [4, mob('burrower', 2, 1)]);
+reinforce('a3_elite', 3, [2, tagged('thick', each('golem', 2, 4, undefined, .8))], [4, tagged('guard', each('golem', 1, 5, undefined, .6)), each('spiritboy', 0, undefined, undefined, 1.5)]);
+reinforce('n10_heartDemon', 3, [2, mob('lanternGhost', 3, 1.2)]);
+reinforce('n12_tribulation', 3, [2, mob('burrower', 2, 1.2)], [3, each('spiritboy', 2, undefined, undefined, 1.5)]);
 export type WaveId = keyof typeof BATTLES;
 
 // Keep the preview and the actual encounter together, including reused waves.

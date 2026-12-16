@@ -62,9 +62,9 @@ test('later runs carry the depth: rotation still clears, parking and skipping ev
   assert.ok(park.wins <= 15 && park.wins <= rotation.wins - 8, `park ${park.wins}/24`);
   assert.ok(skipping.wins <= rotation.wins - 8, `skipping every reward ${skipping.wins}/24`);
   assert.ok(skipping.gateHp < rotation.gateHp - 40);
-  // 首领战里自动选敌盯着首领：会手动点名（先点突脸的杂兵与贴门石傀，再点首领）的玩家更稳、斩首更快。
-  assert.ok(unmarked.wins <= rotation.wins && unmarked.gateHp < rotation.gateHp && unmarked.bossSeconds > rotation.bossSeconds,
-    `unmarked ${unmarked.wins}/24, gate ${unmarked.gateHp} vs ${rotation.gateHp}, boss ${unmarked.bossSeconds}s vs ${rotation.bossSeconds}s`);
+  // 首领战里自动选敌盯着首领：会手动点名（先点突脸的杂兵与贴门石傀，再点首领）的玩家掉血更少、斩首更快（终局血量会被回血顶满，所以比掉血）。
+  assert.ok(unmarked.wins <= rotation.wins && unmarked.wallLost > rotation.wallLost && unmarked.bossSeconds > rotation.bossSeconds,
+    `unmarked ${unmarked.wins}/24, damage ${unmarked.wallLost} vs ${rotation.wallLost}, boss ${unmarked.bossSeconds}s vs ${rotation.bossSeconds}s`);
   assert.equal(rotation.fallen[0], 0);
 });
 
