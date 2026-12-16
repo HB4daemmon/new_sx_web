@@ -26,12 +26,12 @@ function audit(b) {
   return ledgers;
 }
 
-for (const [kind, stop, first, windup, projectile, count, damage, next, windup2, summons] of [
-  ['boss', .43, 'mountainWave', 2200, 'bossWave', 3, BOSS_SHOT.mountainWave, 'rockFortify', 2000, ['crow', 'crow', 'crow', 'crow']],
-  ['caveKing', .40, 'venomVolley', 2100, 'venom', 3, BOSS_SHOT.venomVolley, 'demonBanner', 2200, ['banner', 'fox', 'fox']],
-  ['heartDemon', .36, 'soulRend', 2000, 'soulOrb', 2, BOSS_SHOT.soulRend, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat']],
+for (const [kind, stop, first, windup, projectile, count, damage, next, windup2, summons, third] of [
+  ['boss', .43, 'mountainWave', 2200, 'bossWave', 3, BOSS_SHOT.mountainWave, 'rockFortify', 2000, ['crow', 'crow', 'crow', 'crow'], 'tigerPounce'],
+  ['caveKing', .40, 'venomVolley', 2100, 'venom', 3, BOSS_SHOT.venomVolley, 'demonBanner', 2200, ['banner', 'fox', 'fox'], 'broodCocoon'],
+  ['heartDemon', .36, 'soulRend', 2000, 'soulOrb', 2, BOSS_SHOT.soulRend, 'tribulationOrb', 2200, ['fox', 'fox', 'bat', 'bat', 'bat'], 'fateCloud'],
 ]) {
-  test(kind + ' stops, fires after the windup, returns after knockback and alternates skills', () => {
+  test(kind + ' stops, fires after the windup, returns after knockback and cycles its three skills', () => {
     const b = field([{}, full('greatsword')], { gateHp: 500, gateMaxHp: 500 });
     const boss = b.spawn(kind, 1);
     b.step(4);
@@ -86,21 +86,26 @@ for (const [kind, stop, first, windup, projectile, count, damage, next, windup2,
       near(fox.z - start, .14 * 1.35 * .1);
     }
     b.step((18000 - b.elapsedMs) / 1000);
-    assert.deepEqual(b.events.filter(e => e.type === 'bossSkill').map(e => e.skill), [first, next, first]);
+    assert.deepEqual(b.events.filter(e => e.type === 'bossSkill').map(e => e.skill), [first, next, third]);
     assert.equal(boss.z, stop);
     assert.equal(boss.nextGateAttackMs, 0);
     audit(b);
   });
 }
 
-test('the final cave king uses soul orbs and advances only the nearest gathering cloud', () => {
+test('the tribulation lord has its own kit: storm bolts hasten every cloud, the orb hastens only the nearest', () => {
   const node = createMap(true, createStreams(1)).find(n => n.id === 'n12_tribulation');
   const b = field([], { gateHp: 1000, gateMaxHp: 1000 }, battleSpec(node, 3));
   const strikes = b.clouds.map(c => c.strikeMs);
-  b.step(14.2);
-  assert.deepEqual(b.events.filter(e => e.type === 'bossSkill').map(e => e.skill), ['soulRend', 'tribulationOrb']);
-  assert.equal(b.clouds[0].status, 'struck');
-  assert.deepEqual(b.clouds.map(c => c.strikeMs), [strikes[0], strikes[1] - 2500, strikes[2]]);
+  b.step(7.3);
+  assert.deepEqual(b.events.filter(e => e.type === 'bossSkill').map(e => e.skill), ['stormBrand']);
+  assert.deepEqual(b.enemyProjectiles.map(p => [p.kind, p.lane, p.damage]), [0, 1, 2].map(lane => ['bossWave', lane, BOSS_SHOT.stormBrand]));
+  assert.deepEqual(b.clouds.map(c => c.strikeMs), strikes.map(ms => ms - 1000));
+  b.step(13.9);
+  assert.deepEqual(b.events.filter(e => e.type === 'bossSkill').map(e => e.skill), ['stormBrand', 'venomVolley', 'tribulationOrb']);
+  // 前两朵已经落雷，万煞聚灵只催还在聚的那一朵。
+  assert.deepEqual(b.clouds.map(c => c.status), ['struck', 'struck', 'gathering']);
+  assert.deepEqual(b.clouds.map(c => c.strikeMs), [strikes[0] - 1000, strikes[1] - 1000, strikes[2] - 3500]);
   audit(b);
 });
 

@@ -567,6 +567,24 @@ export const COPY: Copy = {
     boss: { name: '山君', line: '驻守中场读条轰远程妖波，抓红条打断！' },
     caveKing: { name: '古窟洞主', line: '远射蚀灵毒弹并召幡阵，护盾/打断缺一不可' },
     heartDemon: { name: '本我心魔', line: '后排蓄力碎魂封脉，破招反杀方得大道' },
+    spiritboy: { name: '噬灵童子', line: '飘到中场牵丝吸灵，入灵变慢；点名先杀，炸钵还会回灵' },
+    lanternGhost: { name: '提灯鬼', line: '高飞时离火、铜印够不着；鼓灯俯冲前打落，灯火反烧身下妖群' },
+    burrower: { name: '遁地穿山妖', line: '潜行时打不着，贴脸才破土；玉钟铜印的震退能把它提前震出来' },
+  },
+
+  affixes: {
+    thick: { name: '厚甲', line: '血更厚，还多一层甲' },
+    swift: { name: '疾行', line: '跑得快，留意拦截' },
+    split: { name: '分裂', line: '倒下后裂成两只小的' },
+    guard: { name: '护卫', line: '身边同伴少受四成伤，先点它' },
+    mend: { name: '回春', line: '倒下时给同伴回血，趁早收掉' },
+  },
+
+  bossPhases: {
+    boss: '山君震怒',
+    caveKing: '洞主蜕皮',
+    heartDemon: '心魔显相',
+    tribulation: '劫云再聚',
   },
 
   bossSkills: {
@@ -576,6 +594,10 @@ export const COPY: Copy = {
     demonBanner: { name: '百妖幡阵', short: '召幡主+全妖狂躁' },
     soulRend: { name: '碎魂灵球', short: '重弹+封脉冻结' },
     tribulationOrb: { name: '万煞聚灵', short: '叠符盾+召援催雷' },
+    tigerPounce: { name: '裂岳重扑', short: '跃至门前重击，击退可化解' },
+    broodCocoon: { name: '蛊茧回春', short: '结茧回血，打碎即止' },
+    fateCloud: { name: '引劫入梦', short: '凭空聚一朵劫云' },
+    stormBrand: { name: '劫雷三叠', short: '三路劫雷+催动劫云' },
   },
 
   statuses: {
@@ -588,6 +610,8 @@ export const COPY: Copy = {
     timeStop: '太虚时停',
     omniCharge: '万法五槽齐充',
     swordDomain: '诛邪剑域',
+    siphon: '噬灵 · 入灵被吸走',
+    spiritReturn: '回灵 · 入灵+50%',
   },
 
   nodes: {

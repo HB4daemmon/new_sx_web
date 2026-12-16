@@ -310,7 +310,8 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
     assert.ok(milestones.some(event => event.type === 'break'));
     assert.ok(milestones.some(event => event.type === 'break' && event.slotIdx === undefined));
     assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
-    assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
+    // 开场的三朵劫云各结算一次；妖王二阶段再聚的云另算。
+    assert.equal(milestones.filter(event => event.type === 'cloud' && event.index < 3).length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.tribulationClouds, 3);
     // 无罚站、动态清波：剑域续雨后八场战斗合计约两分半钟。
     assert.ok(run.state.frame * 10 >= 125_000 && run.state.frame * 10 <= 210_000);

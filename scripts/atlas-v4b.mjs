@@ -32,15 +32,14 @@ function offlineWidth(name) {
 const pose = (kind, poses, forms = ['']) => forms.flatMap(form => poses.map(name => `en-${kind}-pose-${form}${name}`));
 export const MONSTER_FRAMES = Object.freeze({
   live: Object.freeze([
-    ...['crow', 'fox', 'banner', 'golem', 'furnace'].flatMap(kind => pose(kind, ['walk'])),
+    ...['crow', 'fox', 'banner', 'golem', 'furnace', 'spiritboy'].flatMap(kind => pose(kind, ['walk'])),
+    ...pose('lanternghost', ['walk', 'smash']), ...pose('burrower', ['walk', 'smash']),
     ...pose('boss', ['walk', 'charge', 'smash', 'hurt'], ['', 'rage-']),
     ...pose('caveking', ['walk', 'smash'], ['', 'rage-']),
     ...pose('heartdemon', ['walk', 'smash'], ['', 'rage-']),
     'en-bat',
   ]),
-  previewOnly: Object.freeze([
-    ...pose('spiritboy', ['walk']), ...pose('lanternghost', ['walk', 'smash']), ...pose('burrower', ['walk', 'smash']),
-  ]),
+  previewOnly: Object.freeze([]),
 });
 
 /** Source sprites packed for a format: web adds the preview-only monsters for the motion bench. */
@@ -80,7 +79,6 @@ export async function buildAtlas(destination, format = 'webp') {
     if (format === 'png') return 'all';
     if (id === 'bg-cover' || id === 'title-ink') return 'title';
     if (id.startsWith('mat-')) return 'materials';
-    if (/^en-(spiritboy|lanternghost|burrower)-pose-/.test(id)) return 'art-review';
     if (/^en-[a-z]+-pose-/.test(id)) return 'motion';
     if (/^(ic-|rl-|ui-|fx-)/.test(id)) return 'items';
     return 'scenes';

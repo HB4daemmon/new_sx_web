@@ -73,11 +73,11 @@ test('only clay is packaged, without the old event illustrations or extra atlas'
   }
 });
 
-test('the explicit atlas allowlist mirrors the live and preview-only pose manifest (22 WeChat / 27 web monster frames)', async () => {
+test('the explicit atlas allowlist mirrors the live pose manifest (27 monster frames on both WeChat and web)', async () => {
   assert.deepEqual([...MONSTER_FRAMES.live].sort(), [...CLAY_ACTIVE_MONSTER_FRAMES].sort());
   assert.deepEqual([...MONSTER_FRAMES.previewOnly].sort(), [...CLAY_PREVIEW_ONLY_FRAMES].sort());
-  assert.equal(CLAY_ACTIVE_MONSTER_FRAMES.length, 22);
-  assert.equal(CLAY_PREVIEW_ONLY_FRAMES.length, 5);
+  assert.equal(CLAY_ACTIVE_MONSTER_FRAMES.length, 27);
+  assert.equal(CLAY_PREVIEW_ONLY_FRAMES.length, 0);
   for (const kind of ['crow', 'fox', 'banner', 'golem', 'furnace', 'spiritboy']) assert.deepEqual(CLAY_MONSTER_POSES[kind], ['walk']);
   assert.deepEqual(CLAY_MONSTER_POSES.boss, CLAY_POSES);
   for (const kind of ['caveKing', 'heartDemon', 'lanternGhost', 'burrower']) assert.deepEqual(CLAY_MONSTER_POSES[kind], ['walk', 'smash']);
@@ -85,6 +85,6 @@ test('the explicit atlas allowlist mirrors the live and preview-only pose manife
   const web = packedSources(names, 'webp').filter(name => name.startsWith('en-'));
   const wx = packedSources(names, 'png').filter(name => name.startsWith('en-'));
   assert.equal(web.length, 27);
-  assert.equal(wx.length, 22);
+  assert.equal(wx.length, 27);
   assert.ok(names.includes('en-boss-w1.webp') && names.includes('en-furnace-r1.webp'), 'sources are never deleted');
 });

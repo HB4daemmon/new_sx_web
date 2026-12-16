@@ -79,6 +79,10 @@ export const BOSS_SKILL_IDS = [
   'demonBanner',    // 古窟洞主：百妖幡阵（召幡主疾狐+全场狂躁）
   'soulRend',       // 心魔/天劫：碎魂灵球（高伤远弹+封脉）
   'tribulationOrb', // 天劫妖王：万煞聚灵（符盾+召援+催雷）
+  'tigerPounce',    // 山君：裂岳重扑（跃至门前重击，可被击退/冰封化解）
+  'broodCocoon',    // 古窟洞主：蛊茧回春（符茧+持续回血，打碎茧即止）
+  'fateCloud',      // 心魔：引劫入梦（凭空聚一朵劫云）
+  'stormBrand',     // 天劫妖王：劫雷三叠（三路劫雷+催动全部劫云）
 ] as const;
 export type BossSkillId = typeof BOSS_SKILL_IDS[number];
 
@@ -86,8 +90,20 @@ export type BossSkillId = typeof BOSS_SKILL_IDS[number];
 export const LOT_IDS = ['qingshi', 'qingzhuang', 'shunfeng', 'shouzhuo', 'jianming', 'xiangchi'] as const;
 export type LotId = typeof LOT_IDS[number];
 
-export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon'] as const;
+export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon',
+  'spiritboy', 'lanternGhost', 'burrower'] as const;
 // boss = 山君 (act 1), caveKing = 古窟妖王 (act 2), heartDemon = 本我心魔 (act 3)
+// spiritboy = 噬灵童子（吸灵）, lanternGhost = 提灯鬼（高飞俯袭）, burrower = 遁地穿山妖（潜行破土）
+
+/** 精英词缀：SpawnGroup.affix 可选，首领不吃词缀。 */
+export const AFFIX_IDS = [
+  'thick',  // 厚甲：血量 ×1.5，自带一层甲
+  'swift',  // 疾行：移速 ×1.5
+  'split',  // 分裂：死后裂成两只小的
+  'guard',  // 护卫：身边的同伴减伤
+  'mend',   // 回春：死时为场上同伴回血
+] as const;
+export type AffixId = typeof AFFIX_IDS[number];
 export type EnemyId = typeof ENEMY_IDS[number];
 
 export const NODE_IDS = [

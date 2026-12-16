@@ -1,9 +1,9 @@
 import { Container, Sprite, Text } from 'pixi.js';
-import { BOSS_KINDS, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
-import { BANNER_CAST, FIRE_MIN_Z, FOX_DASH } from '../core/content.js';
+import { BOSS_KINDS, isAloft, isDiving, isFurnaceOverheat, type Battle, type Enemy, type Projectile } from '../core/battle.js';
+import { BANNER_CAST, FIRE_MIN_Z, FOX_DASH, LANTERN, SIPHON } from '../core/content.js';
 import { ENEMIES as BASE_ENEMIES } from '../core/data.js';
 import { isPassiveSlot, type SlotIndex } from '../core/slots.js';
-import type { ArtId, BossSkillId } from '../core/ids.js';
+import type { AffixId, ArtId, BossSkillId } from '../core/ids.js';
 import type { Run, RunEvent } from '../core/run.js';
 import type { Sound } from '../platform/types.js';
 import {
@@ -31,7 +31,7 @@ const CLAY_PHASES = new Set<string>(CLAY_PHASE_BOSSES);
 const SIZE: Record<Enemy['kind'], number> = {
   crow: BASE_ENEMIES.crow.size, bat: BASE_ENEMIES.bat.size, fox: BASE_ENEMIES.fox.size,
   golem: BASE_ENEMIES.golem.size, banner: BASE_ENEMIES.banner.size, boss: BASE_ENEMIES.boss.size,
-  furnace: 96, caveKing: 190, heartDemon: 170,
+  furnace: 96, caveKing: 190, heartDemon: 170, spiritboy: 88, lanternGhost: 90, burrower: 98,
 };
 const RAIN_LAND_US = 390_000;
 const RAIN_DRUM_LEFT_US = RAIN_LAND_US - 80_000;
@@ -63,6 +63,7 @@ const IMPACT_HOLD = .07;
 const PORTAL_TONE: Record<BossSkillId | 'banner' | 'boss' | 'caveKing' | 'heartDemon', string> = {
   rockFortify: '#d9a548', demonBanner: '#9274b8', tribulationOrb: '#b9a3d4', banner: '#8fd9c4',
   mountainWave: '#d9a548', venomVolley: '#8fb86a', soulRend: '#c4564a',
+  tigerPounce: '#d9a548', broodCocoon: '#8fb86a', fateCloud: '#b9a3d4', stormBrand: '#b9a3d4',
   boss: '#d9a548', caveKing: '#9274b8', heartDemon: '#b9a3d4',
 };
 /** Status line and danger tones stay within gold, jade and cinnabar. */
@@ -95,12 +96,28 @@ type Strike = { art: 'greatsword' | 'guiyuan'; point: Point; tier: number; remai
 const INK_TINT: Record<Enemy['kind'], string> = {
   crow: '#5a3c7a', bat: '#9a5ce0', fox: '#ff7a2a', golem: '#8a8f9e', banner: '#e8e2d6',
   furnace: '#ff6b24', boss: '#ff9a2a', caveKing: '#ab75c7', heartDemon: '#ee6248',
+  spiritboy: '#8d6bb5', lanternGhost: '#e9573f', burrower: '#b9834f',
 };
+/** Clay tokens of the elite affixes: one glazed bead per affix, told apart by colour and a tiny inlay. */
+const AFFIX_TONE: Record<AffixId, string> = {
+  thick: '#8d99ab', swift: '#58c2b0', split: '#b98ad6', guard: '#e6b04c', mend: '#7fbf63',
+};
+function affixToken(g: ReturnType<typeof batch>, x: number, y: number, r: number, affix: AffixId, alpha: number) {
+  clayBead(g, x, y, r, AFFIX_TONE[affix], alpha);
+  const ink = { color: '#3a2a22', alpha: .82 * alpha }, d = r * .42;
+  if (affix === 'thick') g.roundRect(x - d, y - d * .8, d * 2, d * 1.6, d * .4).fill(ink);
+  else if (affix === 'swift') g.poly([x - d, y - d, x + d, y, x - d, y + d], true).fill(ink);
+  else if (affix === 'split') g.circle(x - d * .6, y, d * .5).fill(ink).circle(x + d * .6, y, d * .5).fill(ink);
+  else if (affix === 'guard') g.poly([x - d, y - d * .7, x + d, y - d * .7, x, y + d], true).fill(ink);
+  else g.circle(x, y + d * .2, d * .62).fill(ink).poly([x - d * .5, y, x, y - d, x + d * .5, y], true).fill(ink);
+}
 type EnemySprite = { sprite: Sprite; kind: Enemy['kind']; entrance: number; hpTime: number; trailingHp: number; squeeze: number; force: number; flash: number;
   /** Presentation-only knock-back along screen −y (px), springing home. */
   recoil: number;
   tumble: number; kick: number; hurt: number; hurtMax: number; release: number; ascended: boolean; transform: number;
   wasDashing: boolean; wasFrozen: boolean;
+  /** Lantern ghost altitude, eased 1 (aloft) → 0 (diving). */
+  alt: number;
   /** Battle ms when a break/interrupt stagger began (presentation only); −∞ when none. */
   staggerMs: number; staggerSide: number; castSkill: BossSkillId | null; releaseSkill: BossSkillId | null;
   /** Local impact hold (s) and whether this release still owes one. */
@@ -453,7 +470,7 @@ export class BattleView {
           this.effects.scatter(at, 'spark', 4, C.paperHi, 200, 3);
         }
         vis.wasFrozen = false;
-        if (isClayMonster(event.kind)) {
+        if (isClayMonster(event.kind) && event.kind !== 'burrower') {
           vis.sprite.texture = this.atlas.get(clayTextureId(event.kind, 'hurt', vis.ascended)) ??
             this.atlas.get(clayTextureId(event.kind, 'hurt')) ?? vis.sprite.texture;
         }
@@ -731,6 +748,59 @@ export class BattleView {
           this.play('drum', true, 30);
           break;
         }
+        case 'bossPhase': {
+          // 转阶段：题字、震屏、一声鼓；首领本体的换相与光圈在逐帧绘制里。
+          this.stamp(COPY.bossPhases[event.tribulation ? 'tribulation' : event.kind as 'boss'], 50, false, true);
+          this.shake(.6, .09);
+          this.screen(event.tribulation ? '#cdb8ff' : '#ffd9a0', .18);
+          this.play('drum', true, 60);
+          const vis = this.foes.get(event.uid);
+          if (vis && !this.simple) {
+            this.effects.scatter({ x: vis.sprite.x, y: vis.sprite.y - 6 }, 'dust', 14, '#e0b07a', 240, 6, -Math.PI / 2);
+          }
+          break;
+        }
+        case 'bossLunge': {
+          const at = project(L, event.lane, 1);
+          if (event.hit) {
+            this.shake(.55, .05);
+            this.effects.burst({ x: at.x, y: at.y - 8 }, 70, 'ring', event.blocked ? C.jadeShield : '#ff8a3a', true, this.simple);
+            if (!this.simple) this.effects.scatter(at, 'dust', 12, '#e0b07a', 230, 6, -Math.PI / 2);
+            this.play('wall', true, 50);
+          } else if (!this.simple) this.effects.scatter(at, 'dust', 5, '#e2c9a0', 110, 4, -Math.PI / 2);
+          break;
+        }
+        case 'surface': {
+          const vis = this.foes.get(event.uid);
+          const at = project(L, event.lane, event.z);
+          if (vis) {
+            vis.release = RELEASE_HOLD;
+            vis.hold = 0;
+            if (event.forced) vis.hurt = vis.hurtMax = .5;
+          }
+          this.effects.scatter({ x: at.x, y: at.y - 4 }, 'shard', this.simple ? 4 : 9, '#b9834f', 250, 5 * Math.max(.6, at.s), -Math.PI / 2);
+          if (!this.simple) this.effects.scatter({ x: at.x, y: at.y - 2 }, 'dust', 8, '#e2c9a0', 150, 5, -Math.PI / 2);
+          this.play('clank');
+          break;
+        }
+        case 'lanternBurst': {
+          const at = project(L, event.lane, event.z);
+          const p = { x: at.x, y: at.y - (event.gate ? 10 : 24 * at.s) };
+          this.effects.burst(p, event.gate ? 60 : 54 * Math.max(.6, at.s), 'fire', '#ff7a3a', false, this.simple);
+          if (!this.simple) this.effects.scatter(p, 'ember', 9, '#ffb24a', 210, 4);
+          break;
+        }
+        case 'affixMend': {
+          const at = project(L, event.lane, event.z);
+          this.effects.scatter({ x: at.x, y: at.y - 20 * at.s }, 'spark', this.simple ? 4 : 8, AFFIX_TONE.mend, 200, 4);
+          for (const uid of event.healed) {
+            const vis = this.foes.get(uid);
+            if (!vis) continue;
+            vis.hpTime = HP_VISIBLE_SECONDS;
+            this.effects.burst({ x: vis.sprite.x, y: vis.sprite.y - vis.sprite.height * .5 }, 26, 'ring', AFFIX_TONE.mend, false, this.simple);
+          }
+          break;
+        }
         case 'enemyRelease': {
           const vis = this.foes.get(event.uid);
           if (vis && (isClayMonster(vis.kind) || vis.kind === 'bat')) {
@@ -909,6 +979,11 @@ export class BattleView {
       this.effects.scatter(body, 'ink', 6, '#996399', 125, 4);
     } else if (skill === 'soulRend') {
       if (!this.simple) this.effects.scatter(body, 'ink', 8, '#911130', 220, 4);
+    } else if (skill === 'tigerPounce') {
+      this.shake(.3);
+      if (!this.simple) this.effects.scatter({ x: fx.x, y: fx.y }, 'dust', 10, '#e0b07a', 200, 6, -Math.PI / 2);
+    } else if (skill === 'broodCocoon') {
+      this.effects.scatter(body, 'ink', 6, '#5fae4d', 120, 4);
     } else {
       this.effects.scatter(body, 'spark', 5, '#e9bd78', 140, 3);
     }
@@ -1011,6 +1086,17 @@ export class BattleView {
           if (age < .25) impactStreaks(g, x, cy, w * .15, w * .45, 6, '#ff4d56', 1 - age / .25, fx.uid);
           break;
         }
+        case 'broodCocoon': {
+          // Silk beads wind inward around the body.
+          const u = Math.min(1, age / .6);
+          for (let j = 0; j < 6; j++) {
+            const a = j * 1.05 + u * 2.4, r = w * (.62 - .3 * u);
+            clayBead(g, x + Math.cos(a) * r, cy + Math.sin(a) * r * .55, 3.4 - .2 * j, j % 2 ? '#cfe6a8' : '#7fbf63', life);
+          }
+          break;
+        }
+        case 'fateCloud':
+        case 'stormBrand':
         case 'tribulationOrb': {
           const snap = Math.min(1, age / .35), r = w * (1.4 - .9 * snap * snap * (3 - 2 * snap));
           for (let j = 0; j < 4; j++) {
@@ -1333,6 +1419,10 @@ export class BattleView {
     this.cloudTargets = [];
     this.enemies = [];
     const clouds = beat?.clouds ?? [];
+    // 首领可以凭空聚云：云位随战斗增长。
+    while (this.clouds.length < clouds.length) {
+      this.clouds.push(image(this.cloudLayer, this.atlas, 'fx-cloud', 0, 0, 80, 48));
+    }
     this.clouds.forEach((sprite, i) => {
       const cloud = clouds[i];
       sprite.visible = !!cloud && cloud.status === 'gathering';
@@ -1369,7 +1459,7 @@ export class BattleView {
         vis = { sprite, kind: enemy.kind, entrance: -delay / ENTRANCE_SECONDS,
           hpTime: enemy.hp < enemy.maxHp ? HP_VISIBLE_SECONDS : 0, trailingHp: enemy.hp / enemy.maxHp,
           squeeze: 0, force: 0, flash: 0, recoil: 0, tumble: 0, kick: 1, hurt: 0, hurtMax: 0, release: 0, ascended: false, transform: 0,
-          wasDashing: false, wasFrozen: false, staggerMs: -Infinity, staggerSide: 1, castSkill: enemy.castSkill,
+          wasDashing: false, wasFrozen: false, alt: isAloft(enemy) ? 1 : 0, staggerMs: -Infinity, staggerSide: 1, castSkill: enemy.castSkill,
           releaseSkill: null, hold: 0, holdArmed: false, lateral: 0, lastZ: enemy.z, lastMs: now, vz: 0 };
         this.foes.set(enemy.uid, vis);
       }
@@ -1402,17 +1492,21 @@ export class BattleView {
         }
         const chargeProgress = enemy.kind === 'fox' && enemy.breakUntil <= now
           ? 1 - (enemy.nextActionMs - now) / FOX_DASH.windupMs
+          : enemy.kind === 'lanternGhost' ? 1 - (enemy.nextActionMs - now) / LANTERN.windupMs
           : (now - enemy.castStartMs) / Math.max(1, enemy.breakUntil - enemy.castStartMs);
         pose = clayPose({ kind: enemy.kind, now, frozen, slow: enemy.slowUntil > now,
           breakUntil: enemy.breakUntil, nextActionMs: enemy.nextActionMs, dashUntil: enemy.dashUntil,
           hit: vis.hurt > 0, release: vis.release > 0, stagger: staggering });
-        sprite.texture = this.atlas.get(clayTextureId(enemy.kind, pose, vis.ascended)) ??
-          this.atlas.get(clayTextureId(enemy.kind, pose)) ?? sprite.texture;
+        // 穿山妖：潜行时是半埋的土包（walk 帧），破土后一直用出土的全身（smash 帧）。
+        const frame = enemy.kind === 'burrower' ? enemy.hidden ? 'walk' : 'smash' : pose;
+        sprite.texture = this.atlas.get(clayTextureId(enemy.kind, frame, vis.ascended)) ??
+          this.atlas.get(clayTextureId(enemy.kind, frame)) ?? sprite.texture;
+        if (enemy.shiftUntil > now && vis.transform <= 0) vis.transform = .44;
         // 抛身炸炉: over the last stretch to the gate the furnace heaves itself forward into the blast.
         const heave = enemy.kind === 'furnace' && pose === 'walk' && !frozen && enemy.z > FURNACE_HEAVE_Z;
         if (heave) pose = 'smash';
         const progress = heave ? (enemy.z - FURNACE_HEAVE_Z) / (1 - FURNACE_HEAVE_Z) * .35 :
-          pose === 'smash' ? dash ? 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs :
+          pose === 'smash' ? isDiving(enemy) ? .35 : dash ? 1 - (enemy.dashUntil - now) / FOX_DASH.durationMs :
           1 - vis.release / RELEASE_HOLD : pose === 'hurt' ? 1 - vis.hurt / Math.max(.001, vis.hurtMax) : chargeProgress;
         // Every clay monster acts every pose procedurally, whether or not it ships a frame for it.
         motion = staggering ? clayBreakMotion(staggerAge, vis.staggerSide, this.reduced)
@@ -1486,7 +1580,10 @@ export class BattleView {
       }
       const flight = vis.tumble > 0 ? Math.sin(Math.PI * (1 - vis.tumble / .32)) : 0;
       const compression = vis.squeeze / .17;
-      const hover = flying ? 22 * p.s : 0;
+      // 提灯鬼高飞：离地一截，鼓灯时略降，俯冲时贴地。
+      const altitude = isAloft(enemy) ? 1 : enemy.kind === 'lanternGhost' && !isDiving(enemy) ? .7 : 0;
+      vis.alt += (altitude - vis.alt) * (1 - Math.exp(-dt * 9));
+      const hover = (flying ? 22 : 0) * p.s + vis.alt * 64 * Math.max(.7, p.s);
       const hop = Math.max(0, ((motion?.lift ?? 0) + landing) * motionScale);
       const dip = Math.min(0, (motion?.lift ?? 0) * motionScale);
       const wanted = hover + hop + flight * 40 + vis.force * 9 * compression ** 2;
@@ -1498,7 +1595,7 @@ export class BattleView {
       const spread = 1 + Math.max(0, motion?.stretch ?? 0) * 1.6 - airborne * .38;
       // The contact shadow stays on the ground line and shrinks and fades as the body leaves it.
       contact(shadows, baseX + (motion?.shift ?? 0) * motionScale * .5, foot, width * .45 * spread,
-        width * .135 * spread, fade * (flying ? .75 : 1.2) * (1 - airborne * .45));
+        width * .135 * spread, fade * (flying ? .75 : 1.2) * (1 - airborne * .45) * (1 - vis.alt * .5));
       sprite.position.set(baseX + (motion?.shift ?? 0) * motionScale + flight * vis.kick * 31, foot - rise - vis.recoil);
       const squash = vis.force * .34 * Math.cos((1 - compression) * Math.PI * 2.3) * compression + (motion?.stretch ?? 0);
       vis.squeeze = Math.max(0, vis.squeeze - poseDt);
@@ -1511,7 +1608,7 @@ export class BattleView {
         // Warm-red furnace heat pulse.
         const k = (.5 + .5 * Math.sin(this.clock * 9 + enemy.uid)) * .42;
         sprite.tint = (255 << 16) | (Math.round(255 - 105 * k) << 8) | Math.round(255 - 150 * k);
-      } else sprite.tint = '#ffffff';
+      } else sprite.tint = beat?.spec.tribulation && enemy.kind === beat.spec.boss ? '#d6c8ff' : '#ffffff';
       if (vis.flash > 0 && flashing < 2) {
         this.white.flash(Math.min(.4, vis.flash / .07));
         sprite.filters = [this.white.filter];
@@ -1639,6 +1736,39 @@ export class BattleView {
         }
       }
       if (enemy.hitShield > 0) runeShield(g, sx, sy - 5, width * .5, enemy.hitShield, fade);
+      if (enemy.affix) {
+        // 词缀标记：头顶右侧一枚小陶珠，随呼吸轻轻起伏。
+        affixToken(g, sx + width * .32, sy - height * .9 + Math.sin(this.clock * 2.2 + enemy.uid) * 1.5,
+          Math.max(5.5, 8 * Math.max(.7, p.s)), enemy.affix, fade);
+      }
+      if (beat?.guarded(enemy)) clayBead(g, sx - width * .3, sy - height * .86, 3.6, AFFIX_TONE.guard, .9 * fade);
+      if (enemy.kind === 'spiritboy' && !frozen && enemy.z >= SIPHON.stopZ - 1e-9) {
+        // 牵丝吸灵：一根细丝从法盘牵到钵口，几粒灵珠顺着丝被吸过去。
+        const hub = geometry.center, bx = sx, by = sy - height * .86;
+        const mx = (hub.x + bx) / 2 + (enemy.lane - 1) * 18, my = (hub.y + by) / 2 - 26;
+        g.moveTo(hub.x, hub.y).quadraticCurveTo(mx, my, bx, by).stroke({ color: '#b48be0', width: 1.3, alpha: .55 * fade, cap: 'round' });
+        for (let i = 0; i < (this.simple ? 2 : 3); i++) {
+          const u = (this.clock * .9 + i / 3 + enemy.uid * .21) % 1, v = 1 - u;
+          clayBead(g, v * v * hub.x + 2 * v * u * mx + u * u * bx, v * v * hub.y + 2 * v * u * my + u * u * by,
+            2.6, '#cfa8f0', Math.sin(u * Math.PI) * fade);
+        }
+      }
+      if (enemy.regenUntil > now && !this.simple) {
+        // 蛊茧回春：青珠自脚下升起。
+        for (let i = 0; i < 4; i++) {
+          const u = (this.clock * 1.1 + i * .25) % 1;
+          clayBead(g, sx + Math.sin(i * 2.4 + enemy.uid) * width * .3, sy - height * (.1 + .7 * u), 3.2, '#7fbf63',
+            Math.sin(u * Math.PI) * fade);
+        }
+      }
+      if (enemy.hidden && !this.simple) {
+        // 潜行的土垄：身后拖两粒土屑。
+        for (let i = 0; i < 2; i++) {
+          const u = (this.clock * 2 + i * .5 + enemy.uid * .3) % 1;
+          g.circle(sx + (i ? 1 : -1) * width * .22, sy - 2 - u * 9 * p.s, 3 * (1 - u) * Math.max(.6, p.s))
+            .fill({ color: '#c7864a', alpha: .6 * (1 - u) * fade });
+        }
+      }
       const bar = Math.max(26, Math.min(width * .74, 94));
       const hp = Math.max(0, enemy.hp / enemy.maxHp);
       const left = sx - bar / 2;
@@ -1709,6 +1839,8 @@ export class BattleView {
         g.poly([x - 6, y - 5, x, y - 2, x + 6, y - 5, x, y + 7], true)
           .fill('#b93e2b').stroke({ color: '#f3cd86', width: 1.2 });
       }
+      // 潜行中的穿山妖点不到。
+      if (enemy.hidden) continue;
       const w = Math.max(44, sprite.width);
       const h = Math.max(44, sprite.height);
       const body = sprite.height * sprite.anchor.y;
@@ -1926,6 +2058,8 @@ export class BattleView {
     if (beat) {
       if (beat.buffs.furyUntil > now) pills.push(COPY.statuses.fury);
       if (beat.debuffs.erodeUntil > now) { pills.push(COPY.statuses.erode); pillColor = TONE.jade; }
+      if (beat.siphoning) { pills.push(COPY.statuses.siphon); pillColor = TONE.cinnabar; }
+      else if (beat.spiritReturnUntil > now) { pills.push(COPY.statuses.spiritReturn); pillColor = TONE.jade; }
       if (beat.debuffs.sealedSlot !== null && beat.debuffs.sealedUntil > now) {
         pills.push(COPY.statuses.sealPulse);
         pillColor = TONE.cinnabar;

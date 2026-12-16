@@ -1,5 +1,7 @@
 import { ART, BODY, isPassiveArt, RELIC } from '../core/content.js';
-import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, ULT_IDS, type ArtId, type BodyId, type ModId, type UltId } from '../core/ids.js';
+import {
+  AFFIX_IDS, ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS, ULT_IDS, type AffixId, type ArtId, type BodyId, type ModId, type UltId,
+} from '../core/ids.js';
 import { SLOT_INDICES, type MaxTier } from '../core/slots.js';
 import type { LaunchQuery } from '../platform/types.js';
 import { COPY } from './copy.js';
@@ -182,8 +184,12 @@ export function mountWorkbench(host: Host, floating = false) {
   button('clear').onclick = () => trial?.battle?.clearField();
   for (const tier of TRIAL_TIERS) el('tiers').append(action(tier + ' 阶', () => trial?.battle?.inject(tier)));
   for (const id of SPAWNS) enemy.add(new Option(id === 'crow' ? '墨鸦群' : COPY.enemies[id].name, id));
-  button('spawn').onclick = () => trial?.battle?.summon(enemy.value as typeof SPAWNS[number]);
-  button('solo').onclick = () => trial?.battle?.soloSummon(enemy.value as typeof SPAWNS[number]);
+  const affix = select('affix');
+  affix.add(new Option('无词缀', ''));
+  for (const id of AFFIX_IDS) affix.add(new Option('精英 · ' + COPY.affixes[id].name, id));
+  const picked = () => (affix.value || null) as AffixId | null;
+  button('spawn').onclick = () => trial?.battle?.summon(enemy.value as typeof SPAWNS[number], picked());
+  button('solo').onclick = () => trial?.battle?.soloSummon(enemy.value as typeof SPAWNS[number], picked());
   button('half').onclick = () => trial?.battle?.halfHpTarget();
   button('cast').onclick = () => trial?.battle?.triggerCast();
 
