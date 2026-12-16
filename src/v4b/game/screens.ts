@@ -12,7 +12,7 @@ import {
   bambooCup, bambooSlip, card, cardDetailRect, ceramic, detailButton, keyword, runeIcon, pop, image, label, PressFace, panel, rule,
   sealStamp, type Art, type Box, ink,
 } from './components/index.js';
-import { COPY, diagnosisLine, format, honeEffect, offerFace, slotEffect, starterFace } from './copy.js';
+import { buildTitle, COPY, diagnosisLine, format, honeEffect, offerFace, shareRows, slotEffect, starterFace, type ShareRow } from './copy.js';
 import { offerEntry, ultEntry, type Entry } from './loadout.js';
 import type { Stage } from './layout.js';
 import { DAO_MS, daoRank, type DaoEntry } from '../core/dao.js';
@@ -548,6 +548,24 @@ export function realmScreen(root: Container, atlas: Art, s: Stage, run: Run, add
   };
 }
 
+const SHARE_TONES = ['#e8c645', '#3ad9ab', '#aed6cc'] as const;
+
+/** 「谁在出力」：前三名来源各占一栏，名字、占比和一条按占比填充的泥条。 */
+export function shareStrip(root: Container, r: Box, rows: readonly ShareRow[], caption: string) {
+  if (!rows.length) return;
+  const head = 62;
+  label(root, caption, r.x, r.y + r.h / 2, { size: 13, kai: true, color: C.gold, align: 'left', outline: true }).anchor.y = .5;
+  const column = (r.w - head) / 3;
+  const g = root.addChild(ink());
+  rows.slice(0, 3).forEach((row, i) => {
+    const left = r.x + head + i * column, bar = column - 8, by = r.y + r.h - 7;
+    fit(label(root, `${row.name} ${Math.max(1, Math.round(row.share * 100))}%`, left + bar / 2, r.y - 1,
+      { size: 13, kai: true, outline: true }), bar);
+    g.roundRect(left, by, bar, 6, 3).fill({ color: C.ink, alpha: .72 })
+      .roundRect(left, by, Math.max(6, bar * row.share), 6, 3).fill(SHARE_TONES[i]);
+  });
+}
+
 export function settlementScreen(
   root: Container, atlas: Art, s: Stage, run: Run, stats: Stats, add: AddButton, again: () => void, title: () => void,
   dao?: { start: () => void; board: () => void },
@@ -593,6 +611,23 @@ export function settlementScreen(
     label(root, name, mid, top + recordH * .72, { size: font, color: C.mistText }).anchor.y = .5;
   });
   top += recordH + gap;
+  // 本趟构筑：套路称号 + 前三名出力来源。没成套只给一句怎么凑的提示。
+  const build = buildTitle(run);
+  // 旧档一次补发一大批解锁时，这一栏让给解锁格。
+  const crowded = result.unlocks.lots.length + result.unlocks.mods.length + result.unlocks.relics.length > 5;
+  const shares = crowded ? [] : shareRows(run.state.battleReports);
+  if (!crowded) {
+    const buildH = shares.length ? 66 : 32;
+    panel(root, { x, y: top, w, h: buildH });
+    const buildName = label(root, build.title, x + 13, top + 16, { kai: true, size: 17, color: C.gold, align: 'left' });
+    buildName.anchor.y = .5;
+    const buildSub = label(root, build.sub, x + w - 13, top + 16, { size: 12, color: C.mistText });
+    buildSub.anchor.set(1, .5);
+    const subRoom = w - 26 - buildName.width - 10;
+    if (buildSub.width > subRoom) buildSub.scale.set(Math.max(.1, subRoom / buildSub.width));
+    shareStrip(root, { x: x + 13, y: top + 31, w: w - 26, h: 28 }, shares, COPY.build.shareRun);
+    top += buildH + gap;
+  }
   // 只给一条下趟能照做的建议（内核按权重排序，取首条），没有可说的就夸一句。
   const diagnoses = result.diagnoses.slice(0, 1).map(d => diagnosisLine(d, run));
   const adviceH = Math.max(70, h * .118);
@@ -656,7 +691,7 @@ export function settlementScreen(
   const side = Math.min(112, w * .3);
   add('title', COPY.ui.toTitle, { x, y: s.bottom - M.btnH, w: side, h: M.btnH }, title, false);
   add('again', COPY.ui.again, { x: x + side + 9, y: s.bottom - actionH, w: w - side - 9, h: actionH }, again, !dao);
-  return { diagnoses, unlocks: items.map(item => item.name) };
+  return { diagnoses, unlocks: items.map(item => item.name), build: build.title, shares: shares.map(row => row.name) };
 }
 
 // ---------- 问道试剑 ----------

@@ -1,6 +1,7 @@
 // Player-facing copy schema for V4 方案 B. Written by the orchestrator; copy.ts (Neon) implements `Copy`.
 // Templates use {name} placeholders filled by the UI. Keep every string short enough for a 393-logical-px portrait screen:
 // titles ≤ 8 字, card names ≤ 6 字, one-line descriptions ≤ 28 字, bubbles ≤ 18 字.
+import type { SetId } from '../core/sets.js';
 import type {
   AffixId, ArtId, BodyId, BossSkillId, ChoiceId, DiagId, EnemyId, FactionId, LotId, ModId, NodeId, RealmId, RelicId, ResonanceId, UltId,
 } from '../core/ids.js';
@@ -127,6 +128,24 @@ export interface Copy {
   factions: Record<FactionId, { name: string; bond: string; feud: string }>;
   /** Templates; params documented in core/ids.ts DIAG_IDS comments. */
   diagnostics: Record<DiagId, string>;
+  /** 套路：名字与 2 件 / 3 件成套效果（name ≤ 2 字，desc ≤ 12 字）。 */
+  sets: Record<SetId, { name: string; two: NamedDesc; three: NamedDesc }>;
+  build: {
+    /** 奖励卡标签，templates {set} {n}：未成套 / 恰好凑成 2、3 件 / 第 4 件起。 */
+    tag: string; tagDone: string; tagMore: string;
+    /** 详情里的成套说明，template {set} {n} {desc}. */
+    line: string;
+    /** 战斗内成套亮相，template {set} {name}. */
+    proc: string;
+    /** 结算称号，templates {set} {n} / {set} / {a} {b}. */
+    titleFull: string; titleHalf: string; titleDual: string; titleNone: string;
+    /** 没成套时的温和提示。 */
+    hintNone: string;
+    shareBattle: string; shareRun: string;
+    /** 不属于任何法宝、奇珍的伤害来源名。 */
+    misc: Record<string, string>; miscOther: string;
+    stones: NamedDesc;
+  };
   /** Settlement reveal of next-run unlocks, template {items}. */
   unlockReveal: string;
   /** 3–5 short lines rotated on loading / between acts. */

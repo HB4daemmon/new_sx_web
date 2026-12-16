@@ -8,7 +8,8 @@ import {
 } from '../core/slots.js';
 import { C, M, TIER, TIER_DARK } from '../ui/theme.js';
 import { cardDetailRect, ceramic, detailButton, image, ink, keyword, label, panel, PressFace, runeIcon, type Art, type Box, type Keyword } from './components/index.js';
-import { COPY, currentTier, format, honeEffect, offerFace, passiveShare, passiveValue, resonance, runeBadge, slotEffect, type DisplayOffer } from './copy.js';
+import { loadoutOf, SET_IDS, setCount } from '../core/sets.js';
+import { COPY, currentTier, format, honeEffect, offerFace, setLines, setTag, passiveShare, passiveValue, resonance, runeBadge, slotEffect, type DisplayOffer } from './copy.js';
 import type { BagItem } from './tune.js';
 import type { Stage } from './layout.js';
 
@@ -68,12 +69,18 @@ export function offerEntry(offer: DisplayOffer, run: Run): Entry {
   if (offer.kind === 'ult') return ultEntry(offer.id);
   if (offer.kind === 'art') {
     const equipped = run.state.slots.find(slot => slot.art === offer.id);
-    return artEntry(equipped ?? createSlots([{ art: offer.id, maxTier: 1 }])[0], run);
+    const entry = artEntry(equipped ?? createSlots([{ art: offer.id, maxTier: 1 }])[0], run);
+    const gain = setTag(offer, loadoutOf(run.state.slots, run.state.relics));
+    if (gain) entry.lines.push(...setLines(gain.id).map(text => ({ text })));
+    return entry;
   }
   const { copy, icon } = offerFace(offer);
+  if (offer.kind === 'stones') return { name: copy.name, flavor: copy.desc, lines: [] };
   const item = offer.kind === 'relic' ? COPY.relics[offer.id] : COPY.mods[offer.id];
   const lines = offer.resonance.map(tag => ({ text: resonance(tag) }));
   if (offer.kind === 'relic') lines.unshift({ text: COPY.relics[offer.id].stack });
+  const gain = setTag(offer, loadoutOf(run.state.slots, run.state.relics));
+  if (gain) lines.push(...setLines(gain.id).map(text => ({ text })));
   return { name: copy.name, badge: offer.kind === 'mod' ? runeBadge : undefined, flavor: item.detail ?? item.desc, icon, lines };
 }
 
@@ -154,6 +161,14 @@ export function artBook(layer: Container, art: Art, stage: Stage, run: Run) {
     if (count > 1) entry.name += ` ×${count}`;
     (id === 'swordManual' ? manuals : relics).push(entry);
   }
+  // 套路进度排在奇珍栏最前：已有件数与两档成套效果（已起效的高亮）。
+  const loadout = loadoutOf(slots, run.state.relics);
+  const sets: Entry[] = SET_IDS.map(id => ({ id, count: setCount(id, loadout) })).filter(set => set.count > 0)
+    .sort((a, b) => b.count - a.count).map(({ id, count }) => ({
+      name: `${COPY.sets[id].name} ${count > 3 ? count + '件' : count + '/3'}`,
+      lines: setLines(id).map((text, i) => ({ text, tier: i + 2, current: count >= i + 2 })),
+    }));
+  relics.unshift(...sets);
   const sections: Section[] = [
     { title: words.wheelSection, entries: slots.map((_, i) => artEntry(slots[wrapSlot(top + i)], run, i)) },
     { title: words.dantianSection, entries: [ult] },

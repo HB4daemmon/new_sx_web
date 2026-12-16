@@ -53,10 +53,10 @@ type UnlockStep = { lots: readonly LotId[]; mods: readonly ModId[]; relics: read
  */
 export const UNLOCK_QUEUE = [
   { lots: ['qingshi'], mods: ['swift'], relics: ['splitSword', 'thunderBell', 'stoneLion'] },
-  { lots: ['jianming'], mods: ['breaker'], relics: ['twinChannel'] },
-  { lots: ['xiangchi'], mods: ['retain'], relics: ['quakeDrum'] },
-  { lots: ['shunfeng'], mods: ['wellspring'], relics: ['pierceFeather'] },
-  { lots: ['qingzhuang', 'shouzhuo'], mods: ['ward'], relics: [] },
+  { lots: ['jianming'], mods: ['breaker'], relics: ['twinChannel', 'chimeJade'] },
+  { lots: ['xiangchi'], mods: ['retain'], relics: ['quakeDrum', 'chainClasp'] },
+  { lots: ['shunfeng'], mods: ['wellspring'], relics: ['pierceFeather', 'whirlTassel'] },
+  { lots: ['qingzhuang', 'shouzhuo'], mods: ['ward'], relics: ['abacus'] },
 ] as const satisfies readonly UnlockStep[];
 
 /** Everything the queue hands out, in unlock order (the whole pre-queue first-settlement grant). */

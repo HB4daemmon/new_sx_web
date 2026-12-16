@@ -16,11 +16,12 @@ import { BattleView } from './battle-view.js';
 import { CLAY_ACTIVE_MONSTER_FRAMES, clayBaseFrame } from './clay-motion.js';
 import { CLAY_IMPACT_FRAMES } from '../render/clay-impact.js';
 import { MATERIALS, useMaterials, bubble, button, card, cardDetailRect, contains, image, label, panel, rule, PressFace, pop, sweepLight, type Box, type Point, ink } from './components/index.js';
-import { COPY, format, offerFace } from './copy.js';
+import { COPY, format, offerFace, shareRows } from './copy.js';
+import { loadoutOf } from '../core/sets.js';
 import { makeStage, type Stage } from './layout.js';
 import {
   battleHud, daoBoard, daoHud, daoReport, DAO_TEXT, eventScreen, hud, lotScreen, realmScreen, routeMap, routeWheel, screenBackdrop,
-  settlementScreen, starterScreen, titleScene, type Stats,
+  settlementScreen, shareStrip, starterScreen, titleScene, type Stats,
 } from './screens.js';
 import { DaoRun } from '../core/dao-run.js';
 import type { DaoEntry } from '../core/dao.js';
@@ -807,14 +808,19 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
       const center = stage.layout.wheelY - rewardLift(stage);
       const head = y + (center - y - 77) / 2;
       const selected = selectedCard === null ? null : run.state.offers[selectedCard];
-      const directTake = !!selected && (selected.kind === 'relic' || selected.kind === 'ult' ||
+      const directTake = !!selected && (selected.kind === 'relic' || selected.kind === 'ult' || selected.kind === 'stones' ||
         (selected.kind === 'art' && !!selected.upgrade));
       const hint = !selected ? COPY.ui.offerHint : selected.kind === 'ult' ? '再点一次卡片，直接换修此丹田' :
         selected.kind === 'art' && selected.upgrade ? '再点一次卡片，直接升阶强化' :
         directTake ? COPY.ui.relicHint : run.defaultSlotFor(selected) !== undefined ? COPY.ui.equipHint : COPY.ui.equipFullHint;
       const name = selected ? offerFace(selected).copy.name : COPY.ui.pickOne;
-      label(content, name, cx, head, { size: 28, kai: true, color: C.gold, outline: 6 }).anchor.y = .5;
-      image(content, art, 'prize', cx - Math.min(129, name.length * 14 + 33), head, 52, 52);
+      // 刚打完的这一场谁在出力：标题下方一条，地方不够就不画。
+      const loadout = loadoutOf(run.state.slots, run.state.relics);
+      const shares = center - y - 77 >= 100 ? shareRows(run.state.battleReports.slice(-1)) : [];
+      const titleY = shares.length ? head - 15 : head;
+      label(content, name, cx, titleY, { size: 28, kai: true, color: C.gold, outline: 6 }).anchor.y = .5;
+      image(content, art, 'prize', cx - Math.min(129, name.length * 14 + 33), titleY, 52, 52);
+      shareStrip(content, { x: x + 12, y: titleY + 24, w: w - 24, h: 28 }, shares, COPY.build.shareBattle);
       label(content, hint, cx, center + 117, { size: 15, kai: true, outline: 4 });
       const offers = run.state.offers;
       const width = Math.min(122, (w - (offers.length - 1) * 7) / offers.length);
@@ -823,7 +829,7 @@ export function startGame(platform: PlatformAdapter, wechat = false, mount?: typ
         const top = center + 153;
         const r = { x: cx + (index - (offers.length - 1) / 2) * (width + 7) - width / 2,
           y: top, w: width, h: stage.bottom - top - 7 };
-        const item = offerFace(offer);
+        const item = offerFace(offer, loadout);
         const layer = content.addChild(new Container());
         const face = card(layer, art, r, item.copy, item.form, item.icon, selectedCard === index);
         cardFaces.push(face);

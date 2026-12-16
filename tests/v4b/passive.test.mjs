@@ -430,7 +430,7 @@ test('⑧ passive effects never count as casts: no 分影剑匣 copies, no 破�
 
 test('⑨ 势区: one capped additive zone, halved against bosses; 雷印 + 镇碑 stays under 75 % of 山君', () => {
   const release = (slots, kind, hp) => {
-    const battle = new Battle({ groups: [], minMs: 999_000 }, { slots }, createStreams(3));
+    const battle = new Battle({ groups: [], minMs: 999_000 }, { slots, noSets: true }, createStreams(3));
     const enemy = battle.spawn(kind, 1, 0.6, hp);
     battle.pulse();
     battle.drainEvents();

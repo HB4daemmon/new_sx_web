@@ -10,7 +10,7 @@ import {
 import { battleSpec, createMap, decisions, isFight, type ActMapGraph, type RunNode } from './map.js';
 import {
   artOffer, availableArts, drawLot, drawUlt, HIGH_RELICS, marketShelf, modOffer, PRICES, relicOffers,
-  upgradeableArts, upgradeOffer, type Offer,
+  fillOffers, steerOffers, upgradeableArts, upgradeOffer, type Offer,
 } from './offers.js';
 import {
   createProfile, EXPEDITION_ULTS, isFutureProfile, migrate, recordDao, settleProfile, type ProfileState, type Storage, type UnlockBatch,
@@ -31,6 +31,10 @@ export const RUN_SAVE_KEY = 'v4b.expedition';
 // Earlier expeditions lack a starter command and use a different loot stream.
 const RUN_SCHEMA_VERSION = 3;
 const SKIP_STONES = 15;
+const ABACUS_MILLI = 12_000;
+const FIRST_RUN_RELICS = ['splitSword', 'thunderBell', 'pierceFeather', 'stoneLion', 'twinChannel', 'quakeDrum'] as const;
+const roundedDamage = (damage: Record<string, number>) =>
+  Object.fromEntries(Object.entries(damage).map(([src, n]) => [src, Math.round(n)]));
 /** 战后白送的回血：普通 / 精英战与首领战。 */
 export const BATTLE_HEAL = { fight: 16, boss: 36 } as const;
 /** 精英战额外灵石。 */
@@ -301,6 +305,7 @@ function validOffer(value: unknown, slots: WheelSlot[], bag: ArtId[], ultId: Ult
   if (value.kind === 'ult') return oneOf(value.id, EXPEDITION_ULTS) && value.id !== ultId;
   if (value.kind === 'art') return oneOf(value.id, ART_IDS) && !bag.includes(value.id) && !slots.some(s => s.art === value.id);
   if (value.kind === 'mod') return oneOf(value.id, MOD_IDS);
+  if (value.kind === 'stones') return value.id === 'stones' && integer(value.amount, 1, 999);
   return value.kind === 'relic' && oneOf(value.id, RELIC_IDS);
 }
 
@@ -431,7 +436,9 @@ function migrateRun(value: unknown): RunState | undefined {
       report.redTotalMs, report.missedLockMs].every(n => integer(n)) && integer(report.clouds, 0, P.CLOUDS_MAX) &&
     [report.passiveTierTotal, report.passivePulses].every(n => n === undefined || integer(n)) &&
     (report.redSealSlots === undefined || integer(report.redSealSlots, 0, SLOT_INDICES.length)) &&
-    (report.gateFloorHit === undefined || report.gateFloorHit === true))) return;
+    (report.gateFloorHit === undefined || report.gateFloorHit === true) &&
+    (report.damage === undefined || (isRecord(report.damage) &&
+      Object.values(report.damage).every(n => within(n, Number.MAX_SAFE_INTEGER)))))) return;
   const frame = value.frame;
   let entered = 0;
   let lastFrame = 0;
@@ -826,6 +833,8 @@ export class Run {
       slots: s.slots, bodyId: s.bodyId, ultId: s.ultId, realm: s.realm, top: s.activeSlotIndex, lastPlayerDir: s.lastPlayerDir,
       relics: s.relics, bridgeTarget: s.bridgeTarget, dantianMilli: s.carryOver.dantianChargeMilli,
       pipeMilli: s.carryOver.pipeMilli, emberPoolMilli: s.emberPoolMilli,
+      // 血玉算盘：每战首次拨盘注入 12 灵。
+      ...(s.relics.abacus ? { abacusMilli: ABACUS_MILLI } : {}),
       lastBattleUsedArtifacts: s.carryOver.lastBattleUsedArtifacts,
       gateHp: s.gateHp, gateMaxHp: s.gateMaxHp, preStakedStones: s.carryOver.preStakedStones,
       shield: isFirstBattle && s.omenId === 'shouzhuo' ? 2 : 0,
@@ -1001,7 +1010,8 @@ export class Run {
       if (base) slot.chargeMilli = (passiveCum(base, slot.mod) + passiveCum(base + 1, slot.mod)) / 2;
       s.carryOver.manualSealedChargeMilli[index] = slot.chargeMilli;
     }
-    s.battleReports.push({ ...battle.stats, node: node.id, elapsedMs: battle.elapsedMs, clouds: battle.clouds.length });
+    s.battleReports.push({ ...battle.stats, damage: roundedDamage(battle.stats.damage),
+      node: node.id, elapsedMs: battle.elapsedMs, clouds: battle.clouds.length });
     this.checkpointPending = true;
     if (outcome !== 'won' && outcome !== 'stop') {
       this.settle(false, outcome);
@@ -1027,9 +1037,7 @@ export class Run {
     const s = this.state;
     const context = this.inventory;
     const elite = node.kind === 'elite';
-    const pool = elite ? HIGH_RELICS : s.isFirstRunCurated ?
-      ['splitSword', 'thunderBell', 'pierceFeather', 'stoneLion', 'twinChannel', 'quakeDrum'] as const :
-      this.profile.unlockedRelics;
+    const pool: readonly RelicId[] = elite ? HIGH_RELICS : s.isFirstRunCurated ? FIRST_RUN_RELICS : this.profile.unlockedRelics;
     s.offers = relicOffers(pool, context, s.rngStreams);
     const early = node.step <= 2;
     const arts = availableArts(context, this.profile.unlockedArtifacts);
@@ -1059,6 +1067,13 @@ export class Run {
         s.offers[2] = { kind: 'ult', id: drawUlt(s.ultId, s.rngStreams), resonance: [] };
       }
     }
+    if (node.step !== 1) {
+      // 成型保底：第二趟起、第二幕后，同套的高阶奇珍也进候选。
+      const relics = elite || s.isFirstRunCurated || node.act === 1 ? pool : [...pool, ...HIGH_RELICS];
+      steerOffers(s.offers, context, { relics, arts }, s.rngStreams);
+    }
+    s.offers = fillOffers(s.offers, context, elite || !this.profile.unlockedMods.length ? MOD_IDS : this.profile.unlockedMods,
+      s.rngStreams);
     s.phase = 'offer';
     this.events.push({ type: 'offers', offers: s.offers });
   }
@@ -1090,6 +1105,10 @@ export class Run {
   private earnOffer(offer: Offer | undefined, index?: SlotIndex) {
     if (!offer || (index !== undefined && !isSlot(index))) return false;
     if (offer.kind === 'relic') return this.addRelic(offer.id);
+    if (offer.kind === 'stones') {
+      this.changeStones(offer.amount);
+      return true;
+    }
     if (offer.kind === 'ult') {
       if (offer.id === this.state.ultId || !oneOf(offer.id, EXPEDITION_ULTS)) return false;
       this.state.ultId = offer.id;

@@ -12,6 +12,7 @@ import {
 import { FRAME_MS, FrameClock } from './clock.js';
 import { random, type RngStreams } from './rng.js';
 import { PASSIVE_PHYSICS, WHEEL_PHYSICS, type SlotIndex } from './slots.js';
+import { loadoutOf, SET_RULES, setTiers, type SetId, type SetSource, type SetTier } from './sets.js';
 
 const P = WHEEL_PHYSICS;
 const PROJECTILE_MS = 180;
@@ -25,7 +26,9 @@ const TURTLE_SHIELD_MAX = 2;
 const NO_FURY = { furyUntil: 0, dmgBp: 0, autoSpeedMult: 1, inflowBp: 0 };
 export { FRAME_MS } from './clock.js';
 type Cause = Pick<BusEvent, 'originCausalId' | 'chainDepth'>;
-type CombatSource = ArtId | EffectId | 'splitSword' | 'puzzleTap' | 'furnace';
+type CombatSource = ArtId | EffectId | SetSource | 'splitSword' | 'puzzleTap' | 'furnace';
+const SWORD_SOURCES: ReadonlySet<CombatSource> = new Set<CombatSource>(
+  ['sword', 'splitSword', 'swordGleam', 'swordShard', 'swordRain', 'swordManual', 'setSword']);
 type Exit = 'won' | 'lost' | 'timeout' | 'retreat' | 'stop';
 export type Puzzle = 'treasure' | 'stone' | 'heartDemon';
 const PUZZLE_CONDITION = { treasure: 'firstLatch', stone: 'firstCrack', heartDemon: 'firstBreak' } as const;
@@ -128,6 +131,8 @@ export interface BattleSetup extends WheelSetup {
   guestSword?: boolean;
   /** 保底：山门血量不会低于此值（首局首场用）。 */
   gateFloor?: number;
+  /** 孤立机制的测试用：不启用成套效果。 */
+  noSets?: boolean;
 }
 
 interface EnemyDef {
@@ -320,6 +325,7 @@ export type BattleEvent =
   | { type: 'waveAdvance'; wave: number; stones: number }
   | { type: 'bossRout'; uid: number; cleared: number }
   | { type: 'daoBreak'; stage: number; armor: number; hitShield: number }
+  | { type: 'setProc'; set: SetId; tier: 2 | 3 }
   | { type: 'finished'; outcome: Exit };
 
 type Spawn = Omit<SpawnGroup, 'count' | 'gapMs'> & { lane: number; wave: number };
@@ -392,19 +398,28 @@ export class Battle {
   readonly stats = {
     voidedMilli: 0, timeFullDantianMs: 0, redCount: 0, redTotalMs: 0,
     wallLost: 0, missedLockMs: 0, interrupts: 0, redSealSlots: 0, passiveTierTotal: 0, passivePulses: 0,
-    idleMs: 0, pacedMs: 0, peakAlive: 0, heldMs: 0,
+    idleMs: 0, pacedMs: 0, peakAlive: 0, heldMs: 0, damage: {},
   } as {
     voidedMilli: number; timeFullDantianMs: number; redCount: number; redTotalMs: number; wallLost: number;
     missedLockMs: number; interrupts: number; redSealSlots: number; passiveTierTotal: number; passivePulses: number;
     idleMs: number; pacedMs: number; peakAlive: number; heldMs: number;
+    /** 各来源实际打掉的血量（不计溢出），战后与结算的「谁在出力」读这里。 */
+    damage: Record<string, number>;
     /** 首局首场保底生效过。 */
     gateFloorHit?: boolean;
   };
   private readonly gateFloor: number;
+  /** 成套效果档位，开战时按盘面与奇珍定死。 */
+  readonly sets: Record<SetId, SetTier>;
+  /** 本场已亮过相的成套档（每档只提示一次）。 */
+  readonly setProcs: string[] = [];
+  private readonly setTally = { swordHits: 0, overflows: 0, blocks: 0, sealWave: -1 };
 
   constructor(spec: BattleSpec, setup: BattleSetup, readonly streams: RngStreams) {
     this.spec = spec;
     this.wheel = new Wheel(setup);
+    this.sets = setTiers(setup.noSets ? { arts: [], relics: [], mods: [] } : loadoutOf(this.wheel.slots, this.wheel.relics));
+    this.wheel.lossless = this.sets.flow >= 2;
     this.trackPearl();
     this.stats.redSealSlots = this.wheel.slots.filter(slot => this.wheel.kindOf(slot.index) === 'manual').length;
     this.gateMaxHp = setup.gateMaxHp ?? 100;
@@ -1245,6 +1260,7 @@ export class Battle {
       if (this.bellShields) this.bellShields--;
       else if (this.turtleShields) this.turtleShields--;
       this.events.push({ type: 'shield', remaining: this.shield });
+      this.setOnBlock(lane);
       const turtle = this.wheel.passiveOf('turtleShell');
       if (turtle && turtle.tier >= 5) {
         // 玄甲反震：护盾被击碎时，对这一路所有敌人反震。
@@ -1284,6 +1300,7 @@ export class Battle {
       }
       if (event.type === 'onCast' || event.type === 'onSwordVolley') this.castArtifact(event);
       if (event.type === 'onProjectileFire' && 'effect' in event) this.castEffect(event);
+      if (event.type === 'onOverflowPulse' && this.sets.flow) this.setOnOverflow();
     }
     this.resolvingCast = false;
     this.trackPearl();
@@ -1807,6 +1824,8 @@ export class Battle {
       Math.min(power, Math.max(0, enemy.hp - 1)) : power;
     if (armorBroken) enemy.armor = 0;
     if (this.dao) this.daoHit(enemy, damage);
+    const dealt = enemy.uid === this.dao?.steleUid ? damage : Math.min(damage, Math.max(0, enemy.hp));
+    if (dealt > 0) this.stats.damage[attack.src] = (this.stats.damage[attack.src] ?? 0) + dealt;
     enemy.hp -= damage;
     if (enemy.uid === this.dao?.steleUid) enemy.hp = enemy.maxHp;
     this.events.push({ type: 'hit', uid: enemy.uid, src: attack.src, damage, lane: enemy.lane, z: enemy.z, armorBroken,
@@ -1857,6 +1876,7 @@ export class Battle {
         this.launch(targets[1] ?? targets[0], pursuit);
       }
     }
+    this.setOnHit(enemy, attack, enemy.hp <= 0);
     const stacks = attack.thunder ? this.wheel.stacks('thunderCore') : 0;
     if (!stacks || attack.chainDepth >= P.MAX_CHAIN_DEPTH) return;
     const visited = this.arcHits.get(attack.originCausalId) ?? new Set<number>();
@@ -1902,6 +1922,82 @@ export class Battle {
       }
       this.events.push({ type: 'affixMend', uid, lane, z, healed });
     }
+  }
+
+  // ---------- 成套效果（套路表见 sets.ts） ----------
+
+  private setProc(set: SetId, tier: 2 | 3) {
+    const key = set + tier;
+    if (this.setProcs.includes(key)) return;
+    this.setProcs.push(key);
+    this.events.push({ type: 'setProc', set, tier });
+  }
+
+  private setOnHit(enemy: Enemy, attack: Attack, killed: boolean) {
+    const { sets } = this;
+    const cause = { originCausalId: attack.originCausalId, chainDepth: attack.chainDepth + 1 };
+    if (attack.chainDepth >= P.MAX_CHAIN_DEPTH) return;
+    if (sets.sword && SWORD_SOURCES.has(attack.src)) {
+      // 万剑流 2 件「追影」：剑系击杀，向下一只追出一剑。
+      const next = killed ? this.primary() : undefined;
+      if (next) {
+        this.setProc('sword', 2);
+        this.launch(next, { ...cause, src: 'setSword', power: SET_RULES.swordPursuit, armorBreak: 1 });
+      }
+      // 3 件「归宗」：每 12 次剑系命中，三柄剑雨分落。
+      if (sets.sword >= 3 && attack.src !== 'setSword' && ++this.setTally.swordHits % SET_RULES.swordRainEvery === 0) {
+        const targets = this.targetList();
+        if (targets.length) this.setProc('sword', 3);
+        for (let i = 0; i < 3 && targets.length; i++) {
+          this.launch(targets[i % targets.length], { ...cause, src: 'setSword', power: SET_RULES.swordRain, armorBreak: 1 });
+        }
+      }
+    }
+    if (sets.thunder && attack.thunder) {
+      // 连雷流 2 件「感电」：挨雷的敌人 2 秒内受伤 +20%。
+      if (!killed) enemy.shockUntil = Math.max(enemy.shockUntil, this.elapsedMs + SET_RULES.shockMs);
+      this.setProc('thunder', 2);
+      // 3 件「连雷」：每道雷再跳向一个别的目标。
+      if (sets.thunder >= 3 && attack.src !== 'setThunder' && attack.src !== 'thunderArc') {
+        const others = this.targetList().filter(other => other !== enemy);
+        const next = others.find(other => other.lane !== enemy.lane) ?? others[0];
+        if (next) {
+          this.setProc('thunder', 3);
+          this.hit(next, { ...attack, ...cause, src: 'setThunder', power: attack.power * SET_RULES.thunderJump });
+        }
+      }
+    }
+    if (sets.seal && attack.castKind && attack.castKind !== 'projection' && attack.src in ART &&
+        ART[attack.src as ArtId].kind === 'manual') {
+      // 重击流 2 件「破绽」：红封打中的敌人易伤 3 秒。
+      if (!killed) enemy.vulnerableUntil = Math.max(enemy.vulnerableUntil, this.elapsedMs + SET_RULES.sealVulnerableMs);
+      this.setProc('seal', 2);
+      // 3 件「余波」：红封击杀震出一圈余波（每次出手一圈）。
+      if (killed && sets.seal >= 3 && this.setTally.sealWave !== attack.originCausalId && this.enemies.length) {
+        this.setTally.sealWave = attack.originCausalId;
+        this.setProc('seal', 3);
+        this.sweep({ ...cause, src: 'setSeal', power: SET_RULES.sealWave, knock: .08, armorBreak: 1 });
+      }
+    }
+  }
+
+  private setOnOverflow() {
+    // 流转流 2 件「不漏」在拨盘内核里生效；3 件「灵潮」：每 6 次溢渡冲刷全场。
+    this.setProc('flow', 2);
+    if (this.sets.flow < 3 || ++this.setTally.overflows % SET_RULES.flowTideEvery || !this.enemies.length) return;
+    this.setProc('flow', 3);
+    this.sweep({ ...this.wheel.cause(), chainDepth: 1, src: 'setFlow', power: SET_RULES.flowTide, knock: .05 });
+  }
+
+  private setOnBlock(lane: number) {
+    if (!this.sets.guard) return;
+    // 守御流 2 件「反震」：护盾碎时震退并打伤这一路；3 件「回春」：每挡 3 次回 3 点门血。
+    this.setProc('guard', 2);
+    this.sweep({ ...this.wheel.cause(), chainDepth: 1, src: 'setGuard', power: SET_RULES.guardRecoil, knock: .1, armorBreak: 1 },
+      enemy => enemy.lane === lane);
+    if (this.sets.guard < 3 || ++this.setTally.blocks % SET_RULES.guardMendEvery) return;
+    this.setProc('guard', 3);
+    this.restoreGateHp(SET_RULES.guardMend);
   }
 
   private removeEnemy(enemy: Enemy) {

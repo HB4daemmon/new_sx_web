@@ -1301,6 +1301,10 @@ test('settlement at 393×659: three stats, one suggestion, a big replay button, 
     for (const gone of ['破封次数', '溢出灵力', '丹田绝技']) assert.ok(!view.words.includes(gone), gone);
     for (const kept of Object.values(COPY.ui.stats)) assert.ok(view.words.includes(kept), kept);
     assert.equal(view.sheet.unlocks.length, 5);
+    // 构筑称号与本趟出力条：没成套给提示语，出力来源写出名字和占比。
+    assert.equal(view.sheet.build, COPY.build.titleNone);
+    for (const shown of [view.sheet.build, COPY.build.hintNone, COPY.build.shareRun]) assert.ok(view.words.includes(shown), shown);
+    assert.ok(view.sheet.shares.length >= 1 && view.sheet.shares.every(name => view.words.some(text => text.startsWith(name + ' '))));
     assert.ok(view.words.some(text => text.startsWith('下一趟解锁：')));
     const again = view.buttons.find(b => b.id === 'again'), home = view.buttons.find(b => b.id === 'title');
     assert.ok(again.primary && !home.primary);
@@ -1320,11 +1324,11 @@ test('settlement at 393×659: three stats, one suggestion, a big replay button, 
       relics: [...ALL_UNLOCKS.relics], arts: [...ALL_UNLOCKS.arts], shortShare: true };
     for (const dao of [undefined, { start() {}, board() {} }]) {
       const big = draw(lost, dao);
-      assert.equal(big.sheet.unlocks.length, 19);
+      assert.equal(big.sheet.unlocks.length, 23);
       const more = big.words.find(text => /^等 \d+ 项$/.test(text));
       assert.ok(more, 'the overflow is counted, not cut off');
       const listed = big.sheet.unlocks.filter(name => big.words.includes(name)).length;
-      assert.equal(listed + Number(more.match(/\d+/)[0]), 19);
+      assert.equal(listed + Number(more.match(/\d+/)[0]), 23);
       assert.ok(listed >= 11 && listed <= 17, `${listed} cells in at most three rows`);
       const first = Math.min(...big.buttons.map(b => b.y));
       for (const text of big.texts) assert.ok(text.y + text.height * (1 - text.anchor.y) <= first + .5, text.text);

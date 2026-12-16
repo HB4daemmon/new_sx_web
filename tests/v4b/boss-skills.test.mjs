@@ -317,7 +317,7 @@ test('manual scaling: single heavy strike, cross-lane bolts, pearl freeze and di
 
 test('stamp buffs damage and inflow, heals and pushes nearby enemies, ladle splits and shields', () => {
   for (const n of [1, 2, 3]) {
-    const b = field([full('stamp', n), full('greatsword')], { gateHp: 20 });
+    const b = field([full('stamp', n), full('greatsword')], { gateHp: 20, noSets: true });
     const fox = b.spawn('fox', 1, .65, 5000);
     tap(b);
     const heal = STAMP_MEND.heal[n - 1], dmgBp = [2000, 2800, 3500][n - 1];

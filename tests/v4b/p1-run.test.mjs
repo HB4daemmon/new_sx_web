@@ -6,7 +6,7 @@ import { ART_IDS, BODY_IDS, MOD_IDS, REALM_IDS, RELIC_IDS } from '../../build/v4
 import { ART, RELIC } from '../../build/v4b/core/content.js';
 import { diagnose } from '../../build/v4b/core/diagnostics.js';
 import { battleSpec, createMap } from '../../build/v4b/core/map.js';
-import { drawLot, relicOffers } from '../../build/v4b/core/offers.js';
+import { drawLot, HIGH_RELICS, relicOffers } from '../../build/v4b/core/offers.js';
 import {
   ALL_UNLOCKS, createProfile, migrate, nextUnlocks, settleProfile, UNLOCK_QUEUE, unlocksThrough,
 } from '../../build/v4b/core/profile.js';
@@ -411,7 +411,9 @@ test('meta unlocks are spread over five settlements, and no earlier player loses
       run <= UNLOCK_QUEUE.length ? { ...got, arts: got.arts } : { arts: undefined });
     assert.equal(got.shortShare, run === 1);
   }
-  assert.deepEqual(sizes, [5, 4, 4, 3, 3, 0]);
+  assert.deepEqual(sizes, [5, 5, 5, 4, 4, 0]);
+  // 每件奇珍都排进了解锁队列或精英/坊市的高阶池，没有拿不到的。
+  for (const id of RELIC_IDS) assert.ok(ALL_UNLOCKS.relics.includes(id) || HIGH_RELICS.includes(id), id);
   assert.equal(nextUnlocks(profile), null);
   for (const key of ['lots', 'mods', 'relics']) {
     assert.deepEqual(new Set(profile[{ lots: 'unlockedOmens', mods: 'unlockedMods', relics: 'unlockedRelics' }[key]]),
@@ -611,9 +613,10 @@ test('normal node exit and next entry carry a full seal and earned embers, clear
 test('diagnoses exclude zero damage and unreachable sets, with a factual settlement fallback', () => {
   const noDamage = { node: 'n1_firstFight', elapsedMs: 1000, wallLost: 0, voidedMilli: 0,
     timeFullDantianMs: 0, redCount: 0, redTotalMs: 0, missedLockMs: 0, clouds: 0 };
-  assert.deepEqual(diagnose([noDamage], ['sword', 'sword'], ['splitSword'], ['prism']), []);
-  assert.deepEqual(diagnose([noDamage], ['sword'], ['splitSword', 'pierceFeather'], ['pierceFeather']), []);
-  assert.deepEqual(diagnose([noDamage], ['sword'], ['splitSword'], ['pierceFeather']),
+  // 主套路只有一件或已满三件都不提；恰好两件时提示再添一件。
+  assert.deepEqual(diagnose([noDamage], ['sword'], ['stoneLion']), []);
+  assert.deepEqual(diagnose([noDamage], ['sword'], ['splitSword', 'pierceFeather']), []);
+  assert.deepEqual(diagnose([noDamage], ['sword'], ['splitSword']),
     [{ id: 'nearSet', params: { have: 2, need: 1 } }]);
 
   const storage = memory();
@@ -922,10 +925,11 @@ test('slowRed counts carried seals and diagnoses omit values that round to zero'
   }
   assert.equal(battle.stats.redCount, 5);
   const report = { ...battle.stats, node: 'n1_firstFight', elapsedMs: battle.elapsedMs, clouds: 0 };
-  assert.deepEqual(diagnose([report], ['greatsword', 'stamp'], []), [{ id: 'slowRed', params: { count: 2, avgSec: 3 } }]);
+  assert.deepEqual(diagnose([report], ['greatsword', 'stamp'], []),
+    [{ id: 'slowRed', params: { count: 2, avgSec: 3 } }, { id: 'nearSet', params: { have: 2, need: 1 } }]);
   const tiny = { ...report, wallLost: 0.04, redCount: 1, redTotalMs: 10,
     voidedMilli: 1, timeFullDantianMs: 20, missedLockMs: 10 };
-  assert.deepEqual(diagnose([tiny], ['greatsword', 'stamp'], []), []);
+  assert.deepEqual(diagnose([tiny], ['greatsword'], [], [], 2), []);
 });
 
 test('the opening checkpoint tolerates a failing storage write and retries it later', () => {

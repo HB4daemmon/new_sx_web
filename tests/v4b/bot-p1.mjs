@@ -5,6 +5,8 @@ import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, tierOf, tierStep, wrapSlot } from '../../build/v4b/core/slots.js';
 import { ART } from '../../build/v4b/core/content.js';
 import { createProfile, unlocksThrough } from '../../build/v4b/core/profile.js';
+import { offerSet } from '../../build/v4b/core/offers.js';
+import { loadoutOf, mainSet } from '../../build/v4b/core/sets.js';
 
 function rotate(run, target) {
   if (!run.battle) return;
@@ -98,9 +100,14 @@ function wanted(run, free) {
   const usable = o => o.kind === 'art' && !o.upgrade && ART[o.id].kind !== 'manual' && !ART[o.id].conduit;
   const fire = list.findIndex(o => usable(o) && o.id === 'fire');
   const handsFree = fire >= 0 ? fire : list.findIndex(usable);
+  // 主套路的件排在升阶之后、其它奇珍之前。
+  const loadout = loadoutOf(run.state.slots, run.state.relics);
+  const main = mainSet(loadout);
+  const setPiece = main ? list.findIndex(o => offerSet(o, loadout, main.id)) : -1;
   return [equipped < 4 ? handsFree : -1, list.findIndex(o => o.kind === 'art' && o.upgrade),
-    equipped < 5 ? handsFree : -1, list.findIndex(o => o.kind === 'relic'),
-    ...(free ? [list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod')] : [])].find(i => i >= 0) ?? -1;
+    equipped < 5 ? handsFree : -1, setPiece, list.findIndex(o => o.kind === 'relic'),
+    ...(free ? [list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod'),
+      list.findIndex(o => o.kind === 'stones')] : [])].find(i => i >= 0) ?? -1;
 }
 
 /** 亮了就点：任何放得出的红封都点，绝技满了就放。 */
