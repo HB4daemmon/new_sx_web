@@ -372,11 +372,13 @@ test('⑦ 战间保留底势: peak 8 / 5 / 3 restarts the next battle at tier 5 
   assert.equal(passiveTierOf(resumed.state.slots[4]), 5);
 });
 
-test('⑦ passives move up front: three on a new profile, the other two after the first settlement', () => {
+test('⑦ passives move up front: three on a new profile, the other two on the second and third settlements', () => {
   const fresh = migrate({});
   assert.deepEqual(PASSIVES.filter(id => fresh.unlockedArtifacts.includes(id)), ['swordStele', 'thunderBanner', 'turtleShell']);
   const profile = migrate({});
-  assert.deepEqual(settleProfile(profile, false).arts, ['riverVase', 'sealStele']);
+  assert.equal(settleProfile(profile, false).arts, undefined);
+  assert.deepEqual(settleProfile(profile, false).arts, ['riverVase']);
+  assert.deepEqual(settleProfile(profile, false).arts, ['sealStele']);
   assert.equal(settleProfile(profile, false).arts, undefined);
   assert.ok(PASSIVES.every(id => profile.unlockedArtifacts.includes(id)));
   // Older saves past their first run gain every passive on migration.

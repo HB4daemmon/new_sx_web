@@ -6,7 +6,7 @@ const center = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const browser = await launch();
 try {
   const d = await makeDriver(browser, { width: 393, height: 659, dpr: 3 });
-  const { page, read, wait, load, press, tap, drag, rotate, advance, speed, open } = d;
+  const { page, read, wait, load, press, tap, drag, rotate, advance, speed, open, begin } = d;
   // Exercise the native-label path with real touch events. A browser test cannot verify a physical tick.
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'vibrate', { value: undefined });
@@ -25,8 +25,7 @@ try {
   assert.equal((await read()).layout.resolution, 2);
   assert.equal(await page.locator('canvas').evaluate(canvas => canvas.width), 786);
   await press('back');
-  await press('start');
-  await wait('map');
+  await begin();
 
   // Tune uses one staged order across the list and wheel. Restore discards changes.
   await press('tune');
@@ -36,7 +35,7 @@ try {
   const [a, b, c] = original.layout.tuneRows;
   await tap(center(a));
   assert.equal((await read()).layout.tuneSelected, a.index);
-  await tap((await read()).layout.slots.find(slot => slot.index === b.index));
+  await tap(center(b)); // the loadout page lists the five slots as rows; the wheel is not drawn there
   let next = await read();
   assert.deepEqual(order(next.layout).slice(0, 2), [b.art, a.art]);
   assert.equal(next.state.commandCount, original.state.commandCount, 'preview never checkpoints');

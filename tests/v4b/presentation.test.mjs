@@ -5,9 +5,12 @@ import { ART_IDS, MOD_IDS } from '../../build/v4b/core/ids.js';
 import { Battle } from '../../build/v4b/core/battle.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
-import { createSlots, tierStep } from '../../build/v4b/core/slots.js';
+import { createSlots, slotCap, tierStep, WHEEL_PHYSICS } from '../../build/v4b/core/slots.js';
+import { ALL_UNLOCKS, createProfile, settleProfile } from '../../build/v4b/core/profile.js';
+import { battleHelp, hasRotated, isOpeningLesson, swipeDemo } from '../../build/v4b/game/onboarding.js';
+import { cloudsMatter, settlementScreen, starterScreen } from '../../build/v4b/game/screens.js';
 import { WheelGesture, turnTo } from '../../build/v4b/game/gesture.js';
-import { bossCastBar, card, cardDetailRect, tierRing, tierTrack } from '../../build/v4b/game/components/index.js';
+import { bossCastBar, card, cardDetailRect, tierRing, tierTrack, useMaterials } from '../../build/v4b/game/components/index.js';
 import { artBook, artEntry, bagEntry, bagTray, offerEntry, tuneLayout, tuneRows, ultEntry } from '../../build/v4b/game/loadout.js';
 import { WheelView } from '../../build/v4b/game/wheel.js';
 import { COPY, honeEffect, offerFace, resonance, slotEffect, starterFace, ultFace } from '../../build/v4b/game/copy.js';
@@ -1045,4 +1048,166 @@ test('rune shields stay a compact row of clay beads without an orbit or a frame'
     assert.ok(g.context.instructions.every(i => i.action === 'fill'));
   }
   g.destroy();
+});
+
+function startedRun(profile) {
+  const run = new Run(7, { profile });
+  if (run.state.phase === 'lot') assert.ok(run.apply({ op: 'draw_lot' }));
+  assert.ok(run.apply({ op: 'choose_starter', art: 'sword' }));
+  assert.ok(run.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
+  return run;
+}
+
+test('the first fight teaches in order: turn the wheel, then the red seal, then the dantian', () => {
+  const hints = COPY.hints;
+  const run = startedRun();
+  const wheel = run.battle.wheel;
+  const red = wheel.slots.find(slot => slot.art === 'greatsword');
+  assert.ok(isOpeningLesson(run));
+  assert.equal(battleHelp(run, 1), '', 'the opening banner owns the first seconds');
+  assert.equal(battleHelp(run, 3), hints.rotate);
+  // A full seal and a full dantian still wait behind the first turn of the wheel.
+  red.chargeMilli = slotCap(red);
+  wheel.dantianMilli = WHEEL_PHYSICS.DANTIAN_CAP;
+  assert.ok(wheel.canRelease(red.index));
+  assert.equal(battleHelp(run, 30), hints.rotate);
+  assert.ok(run.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: (wheel.top + 1) % 5 }));
+  assert.ok(hasRotated(run));
+  assert.equal(battleHelp(run, 30), wheel.canUseUltimate ? hints.dantian : hints.manual);
+  wheel.dantianMilli = 0;
+  assert.equal(battleHelp(run, 30), hints.manual);
+  red.chargeMilli = 0;
+  assert.equal(battleHelp(run, 5), hints.sanxiuDraw);
+  assert.equal(battleHelp(run, 30), '');
+
+  // From the second run on the entry-level lines never show, turned or not.
+  const profile = createProfile();
+  settleProfile(profile, false);
+  const veteran = startedRun(profile);
+  assert.ok(!isOpeningLesson(veteran));
+  for (const clock of [3, 8, 14, 30]) assert.equal(battleHelp(veteran, clock), '');
+  const seal = veteran.battle.wheel.slots.find(slot => slot.art === 'greatsword');
+  seal.chargeMilli = slotCap(seal);
+  assert.equal(battleHelp(veteran, 3), hints.manual);
+});
+
+test('the thumb-swipe demo is flat clay dots on the outer teeth and leaves with the first turn', () => {
+  const layer = new Container();
+  const L = portrait.layout, center = { x: L.cx, y: L.wheelY };
+  for (const clock of [0, .4, .9, 1.4, 7]) {
+    swipeDemo(layer, true, center, L, clock);
+    assert.equal(layer.children.length, 1);
+    const g = layer.children[0];
+    assert.ok(g.context.instructions.every(i => i.action === 'fill'), 'no outline strokes');
+    const b = g.getLocalBounds();
+    const reach = L.ringR + L.slotR + 16;
+    assert.ok(b.maxX - center.x <= reach && center.y - b.minY <= reach && b.maxY <= center.y && b.minX >= center.x - 16,
+      'stays on the upper-right rim of the wheel');
+  }
+  swipeDemo(layer, false, center, L, 2);
+  assert.equal(layer.children.length, 0);
+});
+
+test('settlement at 393×659: three stats, one suggestion, a big replay button, and nothing under the buttons', () => {
+  const adapter = mockTextMetrics();
+  const atlas = { get: () => Texture.WHITE };
+  const draw = (run, dao) => {
+    const root = new Container(), buttons = [];
+    const sheet = settlementScreen(root, atlas, portrait, run, { kills: 12, combo: 5, casts: 2, dantian: 1 },
+      (id, title, rect, _action, primary = true) => buttons.push({ id, title, primary, ...rect }), () => {}, () => {}, dao);
+    const texts = [];
+    const walk = node => { if (typeof node.text === 'string') texts.push(node); node.children?.forEach(walk); };
+    walk(root);
+    return { sheet, buttons, texts, words: texts.map(t => t.text) };
+  };
+  try {
+    const lost = new Run(4);
+    assert.ok(lost.apply({ op: 'choose_starter', art: 'sword' }));
+    assert.ok(lost.apply({ op: 'choose_node', targetNodeId: 'n1_firstFight' }));
+    lost.step(70);
+    assert.equal(lost.state.settlement.won, false);
+    const view = draw(lost);
+    assert.equal(view.sheet.diagnoses.length, 1);
+    assert.ok(lost.state.settlement.diagnoses.length > 1, 'the kernel still reports every diagnosis');
+    assert.ok(view.words.includes(view.sheet.diagnoses[0]));
+    assert.ok(view.words.includes('止步第一幕第 1 步 · 距首领 3 步'));
+    assert.doesNotMatch(view.sheet.diagnoses[0], /\s/, 'no space for the wrap to break a number off at');
+    for (const gone of ['破封次数', '溢出灵力', '丹田绝技']) assert.ok(!view.words.includes(gone), gone);
+    for (const kept of Object.values(COPY.ui.stats)) assert.ok(view.words.includes(kept), kept);
+    assert.equal(view.sheet.unlocks.length, 5);
+    assert.ok(view.words.some(text => text.startsWith('下一趟解锁：')));
+    const again = view.buttons.find(b => b.id === 'again'), home = view.buttons.find(b => b.id === 'title');
+    assert.ok(again.primary && !home.primary);
+    assert.ok(again.w > home.w * 2 && again.h > home.h && again.h >= 50);
+    const top = Math.min(...view.buttons.map(b => b.y));
+    for (const text of view.texts) {
+      const bottom = text.y + text.height * (1 - text.anchor.y);
+      assert.ok(bottom <= top + .5, `"${text.text}" ends at ${bottom}, buttons start at ${top}`);
+    }
+    for (const b of view.buttons) {
+      assert.ok(b.h >= 44 && b.x >= portrait.safe.x && b.x + b.w <= portrait.safe.x + portrait.safe.w + .1 &&
+        b.y + b.h <= portrait.safe.y + portrait.safe.h + .1, b.id);
+    }
+
+    // A legacy-sized batch (every unlock at once) is listed in three rows at most, with the rest counted.
+    lost.state.settlement.unlocks = { lots: [...ALL_UNLOCKS.lots], mods: [...ALL_UNLOCKS.mods],
+      relics: [...ALL_UNLOCKS.relics], arts: [...ALL_UNLOCKS.arts], shortShare: true };
+    for (const dao of [undefined, { start() {}, board() {} }]) {
+      const big = draw(lost, dao);
+      assert.equal(big.sheet.unlocks.length, 19);
+      const more = big.words.find(text => /^等 \d+ 项$/.test(text));
+      assert.ok(more, 'the overflow is counted, not cut off');
+      const listed = big.sheet.unlocks.filter(name => big.words.includes(name)).length;
+      assert.equal(listed + Number(more.match(/\d+/)[0]), 19);
+      assert.ok(listed >= 11 && listed <= 17, `${listed} cells in at most three rows`);
+      const first = Math.min(...big.buttons.map(b => b.y));
+      for (const text of big.texts) assert.ok(text.y + text.height * (1 - text.anchor.y) <= first + .5, text.text);
+    }
+  } finally { DOMAdapter.set(adapter); }
+});
+
+test('the starter picker drops the identical tier-cap tag and shows the drawn lot from run two', () => {
+  const adapter = mockTextMetrics();
+  useMaterials({ get: () => Texture.WHITE });
+  try {
+    for (const art of ['sword', 'fire', 'bell']) assert.equal(starterFace(art).copy.tag, undefined);
+    const words = run => {
+      const root = new Container(), texts = [];
+      const view = starterScreen(root, { get: () => Texture.WHITE }, portrait, run, 'sword');
+      const walk = node => { if (typeof node.text === 'string') texts.push(node.text); node.children?.forEach(walk); };
+      walk(root);
+      for (const item of view.items) {
+        assert.ok(item.rect.y + item.rect.h + 46 + 50 <= portrait.bottom + .5, 'the confirm button fits under the cards');
+      }
+      return { texts, view };
+    };
+    const first = words(new Run(7));
+    assert.equal(first.view.motion, undefined);
+    assert.ok(!first.texts.some(text => text.includes('品阶上限') || text.includes(COPY.ui.lotDrawn)));
+    const profile = createProfile();
+    settleProfile(profile, false);
+    const second = new Run(7, { profile });
+    assert.ok(second.apply({ op: 'draw_lot' }));
+    const shown = words(second);
+    const lot = COPY.lots[second.state.omenId];
+    assert.ok(shown.texts.includes(`${COPY.ui.lotDrawn} · ${lot.name}`) && shown.texts.includes(lot.desc));
+    for (const t of [0, .2, .4, 2]) shown.view.motion(t);
+  } finally {
+    useMaterials(undefined);
+    DOMAdapter.set(adapter);
+  }
+});
+
+test('first-run map hides the tribulation clouds until act three or a pact changes them', () => {
+  const run = new Run(7);
+  assert.equal(cloudsMatter(run), false);
+  run.state.worldState.tribulationClouds++;
+  assert.equal(cloudsMatter(run), true);
+  run.state.worldState.tribulationClouds--;
+  run.state.actIndex = 3;
+  assert.equal(cloudsMatter(run), true);
+  const profile = createProfile();
+  settleProfile(profile, false);
+  assert.equal(cloudsMatter(new Run(7, { profile })), true);
+  for (const id of ['n1_firstFight', 'n1_batRaid']) assert.doesNotMatch(COPY.nodes[id].intro, /可选/);
 });

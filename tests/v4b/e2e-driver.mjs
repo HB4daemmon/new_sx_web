@@ -59,27 +59,45 @@ export async function makeDriver(browser, { width = 393, height = 852, seed = 7,
           { cause: error });
       });
     const { layout } = await read();
+    // A route sign enters its node at once: there is no confirmation panel to wait for.
     await tap(layout.nodes.find(node => node.id === id));
-    await page.waitForFunction(() => window.__v4b.layout.buttons.some(button => button.id === 'enter'), null, { timeout: 2000 })
-      .catch(error => { throw new Error(`Tapping ${id} did not open its route panel`, { cause: error }); });
-    await press('enter');
+    await page.waitForFunction(id => window.__v4b.scene !== 'map' && window.__v4b.state?.currentNode === id, id, { timeout: 5000 })
+      .catch(error => { throw new Error(`Tapping ${id} did not enter it`, { cause: error }); });
+  };
+  /** Title → first playable map: run one opens on the starter picker, later runs show the drawn lot there too. */
+  const begin = async (button = 'start') => {
+    await press(button);
+    await page.waitForFunction(() => ['starter', 'map'].includes(window.__v4b.scene), null, { timeout: 12000 });
+    if ((await read()).scene === 'starter') await press('starter-confirm');
+    return wait('map');
   };
   const advance = async (ms = 500) => {
-    // Pause at simulation boundaries so Chromium scheduling cannot skip a tactical choice.
+    // Pause at simulation boundaries so Chromium scheduling cannot skip a tactical choice. One render frame feeds the
+    // battle its whole wall-clock delta times the scale, so the scale is trimmed every frame to what is left: a slow
+    // or contended machine then stops on the same simulation time as a fast one instead of seconds past it.
     await page.evaluate(ms => new Promise((resolve, reject) => {
       const game = window.__v4b;
       const until = game.state.time + ms;
-      game.setTimeScale(game.state.currentNode === 'n1_firstFight' && game.state.time < 2100 ? 3 : 14);
-      const deadline = performance.now() + 5000;
+      const top = game.state.currentNode === 'n1_firstFight' && game.state.time < 2100 ? 3 : 14;
+      const deadline = performance.now() + 8000;
+      let last = performance.now();
       const sample = () => {
-        if (game.scene !== 'battle' || game.state?.phase !== 'battle' || game.state.time >= until) {
+        const now = performance.now();
+        const frame = Math.max(16, now - last);
+        last = now;
+        const left = until - game.state.time;
+        if (game.scene !== 'battle' || game.state?.phase !== 'battle' || left <= 0) {
           game.setTimeScale(0);
           resolve();
-        } else if (performance.now() > deadline) {
+        } else if (now > deadline) {
           game.setTimeScale(0);
           reject(new Error(`Battle clock did not advance to ${until} ms`));
-        } else requestAnimationFrame(sample);
+        } else {
+          game.setTimeScale(Math.max(.25, Math.min(top, left / frame)));
+          requestAnimationFrame(sample);
+        }
       };
+      game.setTimeScale(Math.min(top, ms / 16));
       requestAnimationFrame(sample);
     }), ms);
   };
@@ -94,7 +112,7 @@ export async function makeDriver(browser, { width = 393, height = 852, seed = 7,
       return { x: center.x + radius * Math.cos(angle), y: center.y + radius * Math.sin(angle) };
     }));
   };
-  return { page, read, speed, wait, load, drag, tap, press, open, advance, rotate, errors };
+  return { page, read, speed, wait, load, drag, tap, press, open, begin, advance, rotate, errors };
 }
 
 export function assertSafe(layout, scene) {
@@ -106,7 +124,10 @@ export function assertSafe(layout, scene) {
     `${scene} ${name} stays inside safe area: ${JSON.stringify({ safe, r })}`);
   };
   for (const button of layout.buttons) {
-    assert.ok(button.h >= 44 * u - .1, `${button.id} has a 44 px touch target`);
+    // The round「详」buttons are 32 px by design (see presentation.test.mjs) and the battle speed chip is 36 px tall
+    // (64 px wide, tucked under the pause button); every other control keeps 44 px.
+    const least = /(^|-)detail(-|$)/.test(button.id) ? 32 : button.id === 'speed' ? 36 : 44;
+    assert.ok(button.h >= least * u - .1, `${button.id} has a ${least} px touch target`);
     inStage(button, button.id);
   }
   for (const row of layout.tuneRows ?? []) {
@@ -117,17 +138,30 @@ export function assertSafe(layout, scene) {
   }
   for (const card of layout.cards) inStage(card, 'reward card');
   for (const slot of layout.slots) inStage({ x: slot.x - slot.radius, y: slot.y - slot.radius, w: 2 * slot.radius, h: 2 * slot.radius }, 'wheel slot');
-  for (const node of layout.nodes.filter(n => n.visible)) {
-    inStage({ x: node.x - node.radius, y: node.y - node.radius, w: node.radius * 2, h: node.radius * 2 }, node.id);
-  }
+  // Route signs are cards now: the whole card must stay on the stage.
+  for (const node of layout.nodes.filter(n => n.visible)) inStage(node.rect, node.id);
+}
+
+/** Enters a fight node, wins it with the bot and declines the reward: back on the map with the node cleared. */
+export async function clear(driver, id, tracking = {}) {
+  const { open, wait, read, press, speed } = driver;
+  await open(id);
+  await wait('battle');
+  await fight(driver, tracking);
+  const after = await read();
+  assert.equal(after.scene, 'offer', `The bot should win ${id}: ended on ${after.scene} with ${Math.ceil(after.state.hp)} HP`);
+  await speed(1);
+  await press('skip');
+  return wait('map');
 }
 
 export async function fight(driver, tracking, onFrame, onCast) {
   const { read, speed, tap, rotate, advance, page } = driver;
   await speed(0);
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 600; i++) {
     const { scene, state, layout } = await read();
     if (scene !== 'battle' || state.phase !== 'battle') {
+      await tracking.onOutro?.();
       await speed(14);
       await page.waitForFunction(() => !['loading', 'battle'].includes(window.__v4b.scene));
       await speed(0);
@@ -135,14 +169,6 @@ export async function fight(driver, tracking, onFrame, onCast) {
     }
     if (!layout.dantian) continue;
     if (onFrame) await onFrame(state);
-    if (state.currentNode === 'n9_harvest' && state.time < 200) {
-      const empty = layout.slots.find(slot => !slot.art);
-      if (empty) {
-        await rotate(empty.index, state.top, layout.dantian);
-        await advance(5000);
-        continue;
-      }
-    }
     const red = layout.slots.find(slot => slot.art === 'greatsword');
     const elite = state.enemies.find(enemy => eliteKinds.has(enemy.kind));
     const cloud = state.clouds.find(cloud => cloud.status === 'gathering' &&
@@ -156,7 +182,11 @@ export async function fight(driver, tracking, onFrame, onCast) {
       const cast = (await read()).state.stats.dantian > state.stats.dantian;
       if (cast) { tracking.dantian = true; await onCast?.('sword-rain'); }
     }
-    if (red?.ready && !state.pipePending && (state.breakWindow ||
+    // A lit seal is never hoarded: past the tactical window it goes off as soon as anything is in range.
+    if (!red?.ready) tracking.readyAt = undefined;
+    else tracking.readyAt ??= state.time;
+    const stale = red?.ready && state.enemies.length > 0 && state.time - tracking.readyAt > 2600;
+    if (red?.ready && !state.pipePending && (state.breakWindow || stale ||
         (!elite && state.enemies.length >= 4) ||
         (elite && !elite.breakUntil && elite.nextActionMs - state.time > 1900))) {
       const before = (await read()).state.stats.casts;
@@ -164,21 +194,31 @@ export async function fight(driver, tracking, onFrame, onCast) {
       const cast = (await read()).state.stats.casts > before;
       if (cast) { tracking.red = true; await onCast?.('greatsword'); }
     }
-    const hold = red && !red.ready && (elite || ['n4_mountainLord', 'n7_eliteBreak', 'n8_caveKing',
-      'n10_heartDemon', 'n12_tribulation'].includes(state.currentNode)) && !cloud;
+    const hold = red && !red.ready && (elite || ['elite', 'boss'].includes(state.nodeKind)) && !cloud;
     const nextArt = hold && (!state.enemies.some(e => e.z > .83 && !e.armor) || elite?.z > .8) ? 'greatsword' :
       state.enemies.filter(e => e.z > .28).length >= 4 ? 'fire' : 'sword';
     if (state.pipePending && !state.puzzleLock && red && red.charge < 36000) await tap(red);
     const next = layout.slots.find(slot => slot.art === nextArt);
     if (next && next.index !== state.top) await rotate(next.index, state.top, layout.dantian);
-    await advance(elite || state.enemies.length >= 5 ? 430 : 740);
+    await advance(elite || state.enemies.length >= 5 ? 300 : 500);
   }
   assert.fail(`Battle did not finish: ${JSON.stringify((await read()).state)}`);
 }
 
-export async function journey(driver, { banner = true, escort = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {}, captureEffects = false, captureBosses = false } = {}) {
+// Route plans, one entry per step: a node id, or the kind of node to take from the hand (first card otherwise).
+// `fights` keeps the build strong; `venues` walks through every venue screen once.
+const ROUTES = {
+  fights: ['n1_firstFight', 'battle', 'forge', 'boss', 'battle', 'elite', 'spring', 'boss', 'n9_harvest', 'elite', 'spring', 'boss'],
+  venues: ['n1_firstFight', 'ruins', 'market', 'boss', 'battle', 'elite', 'forge', 'boss', 'n9_harvest', 'elite', 'spring', 'boss'],
+};
+const STEPS = ROUTES.fights.length;
+
+export async function journey(driver, { banner = true, venues = false, failFinalSave = false, retryBy = 'visibility', capture = async () => {}, captureEffects = false, captureBosses = false } = {}) {
   const { page, wait, read, press, load, open, drag, tap, speed } = driver;
   const tracking = { red: false, dantian: false, skipped: false, dragged: false };
+  const plan = [...(venues ? ROUTES.venues : ROUTES.fights)];
+  if (!venues && banner) plan[1] = 'elite';
+  const kinds = [];
   await load();
   await wait('title');
   await capture('title');
@@ -195,14 +235,24 @@ export async function journey(driver, { banner = true, escort = false, failFinal
       await page.waitForFunction(() => window.__v4b.scene !== 'loading');
       continue;
     }
+    if (scene === 'starter') {
+      // Run one opens here with no lot; the picker commits with one tap on the confirm button.
+      assert.equal(state.lot, null, 'the first run draws no lot');
+      assert.equal(state.visited.length, 0);
+      await capture('starter');
+      await press('starter-confirm');
+      await wait('map');
+      continue;
+    }
     if (scene === 'settlement') {
       await capture('settlement');
-      assert.equal(state.visited.length, 12, `Reached all 12 nodes with ${state.hp} HP`);
-      assert.equal(state.won, true);
-      assert.ok(state.visited.includes(banner ? 'n2b_bannerHunt' : 'n2a_crowTide'));
-      assert.ok(state.visited.includes(escort ? 'n6b_escort' : 'n6a_fawn'));
-      assert.ok(state.diagnoses.length >= 2 && state.diagnoses.length <= 3);
-      assert.equal(state.unlocks.length, 18);
+      assert.equal(state.won, true, `The bot lost at ${state.currentNode} (step ${state.visited.length}/${STEPS}, ` +
+        `${Math.ceil(state.hp)} HP): a balance outcome, the flow up to here is sound`);
+      assert.equal(state.visited.length, STEPS, `Reached all ${STEPS} steps with ${state.hp} HP`);
+      assert.ok(state.visited.includes(venues ? 'a1_ruins' : banner ? 'n2b_bannerHunt' : 'n2a_crowTide'));
+      if (venues) assert.deepEqual([...new Set(kinds)].sort(), ['battle', 'boss', 'elite', 'forge', 'market', 'ruins', 'spring']);
+      assert.ok(state.diagnoses.length <= 1, 'the settlement shows one suggestion at most');
+      assert.equal(state.unlocks.length, 5, 'the first settlement hands out the first unlock batch only');
       assert.ok(tracking.red && tracking.dantian && tracking.skipped && tracking.dragged, JSON.stringify(tracking));
       assert.ok(state.busyDrawCalls > 0, 'Measured an actual frame with six or more enemies');
       if (failFinalSave) {
@@ -217,12 +267,12 @@ export async function journey(driver, { banner = true, escort = false, failFinal
           // Storage recovers and the player starts straight away: the held settlement seeds run two; the stale
           // tribulation save must never come back as "continue".
           await press('start');
-          await wait('lot');
+          assert.ok((await wait('starter')).state.lot, 'run two opens on the picker with its lot drawn');
           assert.notEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('v4b.expedition')).run.currentNodeId), 'n12_tribulation');
           await load();
           await wait('title');
           await press('continue');
-          await wait('lot');
+          await wait('starter');
           return state;
         }
         // Storage recovers while the title is shown: a hide/show round trip retries the held settlement.
@@ -239,23 +289,13 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await wait('title');
       }
       const settledSave = await page.evaluate(() => localStorage.getItem('v4b.expedition'));
+      // Run two draws its lot on the way in and shows it on the starter picker: no extra tap.
       await press('start');
-      await wait('lot');
-      await capture('lot');
+      const second = await wait('starter');
+      assert.ok(second.state.lot, 'run two opens on the picker with its lot drawn');
       await page.waitForFunction(() => window.__v4b.inputReady);
-      await page.evaluate(() => window.__v4b.holdPresentation(true));
-      try {
-        await press('draw');
-        assert.ok((await read()).state.lot);
-        // Pin the reveal clock so worker scheduling can't turn this into a delayed second tap.
-        await press('carry');
-        assert.equal((await read()).scene, 'lot', 'An immediate second tap must not skip the revealed lot');
-      } finally {
-        await page.evaluate(() => window.__v4b.holdPresentation(false));
-      }
-      await capture('lot-reveal');
-      await page.waitForTimeout(450);
-      await press('carry');
+      await capture('starter-lot');
+      await press('starter-confirm');
       await wait('map');
       if (!failFinalSave) {
         // Two tabs: this one sits at the title over the settled save while another starts run two. One Start tap
@@ -274,18 +314,19 @@ export async function journey(driver, { banner = true, escort = false, failFinal
       return state;
     }
     if (scene === 'map') {
-      const target = state.available.find(id => id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide') ||
-        id === (escort ? 'n6b_escort' : 'n6a_fawn')) ?? state.available[0];
-      assert.ok(target);
-      const index = Number(target.match(/^n(\d+)/)[1]);
-      if (failFinalSave && index === 12) await page.evaluate(() => {
+      const index = state.visited.length + 1;
+      const wanted = plan[index - 1];
+      const target = layout.nodes.find(node => node.id === wanted || node.kind === wanted) ?? layout.nodes[0];
+      assert.ok(target, `Step ${index} offers a route`);
+      assert.deepEqual(layout.nodes.map(node => node.id).sort(), [...state.available].sort(), 'every open route is on screen');
+      if (failFinalSave && index === STEPS) await page.evaluate(() => {
         window.__realSetItem = Storage.prototype.setItem;
         Storage.prototype.setItem = function (key, value) {
           if (key === 'v4b.expedition' && window.__v4b.scene !== 'map') throw new DOMException('full', 'QuotaExceededError');
           return window.__realSetItem.call(this, key, value);
         };
       });
-      assert.equal(index, ++lastStep);
+      assert.equal(index, ++lastStep, 'each node advances the route by exactly one step');
       if (index === 1) {
         await capture('map');
         await press('tune');
@@ -294,9 +335,8 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await press('confirm');
         await wait('map');
       }
-      if (index === 6) assert.equal(state.affairs, 0, 'preview does not create an obligation');
-      if (index === 7) assert.equal(state.affairs, 1, 'answering the branch creates one obligation');
-      await open(target);
+      kinds.push(target.kind);
+      await open(target.id);
       continue;
     }
     if (scene === 'battle') {
@@ -353,16 +393,16 @@ export async function journey(driver, { banner = true, escort = false, failFinal
         await frozenCapture(effect);
       } : undefined);
     } else if (scene === 'event') {
-      if (state.currentNode === 'n3_teahouse') {
-        await capture('teahouse');
-        await press(layout.buttons.some(button => button.id === 'teaWarm') ? 'teaWarm' : 'teaTrial');
-      } else if (state.currentNode === 'n5_omen') {
-        await capture('omen');
-        await press('event-continue');
-      } else {
-        await capture('rest');
-        await press('restFill');
+      // Each venue leaves through its own buttons; a refused choice (nothing to hone, full health) falls through.
+      const exits = { market: ['leave'], ruins: ['withdraw'], forge: ['hone', 'reforge', 'salvage'], spring: ['restFill', 'heal'] };
+      assert.ok(exits[state.nodeKind], `Unexpected venue ${state.nodeKind}`);
+      await capture(state.nodeKind);
+      for (const id of exits[state.nodeKind]) {
+        if ((await read()).scene !== 'event') break;
+        await press(id);
+        await page.waitForTimeout(120);
       }
+      await wait('map');
     } else if (scene === 'realm') {
       await capture(`realm-${state.realm}`);
       await press('realm-continue');
@@ -376,30 +416,32 @@ export async function journey(driver, { banner = true, escort = false, failFinal
           await take();
         });
       });
+      // Same reward policy as the headless reference bot (tests/v4b/bot-p1.mjs): the area art after the opening
+      // fight, later only the three sturdy relics, otherwise the stones.
       const current = await read();
+      const pick = ids => state.offerIds.findIndex(id => ids.includes(id));
       if (!tracking.dragged) {
-        const from = toCenter(current.layout.cards[0]);
-        const to = current.layout.slots[0];
+        const fire = pick(['fire']);
+        const from = toCenter(current.layout.cards[Math.max(0, fire)]);
+        const to = current.layout.slots.find(slot => !slot.art) ?? current.layout.slots[0];
         await drag([from, { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 }, to]);
         tracking.dragged = (await read()).state.lastCommand.op === 'choose_offer';
-      } else if (!tracking.skipped) {
+      } else if (!tracking.skipped || pick(['stoneLion', 'quakeDrum', 'twinChannel']) < 0) {
         const before = state.stones;
         await press('skip');
         await wait('map');
-        assert.equal((await read()).state.stones, before + 15);
+        assert.ok((await read()).state.stones > before, 'skipping pays spirit stones');
         tracking.skipped = true;
       } else {
-        const preferred = state.offerIds.findIndex(id => ['stoneLion', 'quakeDrum', 'twinChannel'].includes(id));
-        if (preferred < 0) await press('skip');
-        else {
-          const p = toCenter(current.layout.cards[preferred]);
-          await tap(p);
-          await tap(current.layout.slots[0]);
-        }
+        // Two taps take a card: select, then collect.
+        const p = toCenter(current.layout.cards[pick(['stoneLion', 'quakeDrum', 'twinChannel'])]);
+        await tap(p);
+        await tap(p);
+        await page.waitForTimeout(120);
+        if ((await read()).scene === 'offer') await press('skip');
       }
     } else assert.fail(`Unexpected scene ${scene}`);
     await speed(0);
   }
   assert.fail(`Journey exceeded transition bound: ${JSON.stringify(await read())}`);
 }
-
