@@ -494,14 +494,16 @@ export class Battle {
   get cloudsRemaining() { return this.clouds.filter(cloud => cloud.status === 'gathering').length; }
 
   private trackPearl() {
-    if ((this.wheel.ultId === 'guiyuan' || (this.wheel.ultId === 'qinglian' && this.wheel.bodyId === 'sanxiu')) && this.wheel.dantianTotalMilli >= P.DANTIAN_CAP) {
+    if (this.wheel.guardReady) {
       this.fullSinceMs ??= this.elapsedMs;
     } else this.fullSinceMs = null;
   }
 
   get guardRemainingMs() {
-    return this.fullSinceMs === null || this.wheel.puzzleLockActive ? null :
-      Math.max(0, P.DANTIAN_GUARD_MS - (this.elapsedMs - this.fullSinceMs));
+    if (this.fullSinceMs === null || this.wheel.puzzleLockActive) return null;
+    // 雷劲没攒满时只在险情下代劈，不因为「亮了四秒」提前放掉。
+    if (this.wheel.usesMomentum && this.wheel.leiguMomentum < P.LEIGU_MOMENTUM_CAP) return P.DANTIAN_GUARD_MS;
+    return Math.max(0, P.DANTIAN_GUARD_MS - (this.elapsedMs - this.fullSinceMs));
   }
 
   private inGateRange(enemy: Enemy) {
@@ -1467,8 +1469,14 @@ export class Battle {
         this.thunder({ ...attack, power: 64, armorBreak: 1, ...zone }, count, { lane: slotIdx % 3 });
         break;
       case 'zixiao': {
-        this.timeStopUntil = this.elapsedMs + (this.wheel.usesMomentum ? 1500 : 2500);
+        // 雷骨按层数定身（满十五层 1.2 秒），零敲碎打换不来长定身。
+        this.timeStopUntil = this.elapsedMs + (this.wheel.usesMomentum ? P.LEIGU_STOP_MS_PER_LAYER * count : 2500);
         this.events.push({ type: 'dantianDomain', ult: effect, untilMs: this.timeStopUntil });
+        // 雷骨每层一道连锁雷：先劈读条和逼近阵门的，再轮到其余。
+        if (this.wheel.usesMomentum) {
+          this.thunder({ ...attack, power: P.LEIGU_STRIKE_POWER, armorBreak: 2, ...zone }, count, { chain: true });
+          break;
+        }
         let target: Enemy | undefined;
         for (let i = 0; i < count; i++) {
           if (!target || target.hp <= 0) {
@@ -1601,10 +1609,9 @@ export class Battle {
       case 'jiuzhuan': {
         const victims = this.enemies.filter(enemy => !isBoss(enemy.kind) && !enemy.hidden && enemy.uid !== this.dao?.steleUid)
           .sort((a, b) => a.hp - b.hp || a.uid - b.uid).slice(0, 3);
-        for (const victim of victims) {
-          this.hit(victim, { ...attack, power: victim.hp });
-          this.addShield(1);
-        }
+        for (const victim of victims) this.hit(victim, { ...attack, power: victim.hp });
+        // 开炉只结一层护盾：药童的灵珠照常聚满，一炉三层会让阵门打不穿。
+        if (victims.length) this.addShield(1);
         break;
       }
       case 'thunderArc':

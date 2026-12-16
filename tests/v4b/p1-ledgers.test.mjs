@@ -15,11 +15,11 @@ const close = (ledger, expected) => {
 
 test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retaining the other pill', () => {
   const wheel = new Wheel({
-    realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: 1, idealOverflow: true,
+    realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: 1, idealOverflow: true, dantianMilli: 36_000,
     slots: [slot('sword', 36_000, 'wellspring'), slot('greatsword', 24_000), {}, {}, slot('ladle', 24_000)],
     relics: { volley: 1, quakeDrum: 1 },
   });
-  const opening = charges(wheel).reduce((a, b) => a + b);
+  const opening = charges(wheel).reduce((a, b) => a + b, 36_000); // 丹田珠先放满，账上只看外槽
   let voided = 0;
   const trace = [25_750, 27_500, 29_250, 31_000, 32_750, 34_500, 36_000, 36_000];
   for (const [i, charge] of trace.entries()) {
@@ -28,9 +28,11 @@ test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retainin
     const rejected = i === 6 ? 500 : i === 7 ? 3500 : 0;
     close(ledger, [3500, 3500 - rejected, rejected, 0, 0]);
     assert.deepEqual(charges(wheel), [36_000, charge, 0, 0, charge]);
-    const pill = i >= 6 ? 1 : 0;
+    // 每收 6 点溢渡结一枚丹：第 4 拍结第一枚，第 7 拍结第二枚。
+    const credit = Math.min(12_000, (i + 1) * 1750);
+    const pill = Math.floor(credit / 6000);
     assert.deepEqual(wheel.slots.map(s => s.wenPills), [0, pill, 0, 0, pill]);
-    assert.equal(wheel.slots[1].pillProgressMilli, pill ? 0 : (i + 1) * 1750);
+    assert.equal(wheel.slots[1].pillProgressMilli, credit % 6000);
     assert.equal(wheel.slots[4].pillProgressMilli, wheel.slots[1].pillProgressMilli);
     assert.equal(events(wheel, 'onOverflowPulse').length, 1);
     assert.equal(events(wheel, 'onOverflowPulse')[0].fast, true);
@@ -44,9 +46,9 @@ test('07 ledger 1 · eight overflow pulses, ladle transfer, then volley retainin
     { slotIdx: 1, castKind: 'free_cast', spentMilli: 36_000,
       charges: [36_000, 0, 0, 18_000, 0], emberPoolMilli: 0 },
   ]);
-  assert.deepEqual(wheel.slots.map(s => s.wenPills), [0, 1, 0, 0, 0]);
+  assert.deepEqual(wheel.slots.map(s => s.wenPills), [0, 2, 0, 0, 0]);
   assert.deepEqual(events(wheel, 'onProjectileFire').map(e => [e.effect, e.slotIdx, e.count]),
-    [['wenPill', 4, 1], ['quakeDrum', 4, 3], ['quakeDrum', 1, 3]]);
+    [['wenPill', 4, 2], ['quakeDrum', 4, 3], ['quakeDrum', 1, 3]]);
   assert.equal(opening + 8 * 3500, ledger.closing + voided + ledger.voided + ledger.spent);
 });
 
@@ -215,7 +217,7 @@ test('07 ledger 3 field effects · one extra split sword per Auto cast, plus reb
 test('bridge direct shares settle before clockwise relay, with zero-receipt paths', () => {
   const wheel = new Wheel({
     realm: 'zhuji', bodyId: 'yaotong', top: 0, bridgeTarget: 2, relics: { bridge: 1, chainClasp: 1 }, idealOverflow: true,
-    slots: [slot(null, 36_000), slot(null, 36_000), slot(null, 35_900), {}, {}],
+    dantianMilli: 36_000, slots: [slot(null, 36_000), slot(null, 36_000), slot(null, 35_900), {}, {}],
   });
   const ledger = wheel.pulse();
   assert.deepEqual(charges(wheel), [36_000, 36_000, 36_000, 2175, 1225]);

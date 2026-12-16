@@ -82,6 +82,7 @@ const IMPACT: Partial<Record<Projectile['src'], [kind: ImpactKind, color: string
   arcRing: ['lightning', '#d2a5ff'], thunderArc: ['lightning', '#d2a5ff'], greatsword: ['greatsword', '#ffcf6a'], fire: ['fire', '#ff9c58'],
   bell: ['bell', '#89eed7'], pearl: ['frost', '#a6e9f3'], stamp: ['stamp', '#ffcf6a'],
   furnace: ['fire', '#ff6b24'],
+  wenPill: ['ring', '#f0c35a'], wuPill: ['fire', '#d4553a'],
   guiyuan: ['ring', '#9affd6'], qinglian: ['qinglian', '#75ffdb'], wanfa: ['wanfa', '#ffe378'],
   swordGleam: ['slash', JADE], swordShard: ['slash', JADE], swordRain: ['slash', '#b8ffd9'],
   dragBolt: ['lightning', '#d2a5ff'], heavenBolt: ['lightning', '#e6c8ff'], thunderPool: ['lightning', '#d2a5ff'],

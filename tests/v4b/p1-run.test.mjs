@@ -119,7 +119,7 @@ test('full seals wait across break windows, a manual volley never spends a repli
 
 test('wu pill requires a later three-tier rise; opening the furnace distributes only actual stored points', () => {
   const wheel = new Wheel({ realm: 'zhuji', bodyId: 'yaotong', lastPlayerDir: -1, dantianMilli: 36_000, idealOverflow: true,
-    slots: [{ chargeMilli: 36_000 }, { art: 'stamp', chargeMilli: 34_250, pillProgressMilli: 10_250 }, {}, {}, {}] });
+    slots: [{ chargeMilli: 36_000 }, { art: 'stamp', chargeMilli: 34_250, pillProgressMilli: 4_250 }, {}, {}, {}] });
   wheel.pulse();
   assert.equal(wheel.slots[1].wuPills, 1);
   assert.equal(wheel.events.some(event => event.effect === 'wuPill'), false);
@@ -132,23 +132,42 @@ test('wu pill requires a later three-tier rise; opening the furnace distributes 
   assert.deepEqual(charges(wheel), [36_000, 9000, 9000, 9000, 10_750]);
 });
 
-test('B3 momentum uses the pulse budget, cannot duplicate the same crossed teeth, and can feed zixiao', () => {
+test('B3 momentum: a long arc lands its own bolts, short turns store 雷劲, passive growth feeds zixiao at five', () => {
   const wheel = new Wheel({ bodyId: 'leigu' });
+  const bolts = () => wheel.events.filter(event => event.effect === 'lightning').length;
   const wind = { op: 'drag', dir: 1, teethPassed: 3, targetSlotIdx: 3, settled: false };
   wheel.apply(wind);
-  assert.equal(wheel.leiguMomentum, 0);
-  wheel.pulse();
   wheel.apply(wind);
-  wheel.pulse();
-  wheel.apply(wind);
-  assert.equal(wheel.leiguMomentum, 3);
+  assert.equal(wheel.leiguMomentum, 3, 'the same crossed teeth never count twice');
   assert.equal(wheel.top, 0);
-  wheel.apply({ op: 'tap_dantian' });
-  assert.equal(wheel.events.find(event => event.effect === 'zixiao').count, 3);
-  assert.equal(wheel.leiguMomentum, 0);
+  assert.equal(wheel.canUseUltimate, false, '不足五层');
   wheel.apply({ ...wind, settled: true });
   assert.equal(wheel.top, 3);
-  assert.equal(wheel.events.some(event => event.effect === 'lightning'), false);
+  assert.equal(bolts(), 3, '长弧每齿一道落雷');
+  assert.equal(wheel.leiguMomentum, 0, '这一拨的劲当场劈掉');
+  // 三秒内再拨不添劲，也不落雷。
+  wheel.apply({ op: 'drag', dir: 1, teethPassed: 2, targetSlotIdx: 0 });
+  assert.equal(wheel.leiguMomentum, 0);
+  assert.equal(bolts(), 0);
+  for (let i = 0; i < 12; i++) wheel.pulse();
+  assert.equal(wheel.leiguMomentum, 3, '每秒自生一层');
+  const short = wheel.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 1 });
+  assert.equal(wheel.leiguMomentum, 4, '短拨的劲留在身上');
+  assert.equal(short.issued, 1000);
+  assert.equal(wheel.slots[1].chargeMilli, 1000);
+  wheel.apply({ op: 'tap_dantian' });
+  assert.equal(wheel.leiguMomentum, 4);
+  for (let i = 0; i < 4; i++) wheel.pulse();
+  assert.equal(wheel.guardReady, true);
+  wheel.apply({ op: 'tap_dantian' });
+  assert.equal(wheel.events.find(event => event.effect === 'zixiao').count, 5);
+  assert.equal(wheel.leiguMomentum, 0);
+  // 攒满后长弧照样落雷，不动攒着的劲。
+  for (let i = 0; i < 80; i++) wheel.pulse();
+  assert.equal(wheel.leiguMomentum, 15);
+  wheel.apply({ op: 'drag', dir: -1, teethPassed: 2, targetSlotIdx: 4 });
+  assert.equal(bolts(), 2);
+  assert.equal(wheel.leiguMomentum, 15);
 });
 
 test('gesture arbitration · cancellation and drag takeover prevent tap fallthrough', () => {
@@ -354,7 +373,7 @@ test('the first encounter also offers a three-way draft and skipping pays exactl
 });
 
 test('inflow splits before pipe redirection, and seal bias preserves the overflow total', () => {
-  const wheel = new Wheel({ bodyId: 'yaotong', realm: 'zhuji',
+  const wheel = new Wheel({ bodyId: 'yaotong', realm: 'zhuji', dantianMilli: 36_000,
     slots: [{ art: 'pipe', inflowSplitSlotIdx: 2, boundTargetSlotIdx: 3, honed: true }, {}, {}, {}, {}] });
   const ledger = wheel.pulse();
   assert.deepEqual(charges(wheel), [0, 368, 1050, 1715, 367]);
@@ -479,6 +498,7 @@ test('B3 drag issue shares the current simulated second with natural inflow', ()
   assert.equal(clipped.issued, 0);
   assert.equal(clipped.redLineTruncated, 1000);
   for (let i = 0; i < 3; i++) assert.equal(wheel.pulse().issued, 0);
+  for (let i = 0; i < 12; i++) wheel.pulse(); // 拨盘攒劲三秒内只算一次
   const nextSecond = wheel.apply({ op: 'drag', dir: 1, teethPassed: 1, targetSlotIdx: 2 });
   assert.equal(nextSecond.issued, 1000);
   assert.equal(wheel.pulse(15_000).issued, 17_000);

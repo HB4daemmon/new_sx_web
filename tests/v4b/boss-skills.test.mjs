@@ -367,9 +367,13 @@ test('guiyuan breaks all casters, zixiao focuses seven times or spends leigu mom
   const boss = casting(b);
   b.wheel.leiguMomentum = 4;
   ult(b);
+  assert.equal(hits(b, 'zixiao').length, 0, '雷劲不足五层劈不出去');
+  b.wheel.leiguMomentum = 5;
+  ult(b);
   broken(b, boss, 0);
-  assert.equal(hits(b, 'zixiao').length, 4);
-  assert.equal(b.timeStopUntil, b.elapsedMs + 1500);
+  assert.equal(hits(b, 'zixiao').length, 5);
+  assert.ok(hits(b, 'zixiao').every(e => e.uid === boss.uid));
+  assert.equal(b.timeStopUntil, b.elapsedMs + 400, '每层定身 0.08 秒');
   assert.equal(b.wheel.leiguMomentum, 3);
   assert.equal(b.lastLedger.spent, 0);
 });
@@ -428,7 +432,7 @@ test('jiuzhuan distributes even with pipe funds and keeps the yaotong pill effec
       { bodyId, ultId: 'jiuzhuan', dantianMilli: 10_000, pipeMilli: 26_000 });
     b.spawn('fox', 0, .8, 5000);
     ult(b);
-    assert.equal(b.wheel.dantianTotalMilli, bodyId === 'yaotong' ? 0 : 500);
+    assert.equal(b.wheel.dantianTotalMilli, bodyId === 'yaotong' ? 450 : 500, '药童斩妖回灵九成');
     assert.equal(b.wheel.pipeMilli, 0);
     assert.deepEqual(b.wheel.slots.slice(3).map(s => s.chargeMilli), [18_000, 18_000]);
     assert.equal(hits(b, 'jiuzhuan').length, 1);

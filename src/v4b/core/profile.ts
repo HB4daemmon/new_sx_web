@@ -44,8 +44,18 @@ export interface UnlockBatch {
   shortShare: boolean;
   /** Passive artifacts unlocked by this settlement; omitted when none. */
   arts?: ArtId[];
+  /** 道体 unlocked by this settlement's clear; omitted when none. */
+  bodies?: BodyId[];
 }
 
+/** 道体按通关次数逐个解锁：首次通关得药童，第二次通关得雷骨。 */
+export const BODY_UNLOCKS = [['yaotong', 1], ['leigu', 2]] as const satisfies readonly (readonly [BodyId, number])[];
+/** How many clears a 道体 needs (0 for the starting body). */
+export const bodyClears = (id: BodyId) => BODY_UNLOCKS.find(([body]) => body === id)?.[1] ?? 0;
+const bodiesThrough = (clears: number) => BODY_UNLOCKS.flatMap(([body, at]) => at <= clears ? [body] : []);
+
+/** One settlement's grant from the queue (道体 are granted by clears, not by the queue). */
+type QueueStep = Required<Omit<UnlockBatch, 'bodies'>>;
 type UnlockStep = { lots: readonly LotId[]; mods: readonly ModId[]; relics: readonly RelicId[] };
 /**
  * 局外解锁队列：第 N 趟结算发第 N 批，最能改变打法的排在前面；被动法宝另见 PASSIVE_UNLOCKS。
@@ -73,7 +83,7 @@ export function unlocksThrough(runs: number) {
 }
 
 /** What settlement number `run` adds to this profile (already-owned entries left out). */
-function unlockStep(profile: ProfileState, run: number): Required<UnlockBatch> {
+function unlockStep(profile: ProfileState, run: number): QueueStep {
   const step: UnlockStep | undefined = UNLOCK_QUEUE[run - 1];
   return {
     lots: (step?.lots ?? []).filter(id => !profile.unlockedOmens.includes(id)),
@@ -85,7 +95,7 @@ function unlockStep(profile: ProfileState, run: number): Required<UnlockBatch> {
 }
 
 /** The batch the next settlement will unlock, for the "下一趟解锁" line; null once the queue is spent. */
-export function nextUnlocks(profile: ProfileState): Required<UnlockBatch> | null {
+export function nextUnlocks(profile: ProfileState): QueueStep | null {
   const step = unlockStep(profile, profile.totalRuns + 1);
   return step.lots.length + step.mods.length + step.relics.length + step.arts.length ? step : null;
 }
@@ -164,7 +174,8 @@ export function migrate(value: unknown): ProfileState {
   return {
     ...base,
     totalRuns, clearedAct3Count: counter(old.clearedAct3Count), bestEndlessFloor: counter(old.bestEndlessFloor),
-    unlockedBodies: ids(old.unlockedBodies, BODY_IDS, base.unlockedBodies),
+    // 旧档没记道体解锁：按已有的通关次数补发。
+    unlockedBodies: ids(old.unlockedBodies, BODY_IDS, [...base.unlockedBodies, ...bodiesThrough(counter(old.clearedAct3Count))]),
     unlockedArtifacts: ids(old.unlockedArtifacts, ART_IDS, [...base.unlockedArtifacts, ...earned.arts]),
     unlockedMods: ids(old.unlockedMods, MOD_IDS, earned.mods),
     unlockedRelics: ids(old.unlockedRelics, RELIC_IDS, earned.relics),
@@ -197,6 +208,11 @@ export function settleProfile(profile: ProfileState, won: boolean): UnlockBatch 
   if (arts.length) {
     unlocked.arts = arts;
     profile.unlockedArtifacts.push(...arts);
+  }
+  const bodies = bodiesThrough(profile.clearedAct3Count).filter(id => !profile.unlockedBodies.includes(id));
+  if (bodies.length) {
+    unlocked.bodies = bodies;
+    profile.unlockedBodies.push(...bodies);
   }
   return unlocked;
 }

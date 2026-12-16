@@ -189,9 +189,12 @@ export class Wheel {
   leiguMomentum = 0;
   private lastDragPulse = 0;
   private lastLeiguDir: 0 | 1 | -1 = 0;
-  private lastLeiguPulse = 0;
-  private lastLeiguInputMs = -Infinity;
+  private lastLeiguPulse = -Infinity;
   private stagedTeeth = 0;
+  /** 本次拨盘（含未落定的预拨）攒到的雷劲层数。 */
+  private dragGain = 0;
+  /** 本次拨盘新过的齿数（雷劲满了也照算，长弧按它落雷）。 */
+  private dragTeeth = 0;
   private awaitingSpill = false;
   private triActive = false;
   private pendingInflow = 0;
@@ -322,9 +325,17 @@ export class Wheel {
 
   get usesMomentum() { return this.bodyId === 'leigu' && this.ultId === 'zixiao'; }
 
+  /** 「丹田自动护主」认的满：灵珠蓄满，或雷骨的雷劲攒够一记像样的雷。 */
+  get guardReady() {
+    if (this.usesMomentum) return this.leiguMomentum >= P.LEIGU_MIN_MOMENTUM;
+    return this.dantianTotalMilli >= P.DANTIAN_CAP &&
+      (this.ultId === 'guiyuan' || (this.ultId === 'qinglian' && this.bodyId === 'sanxiu') ||
+        (this.ultId === 'jiuzhuan' && this.bodyId === 'yaotong'));
+  }
+
   get canUseUltimate() {
     if (this.puzzleLockActive) return false;
-    return this.usesMomentum ? this.leiguMomentum > 0 : this.dantianTotalMilli >= P.DANTIAN_CAP;
+    return this.usesMomentum ? this.leiguMomentum >= P.LEIGU_MIN_MOMENTUM : this.dantianTotalMilli >= P.DANTIAN_CAP;
   }
 
   private totalSpirit() {
@@ -431,7 +442,7 @@ export class Wheel {
         this.emit({ type: 'onTierUp', slotIdx: index, tier: tier as Tier }, cause);
         if (tier === slot.maxTier) this.ward(index, cause);
         if (slot.art === 'censer' && this.top === index) slot.incense = Math.min(3, slot.incense + (slot.honed ? 2 : 1));
-        if (nativePulse && tier === 3 && this.bodyId === 'yaotong' && slot.wuPills) {
+        if (nativePulse && tier === slot.maxTier && this.bodyId === 'yaotong' && slot.wuPills) {
           this.effect('wuPill', index, slot.wuPills, cause);
           slot.wuPills = 0;
         }
@@ -457,10 +468,10 @@ export class Wheel {
       if (isPassiveSlot(slot)) continue; // 丹药是给会出手的印准备的
       const room = 3 - slot.wenPills - slot.wuPills;
       const total = slot.pillProgressMilli + milli[index];
-      const pills = Math.min(room, Math.floor(total / 12_000));
+      const pills = Math.min(room, Math.floor(total / P.PILL_MILLI));
       if (this.lastPlayerDir === 1) slot.wenPills += pills;
       else slot.wuPills += pills;
-      slot.pillProgressMilli = pills === room ? 0 : total % 12_000;
+      slot.pillProgressMilli = pills === room ? 0 : total % P.PILL_MILLI;
     }
   }
 
@@ -540,9 +551,11 @@ export class Wheel {
   // The pearl draws from the same red-line allowance as the sockets. Keep their
   // tier cadence intact and never issue a point for which the pearl has no room.
   private gather(source: 'inflow' | 'kill', requested: number, cause: Causal) {
-    if (this.usesMomentum || (this.ultId === 'jiuzhuan' && this.bodyId === 'yaotong') || this.puzzleLockActive) return;
+    if (this.usesMomentum || this.puzzleLockActive) return;
     const room = P.DANTIAN_CAP - this.dantianTotalMilli;
     if (!room) return;
+    // 药童分一成灵气养丹炉：开炉结盾又炼妖，灵珠满得比散修稍慢。
+    if (this.bodyId === 'yaotong') requested = Math.floor(requested * P.YAOTONG_GATHER_PERCENT / 100);
     const amountMilli = this.issue(Math.min(requested, room));
     if (!amountMilli) return;
     this.dantianMilli += amountMilli;
@@ -561,7 +574,6 @@ export class Wheel {
     if (!duringCast) this.ledger = this.newLedger();
     if (this.usesMomentum) {
       this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 3);
-      this.lastLeiguPulse = this.tick;
       return 0;
     }
     const amount = Math.min(10_000, P.DANTIAN_CAP - this.dantianTotalMilli);
@@ -581,7 +593,6 @@ export class Wheel {
     if (swordDomain && !this.puzzleLockActive) {
       if (this.usesMomentum) {
         this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
-        this.lastLeiguPulse = this.tick;
       } else {
         refund = Math.min(3_600, P.DANTIAN_CAP - this.dantianTotalMilli);
         this.dantianMilli += refund;
@@ -717,7 +728,10 @@ export class Wheel {
     const pillCredit = this.naturalPulse(extraNaturalMilli, cause);
     this.settleRises(before, cause, true);
     this.condense(pillCredit);
-    if (this.tick - this.lastLeiguPulse >= 4 && this.leiguMomentum > 0) this.leiguMomentum--;
+    // 雷骨不聚灵珠：雷劲自己慢慢涨，拨盘再添。
+    if (this.usesMomentum && this.tick % P.LEIGU_PASSIVE_PULSES === 0 && !this.puzzleLockActive) {
+      this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + 1);
+    }
 
     if (this.tick % 4 === 0) for (const slot of this.slots) slot.passiveProcWindow = 0;
     const flow = this.passiveOf('riverVase');
@@ -903,11 +917,12 @@ export class Wheel {
       cause: { ...root, chainDepth: root.chainDepth + 1 } });
   }
 
-  apply(command: WheelCommand, elapsedMs = this.tick * P.PULSE_INTERVAL_MS): TickLedger {
+  /** `_elapsedMs` is kept for callers; the wheel no longer times gestures in wall milliseconds. */
+  apply(command: WheelCommand, _elapsedMs?: number): TickLedger {
     const cause = this.begin();
     switch (command.op) {
       case 'drag':
-        this.rotate(command, cause, elapsedMs);
+        this.rotate(command, cause);
         break;
       case 'tap_dantian':
         this.tapDantian(cause);
@@ -993,11 +1008,11 @@ export class Wheel {
     this.cast(index, 'auto_base', cause, tierOf(slot));
   }
 
-  private rotate(command: Extract<WheelCommand, { op: 'drag' }>, cause: Causal, elapsedMs: number) {
+  private rotate(command: Extract<WheelCommand, { op: 'drag' }>, cause: Causal) {
     const { dir, teethPassed, targetSlotIdx } = command;
     if ((dir !== 1 && dir !== -1) || !isSlot(targetSlotIdx) || !Number.isSafeInteger(teethPassed) ||
         teethPassed < 1 || wrapSlot(this.top + dir * teethPassed) !== targetSlotIdx) return;
-    if (this.bodyId === 'leigu') this.windThunder(command, elapsedMs);
+    if (this.bodyId === 'leigu') this.windThunder(command);
     if (command.settled === false) return;
 
     const oldTop = this.top;
@@ -1023,14 +1038,15 @@ export class Wheel {
     }
     this.lastPlayerDir = dir;
     if (this.bodyId === 'leigu' && !command.reversed) {
-      const bolts = teethPassed > 1 ? Math.min(this.leiguMomentum, teethPassed) : 0;
+      // 长弧当场把这一拨的劲沿路劈成落雷（攒着的不动）；短拨的劲留在身上，另给新顶位灌一点余灵。
+      const bolts = teethPassed > 1 ? this.dragTeeth : 0;
       for (let i = 1; i <= bolts; i++) this.effect('lightning', wrapSlot(oldTop + i * dir), 1, cause);
-      const unused = this.leiguMomentum - bolts;
-      if (unused) {
-        const issued = this.issue(unused * P.LEIGU_RESIDUAL_MILLI_PER_LAYER);
+      if (bolts) this.leiguMomentum -= this.dragGain;
+      else if (this.dragGain) {
+        const issued = this.issue(this.dragGain * P.LEIGU_RESIDUAL_MILLI_PER_LAYER);
         this.deposit(targetSlotIdx, issued, this.transfer('drag', issued));
       }
-      this.leiguMomentum = 0;
+      this.dragGain = this.dragTeeth = 0;
       this.stagedTeeth = 0;
     }
     if (!command.reversed && this.lastDragPulse < this.tick) {
@@ -1049,17 +1065,21 @@ export class Wheel {
     if (oldTop !== targetSlotIdx) this.instantFire(targetSlotIdx, cause);
   }
 
-  private windThunder(command: Extract<WheelCommand, { op: 'drag' }>, elapsedMs: number) {
+  private windThunder(command: Extract<WheelCommand, { op: 'drag' }>) {
     const { dir, teethPassed, reversed } = command;
-    if (reversed || (this.lastLeiguDir && dir !== this.lastLeiguDir && elapsedMs - this.lastLeiguInputMs <= 200)) {
-      this.leiguMomentum = Math.max(0, this.leiguMomentum - 2);
-    }
     if (dir !== this.lastLeiguDir || reversed) this.stagedTeeth = 0;
     this.lastLeiguDir = dir;
-    this.lastLeiguInputMs = elapsedMs;
-    if (reversed || this.lastLeiguPulse >= this.tick || teethPassed <= this.stagedTeeth) return;
-    this.lastLeiguPulse = this.tick;
-    this.leiguMomentum = Math.min(P.LEIGU_MOMENTUM_CAP, this.leiguMomentum + teethPassed - this.stagedTeeth);
+    if (reversed || teethPassed <= this.stagedTeeth) return;
+    // 同一次拨动越拨越远照常累计；落定后三秒内再拨不添劲。
+    if (!this.stagedTeeth) {
+      if (this.tick - this.lastLeiguPulse < P.LEIGU_DRAG_COOLDOWN_PULSES) return;
+      this.lastLeiguPulse = this.tick;
+    }
+    const fresh = teethPassed - this.stagedTeeth;
+    const gained = Math.min(P.LEIGU_MOMENTUM_CAP - this.leiguMomentum, fresh);
+    this.leiguMomentum += gained;
+    this.dragGain += gained;
+    this.dragTeeth += fresh;
     this.stagedTeeth = teethPassed;
   }
 

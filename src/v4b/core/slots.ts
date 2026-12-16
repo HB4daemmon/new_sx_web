@@ -32,8 +32,21 @@ export const WHEEL_PHYSICS = {
   CLOUDS_MAX: 9,
   DRAG_TAKEOVER_PX: 8,
   SANXIU_OVERFLOW_RECLAIM_PERCENT: 10,
+  /** 药童邻槽每收这么多溢渡灵气结一枚丹。 */
+  PILL_MILLI: 6_000,
+  YAOTONG_GATHER_PERCENT: 90,
   LEIGU_RESIDUAL_MILLI_PER_LAYER: 1000,
   LEIGU_MOMENTUM_CAP: 15,
+  /** 雷骨每层雷劲劈出一道连锁雷的威力（换来的紫霄满珠七道各 95）。 */
+  LEIGU_STRIKE_POWER: 60,
+  /** 每层雷劲的定身毫秒数：零敲碎打换不来长定身。 */
+  LEIGU_STOP_MS_PER_LAYER: 80,
+  /** 雷劲攒到这么多层盘心才亮：可以点，险情下也会自动护主。 */
+  LEIGU_MIN_MOMENTUM: 5,
+  /** 雷劲每这么多拍自生一层（一秒一层，十五秒攒满，与灵珠同速）。 */
+  LEIGU_PASSIVE_PULSES: 4,
+  /** 拨盘攒劲的间隔：三秒内只算一次，连搓不多给。 */
+  LEIGU_DRAG_COOLDOWN_PULSES: 12,
   LONG_PRESS_MS: 400,
   LONG_PRESS_COST_STONES: 25,
   DANTIAN_CAP: 36_000,
