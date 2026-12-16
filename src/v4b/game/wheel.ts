@@ -335,16 +335,18 @@ export class WheelView {
       }
       item.fire.visible = ready;
       if (ready) {
-        const pulse = Math.sin(seconds * 5);
-        item.fire.scale.set(1 + pulse * .04);
-        item.fire.alpha = .77 + pulse * .18;
+        // 一阶即可放：未蓄满时火苗小而稳，蓄满才放大并跳动，让「现在放」和「再憋一阶」一眼可分。
+        const brimming = wheel?.isFullSeal(slot.index) ?? true;
+        const pulse = brimming ? Math.sin(seconds * 5) : 0;
+        item.fire.scale.set((brimming ? 1 : .82) + pulse * .04);
+        item.fire.alpha = (brimming ? .77 : .5) + pulse * .18;
       }
       item.icon.visible = !!slot.art;
       item.seal.visible = !!slot.art && !!sealed;
       item.shi.visible = passive;
       item.stars.visible = passive;
       if (!passive) item.alert.visible = false;
-      item.seal.scale.set(ready ? 1.05 : Math.min(1, item.broken * 3));
+      item.seal.scale.set(ready ? (wheel?.isFullSeal(slot.index) ?? true ? 1.05 : 1) : Math.min(1, item.broken * 3));
       return { ...p, index: slot.index, radius: r * magnify, art: slot.art, charge: slot.chargeMilli, ready };
     });
 

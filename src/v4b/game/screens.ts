@@ -670,7 +670,7 @@ export type SpeedToggle = { value: number; toggle: () => void };
 /** 战斗顶部的黏土倍速钮（1× / 1.5×），位于暂停钮与境界签下方，不压转盘。 */
 export function speedButton(s: Stage, add: AddButton, speed: SpeedToggle) {
   const { x, y, w } = s.safe;
-  add('speed', speed.value > 1 ? '1.5×' : '1×', { x: x + w - 64, y: y + 81, w: 64, h: 36 }, speed.toggle, speed.value > 1);
+  add('speed', speed.value > 1 ? '1.5×' : '1×', { x: x + w - 64, y: y + 77, w: 64, h: 44 }, speed.toggle, speed.value > 1);
 }
 
 /** 问道试剑 HUD：倒计时、跳动的总伤害、峰值秒伤与当前评级。 */

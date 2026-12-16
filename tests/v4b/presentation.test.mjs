@@ -977,7 +977,7 @@ test('393×659 boss markers clear the HUD, silhouettes, HP, windup, skill name a
       assert.ok(view.castTag.visible);
       assert.equal(view.foes.get(boss.uid).hpTime, 0);
       const hudSecondRowBottom = stage.safe.y + 79;
-      const speedBtn = { x: stage.safe.x + stage.safe.w - 64, y: stage.safe.y + 81, w: 64, h: 36 };
+      const speedBtn = { x: stage.safe.x + stage.safe.w - 64, y: stage.safe.y + 77, w: 64, h: 44 };
       const statusTop = stage.layout.lineY - 56;
       for (const z of [0, .36, .43]) for (const lane of [0, 1, 2]) {
         Object.assign(boss, { z, lane });
