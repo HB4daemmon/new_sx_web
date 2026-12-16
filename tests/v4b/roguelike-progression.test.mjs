@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BODY, isPassiveArt } from '../../build/v4b/core/content.js';
+import { ART, BODY, isPassiveArt } from '../../build/v4b/core/content.js';
 import { DaoRun } from '../../build/v4b/core/dao-run.js';
 import { BODY_IDS, STARTER_ARTS, ULT_IDS } from '../../build/v4b/core/ids.js';
 import { PRICES, marketShelf, upgradeableArts } from '../../build/v4b/core/offers.js';
@@ -25,9 +25,28 @@ const resume = (run, storage) => {
 };
 function win(run, node) {
   enter(run, node);
-  for (let i = 0; i < 400 && run.battle; i++) fight(run);
+  for (let i = 0; i < 900 && run.battle; i++) fight(run);
   assert.equal(run.state.phase, 'offer', node);
   assert.equal(run.state.offers.length, 3);
+}
+/**
+ * 沿第一张牌走到能选 `target` 为止（不进入它）：路上的战斗打赢后拿升阶，否则拿第一件新法宝，都没有就跳过；
+ * 路过的场所不动东西直接离开。
+ */
+function travel(run, target) {
+  while (!run.availableNodes.some(node => node.id === target)) {
+    const node = run.availableNodes[0];
+    if (node.trait) {
+      win(run, node.id);
+      const offers = run.state.offers;
+      const index = [offers.findIndex(o => o.upgrade), offers.findIndex(o => o.kind === 'art')].find(i => i >= 0) ?? -1;
+      if (index < 0 || !run.apply({ op: 'choose_offer', index })) act(run, 'skip');
+    } else {
+      enter(run, node.id);
+      event(run, { ruins: 'withdraw', market: 'leave', spring: 'restFill' }[node.kind]);
+    }
+  }
+  return run;
 }
 function opening(seed = 2, storage) {
   const run = new Run(seed, { storage });
@@ -186,23 +205,33 @@ test('unpinned market purchases auto-equip onto empty legal slots and cleanly ba
 });
 
 test('both breakthroughs raise exactly one lowest-tier art, preferring the first slot then automatic weapons', () => {
-  const log = playFirstRun(4).run.replayRecord();
-  for (const [id, art, realm] of [['n4_mountainLord', 'sword', 'zhuji'], ['n8_caveKing', 'fire', 'jindan']]) {
-    const entry = log.commands.find(c => c.command.targetNodeId === id);
-    const reward = log.commands.find(c => c.nodeId === id && ['skip', 'choose_offer'].includes(c.command.op));
-    const run = Run.replay({ ...log, finalFrame: entry.frame, commands: log.commands.slice(0, entry.seq) });
-    const expected = { ...run.state.artTiers };
-    expected[art]++;
-    const after = Run.replay({ ...log, finalFrame: reward.frame, commands: log.commands.slice(0, reward.seq) });
-    assert.equal(after.state.realm, realm);
-    assert.deepEqual(after.state.artTiers, expected);
-    assert.equal(after.state.slots.find(s => s.art === art).maxTier, expected[art]);
+  let raised = 0;
+  for (const seed of [4, 9, 12]) {
+    const log = playFirstRun(seed, { offers: 'skip' }).run.replayRecord();
+    for (const [id, realm] of [['n4_mountainLord', 'zhuji'], ['n8_caveKing', 'jindan']]) {
+      const entry = log.commands.find(c => c.command.targetNodeId === id);
+      const reward = log.commands.find(c => c.nodeId === id && ['skip', 'choose_offer'].includes(c.command.op));
+      if (!entry || !reward) continue; // 全跳过奖励的那一趟未必走得到第二位首领
+      const run = Run.replay({ ...log, finalFrame: entry.frame, commands: log.commands.slice(0, entry.seq) });
+      const expected = { ...run.state.artTiers };
+      // 最低阶优先；同阶先第一槽，再自动法宝，最后其余。
+      const rank = slot => slot.index === 0 ? 0 : ART[slot.art].kind === 'auto' ? 1 : 2;
+      const [lowest] = upgradeableArts(run.state).sort((a, b) => a.maxTier - b.maxTier || rank(a) - rank(b));
+      assert.ok(lowest, `seed ${seed}: ${id} still has something to raise`);
+      expected[lowest.art] = lowest.maxTier + 1;
+      const after = Run.replay({ ...log, finalFrame: reward.frame, commands: log.commands.slice(0, reward.seq) });
+      assert.equal(after.state.realm, realm);
+      assert.deepEqual(after.state.artTiers, expected);
+      assert.equal(after.state.slots.find(s => s.art === lowest.art).maxTier, expected[lowest.art]);
+      raised++;
+    }
   }
+  assert.ok(raised >= 3);
 });
 
 test('spring rolls once, restores the full charge and forwards the selected ultimate to the boss and Dao trial', () => {
   const storage = new Map();
-  const run = maxSword(2, storage);
+  const run = travel(maxSword(2, storage), 'a1_spring');
   enter(run, 'a1_spring');
   assert.deepEqual(run.eventChoices, ['heal', 'restFill', 'swapUlt', 'restTune']);
   const id = run.state.springUlt;
@@ -224,16 +253,15 @@ test('spring rolls once, restores the full charge and forwards the selected ulti
 });
 
 test('the market can sell a spell and an upgrade together and both purchases resume and replay', () => {
-  const storage = new Map();
-  // 收紧后的经济里，第一幕坊市的灵石只够买一件：到第二幕坊市才凑得齐一门绝技加一次升阶。
-  const run = maxSword(4, storage);
-  enter(run, 'a1_spring');
-  event(run, 'restFill');
-  for (const node of ['n4_mountainLord', 'a2_pass']) {
-    win(run, node);
-    act(run, 'skip');
+  // 货架随种子变：取第一趟第二幕坊市同时摆出绝技和升阶的远征。
+  let storage, run;
+  for (let seed = 1; seed <= 12; seed++) {
+    storage = new Map();
+    run = travel(maxSword(seed, storage), 'a2_market');
+    enter(run, 'a2_market');
+    if (run.state.offers.some(o => o.kind === 'ult') && run.state.offers.some(o => o.upgrade) &&
+      run.state.spiritStones >= PRICES.ult + PRICES.art) break;
   }
-  enter(run, 'a2_market');
   const { state: s } = run;
   const spell = s.offers.find(o => o.kind === 'ult');
   assert.ok(spell && spell.id !== s.ultId);
@@ -243,13 +271,14 @@ test('the market can sell a spell and an upgrade together and both purchases res
   act(run, 'buy', { index: s.offers.indexOf(spell) });
   assert.equal(s.carryOver.dantianChargeMilli, Math.max(charge, P.DANTIAN_CAP / 2));
   assert.equal(s.ultId, spell.id);
-  const tier = s.artTiers.greatsword ?? 1;
-  act(run, 'buy', { index: s.offers.findIndex(o => o.upgrade) });
-  assert.equal(s.artTiers.greatsword, tier + 1);
+  const raise = s.offers.find(o => o.upgrade);
+  const tier = s.artTiers[raise.id] ?? 1;
+  act(run, 'buy', { index: s.offers.indexOf(raise) });
+  assert.equal(s.artTiers[raise.id], tier + 1);
   assert.equal(s.spiritStones, before - PRICES.ult - PRICES.art);
   const restored = resume(run, storage);
   event(restored, 'leave');
-  enter(restored, 'a2_tide');
+  enter(restored, 'n7_eliteBreak');
   assert.equal(restored.battle.wheel.ultId, spell.id);
   resume(restored, storage);
 });
@@ -271,6 +300,7 @@ test('act one boss always drafts a different ultimate and keeps any charge above
   const run = maxSword(1, storage);
   enter(run, 'a1_market');
   event(run, 'leave');
+  travel(run, 'n4_mountainLord');
   win(run, 'n4_mountainLord');
   const restored = resume(run, storage);
   const { state: s } = restored;

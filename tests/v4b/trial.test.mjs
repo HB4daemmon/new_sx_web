@@ -28,14 +28,16 @@ test('the WeChat entry graph excludes both the DOM drawer and the trial simulato
   }
 });
 
-test('the furnace is summonable from the far end of all three lanes; the expedition fields it in four act 2–3 fights', () => {
+test('the furnace is summonable from the far end of all three lanes; the expedition keeps it out of act 1', () => {
   assert.deepEqual(SPAWNS, ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'boss', 'caveKing', 'heartDemon']);
   const { battle } = new TrialRun(loadout([]), 'training');
   for (let i = 0; i < 4; i++) battle.summon('furnace');
   assert.deepEqual(battle.enemies.map(e => [e.lane, e.z, e.hp]), [1, 2, 0, 1].map(lane => [lane, .12, 210]));
-  // 远征只在第二、三幕各两场普通战里放爆傀，其余场次不变。
-  assert.deepEqual(FIGHTS.filter(node => battleSpec(node, 0).groups.some(group => group.kind === 'furnace')).map(node => node.id).sort(),
-    ['a2_pass', 'a2_tide', 'a3_patrol', 'n9_harvest']);
+  // 爆傀是第二幕才登场的新考验：第一幕一只不放，二、三幕各有好几场。
+  const fielded = FIGHTS.filter(node => battleSpec(node, 0).groups.some(group => group.kind === 'furnace'));
+  assert.ok(fielded.every(node => node.act > 1), fielded.map(node => node.id).join());
+  for (const act of [2, 3]) assert.ok(fielded.filter(node => node.act === act).length >= 4, `act ${act}`);
+  for (const id of ['a2_kiln', 'a3_storm']) assert.ok(fielded.some(node => node.id === id), id);
 });
 
 test('all trial presets use real map fights and leave the expedition and profile untouched', () => {

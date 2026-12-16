@@ -23,8 +23,8 @@ import {
 } from './slots.js';
 
 const P = WHEEL_PHYSICS;
-// 7：拨盘物理、出怪队形与难度重标定后，旧规则下存的半途远征不再续玩（档案不受影响）。
-const CONTENT_VERSION = 'v4b-expedition-7';
+// 8：一局从 12 步扩到 21 步、波次与曲线重排后，旧规则下存的半途远征不再续玩（档案不受影响）。
+const CONTENT_VERSION = 'v4b-expedition-8';
 /** 行囊 holds at most this many spare artifacts. */
 export const BAG_ART_MAX = 6;
 export const RUN_SAVE_KEY = 'v4b.expedition';
@@ -32,9 +32,9 @@ export const RUN_SAVE_KEY = 'v4b.expedition';
 const RUN_SCHEMA_VERSION = 3;
 const SKIP_STONES = 15;
 /** 战后白送的回血：普通 / 精英战与首领战。 */
-export const BATTLE_HEAL = { fight: 8, boss: 16 } as const;
+export const BATTLE_HEAL = { fight: 16, boss: 36 } as const;
 /** 精英战额外灵石。 */
-export const ELITE_STONES = 40;
+export const ELITE_STONES = 30;
 /** 战间保留底势：本战最高被动阶 ≥ 8 / 5 / 3 时，下一战分别从 5 / 3 / 1 阶起势。 */
 export const PASSIVE_CARRY: readonly (readonly [number, number])[] = [[8, 5], [5, 3], [3, 1]];
 export function passiveCarryTier(peak: number) {
@@ -255,7 +255,7 @@ function validGraph(value: unknown, expected: ActMapGraph): value is ActMapGraph
   return Array.isArray(value) && value.length === expected.length && expected.every((node, index) => {
     const saved: unknown = value[index];
     return isRecord(saved) && saved.id === node.id && saved.act === node.act && saved.step === node.step &&
-      saved.kind === node.kind && saved.trait === node.trait && saved.variation === node.variation &&
+      saved.kind === node.kind && saved.trait === node.trait && saved.variation === node.variation && saved.wave === node.wave &&
       ids(saved.next, NODE_IDS) && saved.next.length === node.next.length &&
       saved.next.every((id, i) => id === node.next[i]);
   });

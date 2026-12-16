@@ -91,12 +91,14 @@ export const ENEMY_IDS = ['crow', 'bat', 'fox', 'golem', 'banner', 'furnace', 'b
 export type EnemyId = typeof ENEMY_IDS[number];
 
 export const NODE_IDS = [
-  'n1_firstFight', 'n1_batRaid', 'n2a_crowTide', 'n2b_bannerHunt', 'a1_ruins',
-  'a1_forge', 'a1_market', 'a1_spring', 'n4_mountainLord',
-  'a2_pass', 'a2_patrol', 'n7_eliteBreak', 'a2_market', 'a2_ruins',
-  'a2_spring', 'a2_forge', 'a2_tide', 'n8_caveKing',
-  'n9_harvest', 'a3_patrol', 'n10_heartDemon', 'a3_market', 'a3_ruins',
-  'a3_spring', 'a3_forge', 'a3_elite', 'n12_tribulation',
+  'n1_firstFight', 'n1_batRaid', 'n2a_crowTide', 'n2b_bannerHunt', 'a1_ruins', 'a1_forge', 'a1_market',
+  'a1_ridge', 'a1_dusk', 'a1_swarm', 'a1_guard', 'a1_spring', 'a1_market2', 'a1_forge2', 'n4_mountainLord',
+  'a2_pass', 'a2_patrol', 'a2_tide', 'a2_wall', 'a2_ruins', 'a2_forge', 'a2_market',
+  'n7_eliteBreak', 'a2_hunt', 'a2_flood', 'a2_kiln', 'a2_rampart',
+  'a2_spring', 'a2_market2', 'a2_forge2', 'n8_caveKing',
+  'n9_harvest', 'a3_patrol', 'a3_raid', 'a3_bastion', 'a3_ruins', 'a3_forge', 'a3_market',
+  'n10_heartDemon', 'a3_elite', 'a3_legion', 'a3_storm', 'a3_rite',
+  'a3_spring', 'a3_market2', 'a3_forge2', 'n12_tribulation',
 ] as const;
 export type NodeId = typeof NODE_IDS[number];
 

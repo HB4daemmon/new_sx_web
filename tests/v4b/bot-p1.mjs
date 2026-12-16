@@ -4,7 +4,7 @@ import { createStreams, random } from '../../build/v4b/core/rng.js';
 import { Run } from '../../build/v4b/core/run.js';
 import { slotCap, tierOf, tierStep, wrapSlot } from '../../build/v4b/core/slots.js';
 import { ART } from '../../build/v4b/core/content.js';
-import { createProfile } from '../../build/v4b/core/profile.js';
+import { createProfile, unlocksThrough } from '../../build/v4b/core/profile.js';
 
 function rotate(run, target) {
   if (!run.battle) return;
@@ -41,11 +41,13 @@ export function fight(run, { mark = true } = {}) {
     item.strikeMs - battle.elapsedMs < 3200 && item.strikeMs > battle.elapsedMs);
   heartTap(run);
   const boss = battle.enemies.find(enemy => BOSSES.includes(enemy.kind));
+  // 场次拉长后石傀走得到门前：贴门的重甲每秒砸门，优先点名并用红封敲掉。
+  const siege = battle.enemies.filter(enemy => enemy.kind === 'golem' && enemy.z > .7).sort((a, b) => b.z - a.z || a.uid - b.uid)[0];
   if (mark && run.battle === battle && !battle.outcome && !wheel.puzzleLockActive) {
     // 首领战里自动选敌会盯着首领：有杂兵过了半场就点名最靠前的那只，否则点名首领吃增伤。
     const front = boss && battle.enemies.filter(enemy => enemy.z > .5 && !BOSSES.includes(enemy.kind) && enemy.armor === 0)
       .sort((a, b) => b.z - a.z || a.uid - b.uid)[0];
-    const wanted = front?.uid ?? boss?.uid ?? null;
+    const wanted = (boss && siege?.uid) ?? front?.uid ?? boss?.uid ?? null;
     if (wanted !== battle.markedUid && battle.cloudLock === null) act({ op: 'tap_enemy', enemyUid: wanted });
   }
   if (wheel.canUseUltimate && battle.enemies.length >= 2) act({ op: 'tap_dantian' });
@@ -58,14 +60,16 @@ export function fight(run, { mark = true } = {}) {
   const bossSoon = boss && !bossCasting && boss.nextActionMs - now < 2500;
   const eliteCasting = battle.enemies.some(enemy => enemy.breakUntil > now && !BOSSES.includes(enemy.kind));
   const armored = elite && elite.armor > 0 && elite.hitShield === 0;
-  const release = bossCasting ? tier >= need : eliteCasting ? true : bossSoon ? false :
+  const release = bossCasting ? tier >= need : eliteCasting ? true : bossSoon ? false : siege && boss ? tier >= 1 :
     full ? ((!elite && battle.enemies.length >= 4) || (elite && elite.breakUntil === 0 && elite.nextActionMs - now > 1900)) :
     !!armored; // 没蓄满也先放一阶把重甲敲开
   if (red && wheel.canRelease(red.index) && release) act({ op: 'tap_slot', slotIdx: red.index });
   if (run.battle !== battle || battle.outcome) return;
   // 主武器离顶会慢慢转空：掉到一阶以下就拨回去喂满，再去喂红封（转起一件再喂下一件）。
   const crowd = battle.enemies.filter(enemy => enemy.z > 0.28).length >= 4;
-  const main = wheel.slots.find(slot => slot.art === (crowd ? 'fire' : 'sword')) ?? wheel.slots.find(slot => slot.art === 'sword') ??
+  // 人多先铺离火阵；没有就拿玉钟群减顶上。
+  const main = wheel.slots.find(slot => slot.art === (crowd ? 'fire' : 'sword')) ?? (crowd ? wheel.slots.find(slot => slot.art === 'bell') : undefined) ??
+    wheel.slots.find(slot => slot.art === 'sword') ??
     wheel.slots.find(slot => slot.art);
   const sword = wheel.slots.find(slot => slot.art === 'sword') ?? main;
   if (sword && sword.chargeMilli < tierStep(sword)) feeding.set(battle, 'main');
@@ -73,13 +77,30 @@ export function fight(run, { mark = true } = {}) {
   const mustBreak = red && bossCasting && tier < need;
   const holdRed = red && !full && (mustBreak || feeding.get(battle) !== 'main') &&
     (elite || ['elite', 'boss'].includes(run.currentNode.kind)) && !cloud;
-  if (holdRed && (mustBreak || !battle.enemies.some(enemy => enemy.z > 0.83 && enemy.armor === 0) || elite?.z > 0.8)) {
+  // 跑得快的（赤狐、爆傀、鬼蝠）过了中场就得回主武器拦，等贴门再回头来不及。
+  const rushing = enemy => enemy.armor === 0 && enemy.z > (['fox', 'furnace', 'bat'].includes(enemy.kind) ? .45 : .83);
+  if (holdRed && (mustBreak || !battle.enemies.some(rushing) || elite?.z > 0.8)) {
     rotate(run, red.index);
   } else if (main) rotate(run, feeding.get(battle) === 'main' && sword ? sword.index : main.index);
   if (red && wheel.pipePending && !wheel.puzzleLockActive && red.chargeMilli < slotCap(red)) {
     act({ op: 'tap_slot', slotIdx: red.index });
   }
   if (run.battle === battle) run.step(0.25);
+}
+
+/**
+ * 战利品与货架的拿法：凑四件 > 升阶 > 补空槽 > 奇珍，战利品白拿时再收新法宝与灵纹。
+ * 先找方向再成型：不满四件时优先拿一件不用手点的法宝（自动或蓄势，离火阵清群优先），之后升阶，还有空槽再补。
+ */
+function wanted(run, free) {
+  const list = run.state.offers;
+  const equipped = run.state.slots.filter(slot => slot.art).length;
+  const usable = o => o.kind === 'art' && !o.upgrade && ART[o.id].kind !== 'manual' && !ART[o.id].conduit;
+  const fire = list.findIndex(o => usable(o) && o.id === 'fire');
+  const handsFree = fire >= 0 ? fire : list.findIndex(usable);
+  return [equipped < 4 ? handsFree : -1, list.findIndex(o => o.kind === 'art' && o.upgrade),
+    equipped < 5 ? handsFree : -1, list.findIndex(o => o.kind === 'relic'),
+    ...(free ? [list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod')] : [])].find(i => i >= 0) ?? -1;
 }
 
 /** 亮了就点：任何放得出的红封都点，绝技满了就放。 */
@@ -96,7 +117,7 @@ function tapReady(run) {
 /**
  * 输入风格：idle 完全不操作；park 停盘不拨、亮了就点；light 偶尔拨一下、亮了就点；
  * random 乱拨；rotation 有章法地轮转。
- * `offers: 'skip'` 跳过所有奖励；`route: 'dodge'` 走最少战斗路线；`profile` 传入老玩家档（非首局）。
+ * `offers: 'skip'` 跳过所有奖励；`route: 'dodge'` 每手只挑第一张牌：不碰精英、不逛坊市（灵石一路攒着）；`profile` 传入老玩家档（非首局）。
  */
 export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >= 2, storage, profile, style = 'rotation',
   offers = 'bot', route = 'bot', mark = true } = {}) {
@@ -105,7 +126,7 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
   let pulse = 0;
   const run = new Run(seed, { storage, profile });
   const milestones = [];
-  for (let i = 0; i < 4000 && run.state.phase !== 'settlement'; i++) {
+  for (let i = 0; i < 12000 && run.state.phase !== 'settlement'; i++) {
     const { phase } = run.state;
     if (phase === 'lot') {
       run.apply({ op: 'draw_lot' });
@@ -114,27 +135,41 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
     } else if (phase === 'map') {
       const available = run.availableNodes;
       const venue = node => !['battle', 'elite', 'boss'].includes(node.kind);
+      const hurt = run.state.gateHp < run.state.gateMaxHp * .6;
+      const crowdReady = run.state.slots.some(slot => slot.art === 'fire');
+      const steady = available.filter(node => ['重甲压阵', '后排施法'].includes(node.trait));
+      const suited = !crowdReady && steady.length ? steady : available;
       const target = route === 'dodge' ? available.find(venue) ?? available[0] :
         available.find(node => node.id === (bats ? 'n1_batRaid' : 'n1_firstFight')) ??
         available.find(node => node.id === (banner ? 'n2b_bannerHunt' : 'n2a_crowTide')) ??
-        available.find(node => node.id === 'n10_heartDemon') ??
-        available.find(node => node.kind === 'ruins' || node.kind === 'spring') ?? available[0];
+        // 场所：血线不足六成先找灵泉；攒够一件奇珍的钱就逛坊市；否则探秘境、泡灵泉。
+        (hurt ? available.find(node => node.kind === 'spring') : undefined) ??
+        (run.state.spiritStones >= 120 && offers !== 'skip' ? available.find(node => node.kind === 'market') : undefined) ??
+        available.find(node => node.kind === 'ruins' || node.kind === 'spring') ??
+        // 其余战斗手牌按种子轮着走，24 个种子把每个节点位都打到；没有离火阵清群的构筑避开妖潮与疾影。
+        suited[(Math.floor(seed / 4) + available[0].step) % suited.length];
       if (!run.apply({ op: 'choose_node', targetNodeId: target.id })) throw new Error('Invalid route ' + target.id);
     } else if (phase === 'event') {
       const kind = run.currentNode.kind;
+      if (kind === 'market' && offers !== 'skip') {
+        // 坊市：按与战利品相同的次序，买得起就买，买不动了再走。
+        for (let pickAt = wanted(run, false); pickAt >= 0 && run.state.spiritStones >= run.price(run.state.offers[pickAt]); pickAt = wanted(run, false)) {
+          if (!run.apply({ op: 'buy', index: pickAt })) break;
+        }
+      }
       const slotIdx = run.state.slots.find(slot => slot.art && !slot.honed)?.index;
-      const optionId = { forge: slotIdx === undefined ? 'reforge' : 'hone', spring: 'restFill',
+      // 灵泉：血线掉到六成以下就回血，否则蓄灵。
+      const hurt = run.state.gateHp < run.state.gateMaxHp * .6;
+      const optionId = { forge: slotIdx === undefined ? 'reforge' : 'hone', spring: hurt ? 'heal' : 'restFill',
         ruins: 'withdraw', market: 'leave' }[kind];
       if (!run.apply({ op: 'choose_event', optionId, slotIdx })) throw new Error('Invalid choice ' + kind);
     } else if (phase === 'offer') {
       const first = run.currentNode.step === 1;
       const list = run.state.offers;
-      // 首局沿用固定的教学拿法；第二趟起奖励池不固定：首战先补一件自动法宝，之后按「升阶 > 奇珍 > 新法宝 > 灵纹」拿。
-      const index = offers === 'skip' ? -1 : run.state.isFirstRunCurated ?
+      // 首局头两场沿用固定的教学拿法；此后与第二趟起一样，奖励池不固定。
+      const index = offers === 'skip' ? -1 : run.state.isFirstRunCurated && run.currentNode.step <= 2 ?
         list.findIndex(offer => first ? offer.id === 'fire' : ['stoneLion', 'quakeDrum', 'twinChannel'].includes(offer.id)) :
-        [first ? list.findIndex(o => o.kind === 'art' && !o.upgrade && ART[o.id].kind === 'auto' && !ART[o.id].conduit) : -1,
-          list.findIndex(o => o.kind === 'art' && o.upgrade), list.findIndex(o => o.kind === 'relic'),
-          list.findIndex(o => o.kind === 'art'), list.findIndex(o => o.kind === 'mod')].find(i => i >= 0) ?? -1;
+        wanted(run, true);
       // 不指定槽位：新法宝按默认落位进主武器的空邻位。
       if (index < 0 || !run.apply({ op: 'choose_offer', index })) run.apply({ op: 'skip' });
     } else if (phase === 'battle') {
@@ -157,9 +192,12 @@ export function playFirstRun(seed, { banner = seed % 2 === 1, bats = seed % 4 >=
   return { run, milestones };
 }
 
-/** 已通关过一趟的档案：第二趟起的难度档。 */
+/** 已通关过一趟的档案：第二趟起的难度档，带着第一趟结算发的那批解锁（签、灵纹、三件奇珍）。 */
 export function veteranProfile() {
-  return { ...createProfile(), totalRuns: 1 };
+  const earned = unlocksThrough(1);
+  const base = createProfile();
+  return { ...base, totalRuns: 1, unlockedOmens: [...earned.lots], unlockedMods: [...earned.mods],
+    unlockedRelics: [...earned.relics], unlockedArtifacts: [...new Set([...base.unlockedArtifacts, ...earned.arts])] };
 }
 
 export function summarize(states) {
@@ -204,6 +242,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     line('rotation 不点名', { style: 'rotation', mark: false, ...extra });
     line('rotation 全跳过奖励', { style: 'rotation', offers: 'skip', ...extra });
     line('park 全跳过奖励', { style: 'park', offers: 'skip', ...extra });
-    line('rotation 最少战斗', { style: 'rotation', route: 'dodge', ...extra });
+    line('rotation 不逛坊市', { style: 'rotation', route: 'dodge', ...extra });
   }
 }

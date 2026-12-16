@@ -208,8 +208,12 @@ export async function fight(driver, tracking, onFrame, onCast) {
 // Route plans, one entry per step: a node id, or the kind of node to take from the hand (first card otherwise).
 // `fights` keeps the build strong; `venues` walks through every venue screen once.
 const ROUTES = {
-  fights: ['n1_firstFight', 'battle', 'forge', 'boss', 'battle', 'elite', 'spring', 'boss', 'n9_harvest', 'elite', 'spring', 'boss'],
-  venues: ['n1_firstFight', 'ruins', 'market', 'boss', 'battle', 'elite', 'forge', 'boss', 'n9_harvest', 'elite', 'spring', 'boss'],
+  fights: ['n1_firstFight', 'battle', 'forge', 'battle', 'battle', 'spring', 'boss',
+    'battle', 'battle', 'forge', 'elite', 'battle', 'spring', 'boss',
+    'n9_harvest', 'battle', 'forge', 'elite', 'battle', 'spring', 'boss'],
+  venues: ['n1_firstFight', 'battle', 'ruins', 'battle', 'elite', 'market', 'boss',
+    'battle', 'battle', 'forge', 'elite', 'battle', 'spring', 'boss',
+    'n9_harvest', 'battle', 'market', 'elite', 'battle', 'spring', 'boss'],
 };
 const STEPS = ROUTES.fights.length;
 
@@ -229,7 +233,7 @@ export async function journey(driver, { banner = true, venues = false, failFinal
     await page.evaluate(() => window.__v4b.holdPresentation(true));
     try { await capture(name); } finally { await page.evaluate(() => window.__v4b.holdPresentation(false)); }
   };
-  for (let visits = 0; visits < 80; visits++) {
+  for (let visits = 0; visits < 160; visits++) {
     const { scene, state, layout } = await read();
     if (scene === 'loading') {
       await page.waitForFunction(() => window.__v4b.scene !== 'loading');
@@ -249,7 +253,8 @@ export async function journey(driver, { banner = true, venues = false, failFinal
       assert.equal(state.won, true, `The bot lost at ${state.currentNode} (step ${state.visited.length}/${STEPS}, ` +
         `${Math.ceil(state.hp)} HP): a balance outcome, the flow up to here is sound`);
       assert.equal(state.visited.length, STEPS, `Reached all ${STEPS} steps with ${state.hp} HP`);
-      assert.ok(state.visited.includes(venues ? 'a1_ruins' : banner ? 'n2b_bannerHunt' : 'n2a_crowTide'));
+      assert.ok(state.visited.includes(banner && !venues ? 'n2b_bannerHunt' : 'n2a_crowTide'));
+      if (venues) assert.ok(state.visited.includes('a1_ruins'));
       if (venues) assert.deepEqual([...new Set(kinds)].sort(), ['battle', 'boss', 'elite', 'forge', 'market', 'ruins', 'spring']);
       assert.ok(state.diagnoses.length <= 1, 'the settlement shows one suggestion at most');
       assert.equal(state.unlocks.length, 5, 'the first settlement hands out the first unlock batch only');

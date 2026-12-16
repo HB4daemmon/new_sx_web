@@ -1296,7 +1296,7 @@ test('settlement at 393×659: three stats, one suggestion, a big replay button, 
     assert.equal(view.sheet.diagnoses.length, 1);
     assert.ok(lost.state.settlement.diagnoses.length > 1, 'the kernel still reports every diagnosis');
     assert.ok(view.words.includes(view.sheet.diagnoses[0]));
-    assert.ok(view.words.includes('止步第一幕第 2 步 · 距首领 2 步'));
+    assert.ok(view.words.includes('止步第一幕第 2 步 · 距首领 5 步'));
     assert.doesNotMatch(view.sheet.diagnoses[0], /\s/, 'no space for the wrap to break a number off at');
     for (const gone of ['破封次数', '溢出灵力', '丹田绝技']) assert.ok(!view.words.includes(gone), gone);
     for (const kept of Object.values(COPY.ui.stats)) assert.ok(view.words.includes(kept), kept);

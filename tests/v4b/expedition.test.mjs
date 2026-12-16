@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Run, RUN_SAVE_KEY, RUINS_STONES, SALVAGE_STONES } from '../../build/v4b/core/run.js';
-import { battleSpec, createMap, isFight } from '../../build/v4b/core/map.js';
+import { battleSpec, createMap, isFight, STEPS_PER_ACT } from '../../build/v4b/core/map.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
 import { NODE_IDS, ART_IDS, MOD_IDS } from '../../build/v4b/core/ids.js';
 import { isPassiveArt } from '../../build/v4b/core/content.js';
@@ -22,10 +22,14 @@ const win = run => {
   assert.equal(run.state.offers.length, 3);
 };
 
-// Use the same path as a player, including both real fights on the way to the third step.
+// Use the same path as a player: win the fights on the way and pass through the other venue hand untouched.
 function venue(kind, seed = 1, storage) {
   const run = new Run(seed, { storage });
   start(run);
+  return reach(run, kind);
+}
+
+function reach(run, kind) {
   for (;;) {
     const target = run.availableNodes.find(node => node.kind === kind);
     if (target) {
@@ -33,29 +37,34 @@ function venue(kind, seed = 1, storage) {
       return run;
     }
     enter(run, run.availableNodes[0]);
+    if (run.state.phase === 'event') {
+      choose(run, { ruins: 'withdraw', market: 'leave', spring: 'restFill' }[run.currentNode.kind]);
+      continue;
+    }
     win(run);
     if (run.currentNode.step === 1) assert.ok(run.apply({ op: 'choose_offer', index: 1, slotIdx: 2 }));
     else skip(run);
   }
 }
 
-test('three four-step acts show only the next hand and always end in a single boss', () => {
+test('three seven-step acts show only the next hand and always end in a single boss', () => {
   const bosses = ['n4_mountainLord', 'n8_caveKing', 'n12_tribulation'];
   for (let i = 0; i < 32; i++) {
     const graph = createMap(i % 2 === 0, createStreams(i));
     assert.deepEqual(graph, createMap(i % 2 === 0, createStreams(i)));
     assert.deepEqual(graph.map(n => n.id).sort(), [...NODE_IDS].sort());
-    for (let step = 1; step <= 12; step++) {
+    assert.equal(STEPS_PER_ACT, 7);
+    for (let step = 1; step <= 21; step++) {
       const row = graph.filter(n => n.step === step);
       const next = graph.filter(n => n.step === step + 1).map(n => n.id);
-      const act = Math.ceil(step / 4);
-      if (step % 4) {
+      const act = Math.ceil(step / 7);
+      if (step % 7) {
         assert.ok(row.length === 2 || row.length === 3);
         assert.equal(new Set(row.map(n => n.trait ?? n.kind)).size, row.length);
       } else assert.deepEqual(row.map(n => n.id), [bosses[act - 1]]);
       for (const node of row) {
         assert.equal(node.act, act);
-        assert.equal(node.kind === 'boss', step % 4 === 0);
+        assert.equal(node.kind === 'boss', step % 7 === 0);
         assert.deepEqual(node.next, next);
         assert.equal('faction' in node, false);
         const spec = battleSpec(node, 3);
@@ -190,9 +199,9 @@ test('passives are offered after unlock and count toward the limit both equipped
     snapshot(copy);
   }
   assert.ok(run.apply({ op: 'choose_offer', index, slotIdx: 3 }));
-  enter(run, run.availableNodes.find(n => n.kind === 'ruins'));
+  reach(run, 'ruins');
   choose(run, 'withdraw');
-  enter(run, run.availableNodes.find(n => n.kind === 'forge'));
+  reach(run, 'forge');
   choose(run, 'hone', 3);
   assert.equal(run.state.slots[3].honed, true);
   assert.equal(Run.resume(storage).hash(), run.hash());
@@ -328,7 +337,7 @@ test('expedition 5 checkpoints expire without losing permanent unlocks or settin
   const storage = new Map();
   const profile = migrate({ runs: 7, unlockedArtifacts: ART_IDS, settings: { sfxEnabled: false } });
   const run = new Run(27, { storage, profile });
-  assert.equal(run.state.contentVersion, 'v4b-expedition-7');
+  assert.equal(run.state.contentVersion, 'v4b-expedition-8');
   const old = JSON.parse(storage.get(RUN_SAVE_KEY));
   old.run.contentVersion = 'v4b-expedition-5';
   storage.set(RUN_SAVE_KEY, JSON.stringify(old));
@@ -414,7 +423,7 @@ test('the clay map and decision cards fit above the live wheel on a short portra
         capsule: { bottom: 42 } });
       const run = new Run(7);
       start(run);
-      for (let step = 1; step <= 12; step++) {
+      for (let step = 1; step <= 21; step++) {
         const root = new Container();
         run.state.visibleNodeIds = run.state.actGraph.filter(n => n.step === step).map(n => n.id);
         const controls = [];
@@ -423,7 +432,7 @@ test('the clay map and decision cards fit above the live wheel on a short portra
         assert.deepEqual(nodes.map(n => n.id), run.state.visibleNodeIds);
         assert.deepEqual(controls.map(b => b.id), ['tune']);
         assert.ok(controls[0].y > wheel.center + wheel.scale * 112);
-        const progress = `第${['一', '二', '三'][Math.floor((step - 1) / 4)]}幕 · ${(step - 1) % 4 + 1}/4 步`;
+        const progress = `第${['一', '二', '三'][Math.floor((step - 1) / 7)]}幕 · ${(step - 1) % 7 + 1}/7 步`;
         assert.ok(root.children.some(child => child.text === progress));
         assert.ok(area.y >= stage.safe.y + 90 && area.y + area.h < wheel.top);
         for (const { id, rect, face, trait } of nodes) {

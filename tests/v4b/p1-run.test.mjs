@@ -303,17 +303,19 @@ test('run 1 bot · eight seeds clear with fixed start, varied route choices, ink
   for (const seed of [1, 2, 3, 4, 5, 6, 17, 42]) {
     const { run, milestones } = playFirstRun(seed);
     assert.equal(run.state.settlement.won, true, `seed ${seed}`);
-    assert.equal(run.state.visitedNodeIds.length, 12);
-    assert.deepEqual([3, 7, 11].map(i => run.state.visitedNodeIds[i]),
+    assert.equal(run.state.visitedNodeIds.length, 21);
+    assert.deepEqual([6, 13, 20].map(i => run.state.visitedNodeIds[i]),
       ['n4_mountainLord', 'n8_caveKing', 'n12_tribulation']);
     assert.deepEqual(milestones.filter(event => event.type === 'realm').map(event => event.id), ['zhuji', 'jindan']);
     assert.ok(milestones.some(event => event.type === 'break'));
     assert.ok(milestones.some(event => event.type === 'break' && event.slotIdx === undefined));
-    assert.ok(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'));
+    // 第十八步两张精英牌按种子轮着走：走到心魔的那几趟必须解开封印。
+    assert.equal(milestones.some(event => event.type === 'puzzleUnlocked' && event.puzzle === 'heartDemon'),
+      run.state.visitedNodeIds.includes('n10_heartDemon'), `seed ${seed}`);
     assert.equal(milestones.filter(event => event.type === 'cloud').length, run.state.worldState.tribulationClouds);
     assert.equal(run.state.worldState.tribulationClouds, 3);
-    // 无罚站、动态清波：剑域续雨后八场战斗合计约两分半钟。
-    assert.ok(run.state.frame * 10 >= 125_000 && run.state.frame * 10 <= 210_000);
+    // 二十一步、十五场战斗：整局战斗合计十到十四分钟。
+    assert.ok(run.state.frame * 10 >= 560_000 && run.state.frame * 10 <= 860_000, `seed ${seed}: ${run.state.frame / 100}s`);
     assert.equal(run.profile.clearedAct3Count, 1);
   }
   const run = new Run(3, { profile: createProfile() });

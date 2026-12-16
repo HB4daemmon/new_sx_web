@@ -6,7 +6,7 @@ const market = { title: '仙家坊市', intro: '灵石购宝/换丹田' };
 const forge = { title: '器炉洞天', intro: '升阶/开锋/铭灵纹' };
 const ruins = { title: '古修秘境', intro: '探秘取宝与灵纹' };
 const spring = { title: '灵泉洞府', intro: '回血/蓄灵/换丹田' };
-const elite = { title: '镇妖破禁', intro: '80石 + 上品奖励', bannerSub: '看准读条，破招反杀' };
+const elite = { title: '镇妖破禁', intro: '30石 + 上品奖励', bannerSub: '看准读条，破招反杀' };
 const patrol = { title: '山道伏妖', intro: '战利品三选一', bannerSub: '群清小怪，点杀后排' };
 
 export const COPY: Copy = {
@@ -606,14 +606,23 @@ export const COPY: Copy = {
     n2b_bannerHunt: {
       ...elite, title: '斩幡清源', banner: '幡主拦路', bannerSub: '自动集火幡主，拆盾断远弹',
     },
-    a1_market: market, a1_ruins: ruins, a1_forge: forge, a1_spring: spring,
+    a1_market: market, a1_ruins: ruins, a1_forge: forge, a1_spring: spring, a1_market2: market, a1_forge2: forge,
+    a1_ridge: { ...patrol, title: '石傀拦路', banner: '石傀拦路', bannerSub: '重甲连排压上，红封碎甲开路' },
+    a1_dusk: { ...patrol, title: '赤狐掠阵', banner: '赤狐掠阵', bannerSub: '疾狐蝠群抢门，快攻群伤截住' },
+    a1_swarm: { ...patrol, title: '百鸦压境', banner: '百鸦压境', bannerSub: '鸦蝠成潮，群伤法宝清场' },
+    a1_guard: { ...elite, title: '镇山石卫', banner: '镇山石卫', bannerSub: '带盾石卫连番顶线，蓄红封逐个击破' },
     n4_mountainLord: {
       title: '山君临门', intro: '胜后破境筑基+升阶',
       banner: '镇岳山君', bannerSub: '首领远射读条！满红/控制/丹田打断',
     },
     a2_pass: { ...patrol, title: '古道妖影' }, a2_market: market, a2_ruins: ruins,
     a2_patrol: { ...patrol, title: '幽谷招魂', bannerSub: '自动集火幡主，防远程消耗' },
-    n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge,
+    n7_eliteBreak: elite, a2_spring: spring, a2_forge: forge, a2_market2: market, a2_forge2: forge,
+    a2_wall: { ...patrol, title: '铁壁叩关', banner: '铁壁叩关', bannerSub: '石傀成墙推进，破甲红封逐排敲开' },
+    a2_hunt: { ...elite, title: '幡阵猎魂', banner: '幡阵猎魂', bannerSub: '重盾幡主连番施法，快攻拆盾先斩后排' },
+    a2_flood: { ...patrol, title: '百妖夜行', banner: '百妖夜行', bannerSub: '妖潮一波接一波，群伤控场守三路' },
+    a2_rampart: { ...patrol, title: '石阵封山', banner: '石阵封山', bannerSub: '重盾石傀分路封山，逐个破甲' },
+    a2_kiln: { ...patrol, title: '丹火奔袭', banner: '丹火奔袭', bannerSub: '爆傀赤狐齐冲，半路点爆反炸妖群' },
     a2_tide: { ...patrol, title: '万妖奔袭', bannerSub: '群控清潮，截停疾风赤狐' },
     n8_caveKing: {
       title: '古窟洞主', intro: '胜后破境金丹+升阶',
@@ -626,7 +635,12 @@ export const COPY: Copy = {
     n10_heartDemon: {
       ...elite, title: '本我心魔', banner: '镜湖问心', bannerSub: '抓碎魂读条，点破绽解封反杀',
     },
-    a3_market: market, a3_ruins: ruins, a3_forge: forge, a3_spring: spring,
+    a3_market: market, a3_ruins: ruins, a3_forge: forge, a3_spring: spring, a3_market2: market, a3_forge2: forge,
+    a3_raid: { ...patrol, title: '疾影夺阵', banner: '疾影夺阵', bannerSub: '狐蝠爆傀轮番冲门，控场减速稳住阵脚' },
+    a3_bastion: { ...patrol, title: '玄铁连营', banner: '玄铁连营', bannerSub: '重盾石傀连营压上，满阶红封破阵' },
+    a3_legion: { ...patrol, title: '万妖叩关', banner: '万妖叩关', bannerSub: '五波妖潮漫山而来，群伤全开' },
+    a3_rite: { ...patrol, title: '万幡招魂', banner: '万幡招魂', bannerSub: '幡主重盾连阵施法，拆盾点杀后排' },
+    a3_storm: { ...patrol, title: '雷火疾袭', banner: '雷火疾袭', bannerSub: '爆傀成排狂奔，引爆连环清场' },
     a3_patrol: { ...patrol, title: '妖幡引魂', bannerSub: '先斩后排幡主，阻断援军' },
     a3_elite: elite,
     n12_tribulation: {

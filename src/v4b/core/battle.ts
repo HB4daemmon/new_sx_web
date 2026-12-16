@@ -37,9 +37,9 @@ const RIGHT_WALL_LANE = 2.35;
 /** 清场后下一波最迟这么久就压上来（动态清波）。 */
 export const PACE_LEAD_MS = 800;
 /** 清场提前拉下波时的小额灵石。 */
-export const PACE_STONES = 4;
+export const PACE_STONES = 3;
 /** 击杀掉落的灵石：小怪 / 精英与首领。 */
-export const KILL_STONES = { minion: 1, elite: 8 } as const;
+export const KILL_STONES = { minion: 1, elite: 5 } as const;
 /** 远征同屏上限（不含首领）：到上限后波次顺延，召唤只补到上限。 */
 export const ALIVE_CAP = { battle: 9, boss: 6 } as const;
 /** 封脉时长：碎魂命中后封住当前顶位槽，逼玩家拨盘。 */
@@ -65,7 +65,7 @@ export const COMBAT_RULES = { bossBreakTier: 1, manualMarkBonus: 1.2 };
 export const BOSS_BREAK_TIER = COMBAT_RULES.bossBreakTier;
 export const MANUAL_MARK_BONUS = COMBAT_RULES.manualMarkBonus;
 /** 首领弹幕每发对山门的伤害（山岳震波三路、毒瘴三路、碎魂两路）。 */
-export const BOSS_SHOT = { mountainWave: 4, venomVolley: 9, soulRend: 12 } as const;
+export const BOSS_SHOT = { mountainWave: 2, venomVolley: 5, soulRend: 8 } as const;
 /** 首局首场保底：山门血量最低留这么多，不会战败；超时也按过关结算。 */
 export const FIRST_FIGHT_GATE_FLOOR = 1;
 export const FIRST_FIGHT_MAX_MS = 60_000;

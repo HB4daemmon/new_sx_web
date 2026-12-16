@@ -13,7 +13,7 @@ import { WHEEL_PHYSICS, wrapSlot } from '../../build/v4b/core/slots.js';
 const SEEDS = 24;
 const play = options => Array.from({ length: SEEDS }, (_, i) => playFirstRun(i + 1, options).run.state);
 
-test('first run is friendly: idle is spared once then falls, casual styles mostly clear, parking is clearly worse than rotating', () => {
+test('first run is friendly: idle is spared once then falls, casual styles mostly clear, parking cannot carry twenty-one steps', () => {
   const idle = play({ style: 'idle' });
   assert.ok(idle.filter(state => state.battleReports[0].gateFloorHit).length >= SEEDS / 2, 'the floor is what carries idle through');
   for (const state of idle) {
@@ -30,22 +30,26 @@ test('first run is friendly: idle is spared once then falls, casual styles mostl
   assert.ok(rotation.wins >= 23, `rotation ${rotation.wins}/24 (≥ 95%)`);
   assert.ok(light.wins >= 16, `light ${light.wins}/24 (≥ 65%)`);
   assert.ok(random.wins >= 15, `random ${random.wins}/24 (≥ 60%)`);
-  // 停盘点放不是打不过，而是明显劣于轮转：通关率低 25 个百分点以上，掉血更多。
-  assert.ok(park.wins <= rotation.wins - 6, `park ${park.wins}/24 vs rotation ${rotation.wins}/24`);
-  assert.ok(park.wins >= 6, `park ${park.wins}/24 should still be playable`);
+  // 停盘点放撑不住二十一步：一局拉长到十几分钟后，不拨盘只能偶尔通关，掉血远多于轮转。
+  assert.ok(park.wins <= rotation.wins - 12, `park ${park.wins}/24 vs rotation ${rotation.wins}/24`);
   assert.ok(park.wallLost > rotation.wallLost + 40 && park.gateHp < rotation.gateHp - 25);
-  for (const [name, result] of Object.entries({ park, light, random, rotation })) {
-    assert.equal(result.fallen[0], 0, `${name}: nobody who plays at all dies in act 1`);
+  // 肯拨盘的打法第一幕基本不倒（乱拨的偶有一趟倒在山君面前）；停盘的过得了头两场。
+  for (const [name, result] of Object.entries({ light, rotation })) {
+    assert.equal(result.fallen[0], 0, `${name}: nobody who turns the wheel dies in act 1`);
   }
+  assert.ok(random.fallen[0] <= 2, `random: ${random.fallen[0]} fall in act 1`);
+  assert.ok(park.nodes >= 6, `park reaches step ${park.nodes}`);
   assert.ok(rotation.gateHp >= 80, `rotation mean gate HP ${rotation.gateHp}`);
-  // 节奏：普通战 15–25 秒，首领战 25–40 秒且明显长于普通战，整局战斗 3–5 分钟量级。
-  assert.ok(rotation.normalSeconds >= 15 && rotation.normalSeconds <= 25, `normal ${rotation.normalSeconds}s`);
-  assert.ok(rotation.bossSeconds >= 20 && rotation.bossSeconds <= 40, `boss ${rotation.bossSeconds}s`);
-  assert.ok(rotation.bossSeconds >= rotation.normalSeconds * 1.1, 'a boss outlasts a normal fight');
-  assert.ok(rotation.battleSeconds >= 150 && rotation.battleSeconds <= 300, `battle time ${rotation.battleSeconds}s`);
+  // 节奏：普通战中位 30–45 秒，首领战 60–90 秒，整局战斗 10–13 分钟（加上选路与奖励约 12–16 分钟）。
+  assert.ok(rotation.normalSeconds >= 30 && rotation.normalSeconds <= 45, `normal ${rotation.normalSeconds}s`);
+  assert.ok(rotation.bossSeconds >= 60 && rotation.bossSeconds <= 90, `boss ${rotation.bossSeconds}s`);
+  assert.ok(rotation.bossSeconds >= rotation.normalSeconds * 1.4, 'a boss outlasts a normal fight');
+  assert.ok(rotation.battleSeconds >= 600 && rotation.battleSeconds <= 800, `battle time ${rotation.battleSeconds}s`);
   assert.ok(rotation.idle < .12, `normal-fight idle ${rotation.idle}`);
-  // 经济收紧：不买东西的 bot 通关时也只攒下五六百灵石（旧版 1000 上下）。
+  // 经济：逛坊市买得起就买的 bot 通关时手里剩四五百灵石；全程不花则攒到一千三上下。
   assert.ok(rotation.stones < 650, `stones ${rotation.stones}`);
+  const hoard = summarize(play({ style: 'rotation', route: 'dodge' }));
+  assert.ok(hoard.stones >= 1000 && hoard.stones <= 1500, `unspent stones ${hoard.stones}`);
 });
 
 test('later runs carry the depth: rotation still clears, parking and skipping every reward fall well behind', () => {
@@ -54,13 +58,14 @@ test('later runs carry the depth: rotation still clears, parking and skipping ev
   const park = summarize(play({ style: 'park', profile }));
   const skipping = summarize(play({ style: 'rotation', offers: 'skip', profile }));
   const unmarked = summarize(play({ style: 'rotation', mark: false, profile }));
-  assert.ok(rotation.wins >= 21, `rotation ${rotation.wins}/24 (≥ 85%)`);
+  assert.ok(rotation.wins >= 20, `rotation ${rotation.wins}/24 (≥ 83%)`);
   assert.ok(park.wins <= 15 && park.wins <= rotation.wins - 8, `park ${park.wins}/24`);
   assert.ok(skipping.wins <= rotation.wins - 8, `skipping every reward ${skipping.wins}/24`);
   assert.ok(skipping.gateHp < rotation.gateHp - 40);
-  // 首领战里自动选敌盯着首领：会手动点名（先点突脸的杂兵，再点首领）的玩家明显更稳。
-  assert.ok(unmarked.wins < rotation.wins && unmarked.gateHp < rotation.gateHp - 20, `unmarked ${unmarked.wins}/24`);
-  assert.equal(rotation.fallen[0] + park.fallen[0], 0);
+  // 首领战里自动选敌盯着首领：会手动点名（先点突脸的杂兵与贴门石傀，再点首领）的玩家更稳、斩首更快。
+  assert.ok(unmarked.wins <= rotation.wins && unmarked.gateHp < rotation.gateHp && unmarked.bossSeconds > rotation.bossSeconds,
+    `unmarked ${unmarked.wins}/24, gate ${unmarked.gateHp} vs ${rotation.gateHp}, boss ${unmarked.bossSeconds}s vs ${rotation.bossSeconds}s`);
+  assert.equal(rotation.fallen[0], 0);
 });
 
 test('turning the wheel fires the new top at once, and flicking back and forth never beats staying put', () => {
@@ -161,7 +166,9 @@ test('expedition spawns come in rows of at most six, lanes take turns, and the f
         assert.ok(group.count <= FORMATION.maxCount, `${node.id}: ${group.kind} ×${group.count}`);
         if (group.count > 1) assert.ok(group.gapMs >= FORMATION.minGapMs, `${node.id}: ${group.kind} gap ${group.gapMs}`);
       }
-      furnaces += Number(first && spec.groups.some(group => group.kind === 'furnace'));
+      const furnace = spec.groups.some(group => group.kind === 'furnace');
+      assert.ok(!furnace || node.act > 1, `${node.id}: furnaces wait for act 2`);
+      furnaces += Number(first && furnace);
       assert.equal(spec.aliveCap, node.kind === 'boss' ? ALIVE_CAP.boss : ALIVE_CAP.battle);
       // 不操作、山门打不穿：怪只会越堆越多，正是上限最吃紧的情形。
       const battle = new Battle({ ...spec, puzzle: undefined, maxMs: 60_000 }, { gateHp: 1e6, gateMaxHp: 1e6, slots: [{ art: 'sword' }] }, createStreams(7));
@@ -174,7 +181,7 @@ test('expedition spawns come in rows of at most six, lanes take turns, and the f
       assert.ok(peak >= 3, node.id);
     }
   }
-  assert.equal(furnaces, 4, 'two act-2 and two act-3 normal fights field furnaces');
+  assert.ok(furnaces >= 8, `${furnaces} act 2–3 fights field furnaces`);
   const veteran = battleSpec(createMap(false, createStreams(5)).find(node => node.id === 'n8_caveKing'), 3, false);
   const novice = battleSpec(createMap(true, createStreams(5)).find(node => node.id === 'n8_caveKing'), 3, true);
   const bossHp = spec => spec.groups.find(group => group.kind === 'caveKing').hp;

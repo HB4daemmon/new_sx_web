@@ -5,7 +5,7 @@ import { Battle, KILL_STONES, PACE_LEAD_MS, PACE_STONES } from '../../build/v4b/
 import { assertLedger } from '../../build/v4b/core/bus.js';
 import { DAO_BOARD_MAX, DAO_MS, DAO_RANKS, daoRank } from '../../build/v4b/core/dao.js';
 import { DaoRun } from '../../build/v4b/core/dao-run.js';
-import { battleSpec, createMap, isFight } from '../../build/v4b/core/map.js';
+import { battleSpec, createMap, FIGHT_MAX_MS, isFight } from '../../build/v4b/core/map.js';
 import { createProfile, migrate, recordDao } from '../../build/v4b/core/profile.js';
 import { createStreams } from '../../build/v4b/core/rng.js';
 import { Run, RUN_SAVE_KEY } from '../../build/v4b/core/run.js';
@@ -18,13 +18,18 @@ const memory = () => {
 };
 const sword = { slots: [{ art: 'sword', chargeMilli: 36_000 }] };
 
-test('every map fight is three tactical waves, without a minMs stand-still, and acts 2–3 no longer reuse act 1', () => {
+test('map fights run three waves at the opening, four to five after and six to seven against a boss, without a minMs stand-still', () => {
   const map = createMap(true, createStreams(1));
   const specs = new Map();
   for (const node of map.filter(isFight)) {
     const spec = battleSpec(node, 3);
     assert.equal(spec.minMs, undefined, node.id);
-    assert.deepEqual([...new Set(spec.groups.map(group => group.wave))].sort(), [1, 2, 3], node.id);
+    const waves = [...new Set(spec.groups.map(group => group.wave))].sort((a, b) => a - b);
+    assert.deepEqual(waves, waves.map((_, i) => i + 1), node.id);
+    const [least, most] = node.step === 1 ? [3, 3] : node.kind === 'boss' ? [6, 7] : node.act === 1 ? [4, 4] : [5, 5];
+    assert.ok(waves.length >= least && waves.length <= most, `${node.id}: ${waves.length} waves`);
+    // 首战沿用战斗默认时限；之后按战斗种类放宽，慢手也打得完。
+    assert.equal(spec.maxMs, node.step === 1 ? undefined : FIGHT_MAX_MS[node.kind], node.id);
     assert.ok(spec.groups.some(group => group.wave === 1 && group.atMs <= 1000), `${node.id}: pressure within a second`);
     specs.set(node.id, JSON.stringify(spec.groups));
     if (node.act > 1) {
