@@ -28,3 +28,6 @@ dist-v4/
 /dist-v4b/
 /dist-wxgame/
 /var/wx-ci/
+
+# V5 一掷下山 灰盒构建产物
+/dist-v5/
