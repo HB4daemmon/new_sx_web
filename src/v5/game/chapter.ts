@@ -61,14 +61,3 @@ export function campaign(src: ChapterSource) {
   };
   return { chapter, chapters: [chapter], book, notes };
 }
-
-export function goal(lv: LevelDef) {
-  const obj: { type: string; n?: number } = lv.objective;
-  switch (obj.type) {
-    case 'boss': return '击败石傀王';
-    case 'fall': return '击落 ' + obj.n + ' 只妖';
-    case 'kill': return '除掉 ' + obj.n + ' 只妖';
-    case 'clear': return '消灭全部妖怪';
-    default: return '守住山门 ' + lv.turnLimit + ' 回合';
-  }
-}

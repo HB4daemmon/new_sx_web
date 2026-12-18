@@ -1,6 +1,6 @@
 import { mulberry, type GameState } from '../core/index.js';
 import { depth, project } from '../game/battle.js';
-import { type Atlas, box, ink, oval, paper, path, wash, type Pen } from './art.js';
+import { type Atlas, box, canvas2d, trace, ink, oval, paper, path, wash, type Pen } from './art.js';
 
 function pine(g: Pen, x: number, y: number, scale: number) {
   g.save(); g.translate(x, y); g.scale(scale, Math.abs(scale));
@@ -63,49 +63,6 @@ export const nodes = Array.from({ length: 12 }, (_, i) => {
   const row = Math.floor(i / 3), col = row % 2 ? 2 - i % 3 : i % 3;
   return [76 + col * 120, 506 - row * 113 - (col === 1 ? 13 : 0)];
 });
-export function vista(map: boolean, atlas: Atlas) {
-  return paper(393, 659, g => {
-    const sky = atlas.draw(g, 'bg/sky', 0, 0, 393, 659);
-    if (!sky) hills(g, false);
-    if (map) {
-      const road = 'M-8 557Q27 498 76 506Q196 479 316 506C394 511 394 388 316 393Q196 367 76 393C-5 397 -5 275 76 280Q196 254 316 280C394 285 394 162 316 167Q196 141 76 167';
-      path(g, road, null, '#19424b66', 24);
-      path(g, road, null, '#ae8049', 18);
-      path(g, road, null, '#ffe2a4', 14);
-      g.setLineDash([2, 8]); path(g, road, null, '#bd7c3e', 3); g.setLineDash([]);
-      for (const [x, y] of nodes) {
-        oval(g, x, y + 9, 41, 19, '#415a4b'); oval(g, x, y + 4, 42, 19, '#809451');
-        oval(g, x, y + 1, 38, 17, '#d5c67d');
-      }
-      if (!sky) {
-        pine(g, -9, 244, 0.65); pine(g, 404, 362, -0.72);
-        pine(g, -5, 467, 0.58); tower(g, 338, 96, 0.68);
-      }
-    } else {
-      const surface = 'M120 329L274 329L443 684H-50Z';
-      path(g, surface, wash(g, 329, 660, '#e8d7ad', '#b28860', '#445053'));
-      if (atlas.has('tile/floor')) {
-        g.save(); g.clip(new Path2D(surface));
-        for (let i = 0; i < 4; i++) {
-          const y = 329 + 48 * i + 6 * i * i, width = 66 + i * 21;
-          for (let c = -3; c < 3; c++) atlas.draw(g, 'tile/floor', 196 + c * width, y, width + 1, 55 + 12 * i);
-        }
-        g.restore();
-      }
-      for (let i = 0; i < 9; i++) {
-        const y = 329 + i * i * 5, dx = 77 + (y - 329) * 0.48;
-        box(g, 196 - dx, y, dx * 2, 3, 1, '#5c544335');
-        for (const x of [196 - dx, 196 + dx]) {
-          if (!atlas.draw(g, 'wall/intact', x - 13, y - 18, 26, 35 + 4 * i)) {
-            box(g, x - 11, y - 12, 22, 30, 4, '#735d48'); box(g, x - 12, y - 16, 24, 11, 3, '#e5c486');
-          }
-        }
-      }
-      box(g, 0, 480, 393, 179, 0, wash(g, 480, 659, '#12393c00', '#183d40ad', '#173638'));
-    }
-  });
-}
-
 export const tileNames = ['floor', 'ice', 'hole', 'fire', 'thorn'];
 export function tile(g: Pen, t: number) {
   g.translate(18, 18);
@@ -119,7 +76,7 @@ export function tile(g: Pen, t: number) {
     path(g, 'M-12 -10Q-7 -9 -7 -3Q0 -11 -2 -19Q10 -12 8 -2L14 -9Q17 12 1 12Q-17 12 -12 -10', '#de431d');
     path(g, 'M-6 -2L-2 2L2 -9Q14 7 1 10Q-9 10 -6 -2', '#ffcc54');
   } else if (t === 4) {
-    path(g, 'M-17 6Q-11 -12 1 0T18 -5M-16 -6Q-7 12 17 1', null, '#3e6744', 5);
+    path(g, 'M-17 6Q-11 -12 1 0Q13 12 18 -5M-16 -6Q-7 12 17 1', null, '#3e6744', 5);
     path(g, 'M-14 -2L-14 -13L-6 -4M4 4L8 -9L12 4M-2 6L2 15L5 7', '#7f302a');
   }
 }
@@ -131,8 +88,7 @@ export function intactHp(s: GameState) {
 
 // 原图是四块粉色砖。只取石纹，以亮度保留凹凸，接缝由投影后的格边统一绘制。
 function stone(atlas: Atlas) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
+  const canvas = canvas2d(128, 128);
   const g = canvas.getContext('2d')!;
   if (!atlas.draw(g, 'tile/floor', 0, 0, 128, 128)) return;
   const image = g.getImageData(0, 0, 128, 128), pixels = image.data;
@@ -200,7 +156,7 @@ export function bridge(s: GameState, atlas: Atlas) {
       const a = project(x, y), b = project(x + w, y + h), bottom = project(x, y + h);
       const cell = `M${pt(x, y)}L${pt(x + w, y)}L${pt(x + w, y + h)}L${pt(x, y + h)}Z`;
       g.save();
-      g.clip(new Path2D(cell));
+      trace(g, cell); g.clip();
       if (floor) g.drawImage(floor, dice() < 0.5 ? 3 : 67, dice() < 0.5 ? 3 : 67, 58, 58,
         Math.min(a.x, bottom.x) - 1, a.y - 1, b.x - bottom.x + Math.abs(a.x - bottom.x) + 2, b.y - a.y + 2);
       path(g, cell, ['#fff1cf12', '#fff3d519', '#71431906', '#68411b09'][Math.floor(dice() * 4)]);

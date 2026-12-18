@@ -1,10 +1,24 @@
-import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { currentItem, cx, cy, H, LAUNCH, MON, nextItem, W, type MonKind } from '../core/index.js';
-import { Battle, depth, flight, project, rowHeight, type Gesture } from '../game/battle.js';
-import { Atlas, box, cream, ink, paper, path, wash } from './art.js';
+import { COPY } from '../content/copy.js';
+import { Screen, useMaterials, text } from '../game/components/index.js';
+import { C } from '../game/components/theme.js';
+import { makeStage } from '../game/layout.js';
+import type { PlatformV5 } from '../platform/types-v5.js';
+import type { Viewport } from '../platform/types.js';
+import { ImpactField, type ImpactKind } from './effects.js';
+import { CLAY_IMPACTS, clayImpactPose } from './clay-impact.js';
+import { Lights } from './lights.js';
+import { Application, extensions, TickerPlugin, CanvasSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { currentItem, cx, cy, H, LAUNCH, MON, W, type MonKind } from '../core/index.js';
+import { Battle, depth, flight, project, rowHeight, type Contact, type Gesture } from '../game/battle.js';
+import { Atlas, box, canvas2d, cream, ink, paper, path, wash } from './art.js';
 import { shields } from '../game/aim.js';
 import { Ink } from './ink.js';
-import { bridge, intactHp, tile, tileNames, vista } from './landscape.js';
+import { bridge, intactHp, tile, tileNames } from './landscape.js';
+
+import 'pixi.js/text';
+import 'pixi.js/graphics';
+
+extensions.add(TickerPlugin);
 
 export class View {
   private background = new Sprite();
@@ -18,20 +32,93 @@ export class View {
   private key = '';
   private overlay!: Ink;
   private frozen = false;
+  private dirty = false;
+  readonly warning = new Container();
 
-  async init(canvas: HTMLCanvasElement, draw: (dt: number) => void) {
-    await this.atlas.load();
-    const app = new Application();
-    await app.init({ canvas, width: W, height: H, resolution: Math.min(2, window.devicePixelRatio || 1), preference: 'webgl', antialias: false, background: 0x163c41 });
-    app.stage.addChild(this.world);
-    this.world.addChild(this.background, this.objects, this.lines);
-    this.overlay = new Ink(document.querySelector<HTMLCanvasElement>('#ink')!, app.renderer.resolution);
+  invalidate() { this.dirty = true; }
+
+  private glow = new Graphics();
+  private lights!: Lights;
+  private impacts = new ImpactField();
+  private inkSprite?: Sprite;
+  private simple = false;
+  readonly screen = new Screen();
+  shakeStrength = 1;
+
+  async init(platform: PlatformV5, draw: (dt: number) => void) {
+    this.simple = !!platform.lowEnd;
+    const app = new Application(), stage = new Container();
+    const resolution = () => Math.min(this.simple ? 1 : 2, platform.devicePixelRatio || 1);
+    await app.init({ canvas: platform.canvas, resolution: resolution(), preference: 'webgl',
+      antialias: false, background: 0x163c41, preferWebGLVersion: platform.kind === 'wechat' ? 1 : 2,
+      skipExtensionImports: true, autoStart: false });
+    const area = platform.viewport();
+    app.renderer.resize(area.width, area.height, resolution());
+    const loading = text(app.stage, COPY.ui.loading, area.width / 2, area.height / 2, 20, C.gold);
+    app.render();
+    try {
+      await this.atlas.load(platform.atlasDir, platform.clayAtlasDir);
+    } catch (error) {
+      loading.text = COPY.ui.error;
+      loading.scale.set(Math.min(1, (area.width - 20) / loading.width));
+      app.render();
+      throw error;
+    }
+    loading.destroy();
+    useMaterials(this.atlas.optional);
+    this.lights = new Lights(this.atlas, this.simple ? 4 : 12);
+    const border = app.stage.addChild(new Sprite(this.atlas.get('bg/sky')));
+    border.anchor.set(.5);
+    border.tint = 0x568588;
+    app.stage.addChild(stage);
+    stage.addChild(this.world, this.screen.root, this.warning);
+    this.warning.addChild(new Graphics().roundRect(91, 1, 211, 25, 10).fill(C.cinnabarDeep));
+    text(this.warning, COPY.ui.unsaved, W / 2, 13, 14);
+    this.warning.visible = false;
+    this.world.addChild(this.background, this.objects, this.lights.root, this.glow, this.lines);
+    if (!platform.ink) {
+      const canvas = canvas2d(W, H);
+      this.overlay = new Ink(canvas, 1);
+      const texture = new Texture({ source: new CanvasSource({ resource: canvas }) });
+      this.inkSprite = stage.addChild(new Sprite(texture));
+      this.inkSprite.visible = false;
+    }
+    const resize = (viewport: Viewport) => {
+      const layout = makeStage(viewport);
+      border.position.set(viewport.width / 2, viewport.height / 2);
+      border.scale.set(Math.max(viewport.width / border.texture.width, viewport.height / border.texture.height));
+      stage.position.set(layout.safe.x, layout.safe.y);
+      stage.scale.set(layout.scale);
+      app.renderer.resize(viewport.width, viewport.height, resolution());
+      if (platform.ink) this.overlay = new Ink(platform.ink, resolution(), layout);
+      this.frozen = false;
+    };
+    resize(platform.viewport());
+    platform.onViewportChange(resize);
     app.ticker.remove(app.render, app);
     app.ticker.add(t => {
       const wasFrozen = this.frozen;
-      draw(t.elapsedMS / 1000);
-      if (!this.frozen || !wasFrozen) app.render();
+      draw(Math.min(.25, t.elapsedMS / 1000));
+      if (!this.frozen || !wasFrozen || this.dirty || this.inkSprite) app.render();
+      this.dirty = false;
     });
+    app.start();
+  }
+
+  reset() {
+    this.impacts = new ImpactField();
+    this.frozen = false;
+  }
+
+  impact(f: Contact, sword: boolean) {
+    const kind: ImpactKind | undefined = f.k === 'boom' || f.k === 'burn' ? 'fire'
+      : f.k === 'zap' ? 'lightning' : f.k === 'ring' ? 'bell' : f.k === 'hit' && sword ? 'slash'
+      : ['armor', 'hit', 'smash', 'gate', 'collapse', 'blocked'].includes(f.k) ? 'ring' : undefined;
+    if (!kind) return;
+    const big = f.k === 'boom' || f.k === 'gate' || f.k === 'collapse';
+    const point = kind === 'lightning' ? project(f.x2 ?? f.x, f.y2 ?? f.y) : project(f.x, f.y);
+    const size = (big ? 64 : f.k === 'burn' ? 28 : kind === 'ring' ? 32 : 55) * depth(f.y);
+    this.impacts.burst(point, size, kind, kind === 'fire' ? '#ff7a3a' : sword ? C.jadeShield : C.gold, big, this.simple);
   }
 
   private backdrop(key: string, make: () => Texture) {
@@ -63,7 +150,7 @@ export class View {
     let frame = this.stamps.get(word);
     if (!frame) {
       frame = paper(width, 40, g => {
-        box(g, 3, 3, width - 6, 34, 8, word === '坠' ? ink : '#ab3a1f');
+        box(g, 3, 3, width - 6, 34, 8, word === COPY.marks.fall ? ink : '#ab3a1f');
         g.fillStyle = cream; g.font = 'bold 24px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(word, width / 2, 21);
       });
       this.stamps.set(word, frame);
@@ -135,7 +222,7 @@ export class View {
   private field(b: Battle, time: number, gesture?: Gesture) {
     const s = b.state;
     this.backdrop(JSON.stringify([s.bridge, s.grid.cols, s.walls, intactHp(s)]), () => bridge(s, this.atlas));
-    if (b.shake > 0) this.world.position.set(13 * b.shake * Math.sin(time * 111), 10 * b.shake * Math.cos(time * 83));
+    if (b.shake > 0) this.world.position.set(this.shakeStrength * 15 * b.shake * Math.sin(time * 111), this.shakeStrength * 11 * b.shake * Math.cos(time * 83));
     this.ground(b, time);
     const objects: { y: number; draw: () => void }[] = [];
     for (const prop of s.props) {
@@ -190,13 +277,11 @@ export class View {
       const p = project(LAUNCH.x, LAUNCH.y);
       this.put('item/' + currentItem(s), p.x, p.y + 1.4 * Math.sin(time * 4), 53, -0.14);
     }
-    const next = nextItem(s);
-    if (next) this.put('item/' + next, 43, 612, 49, 0.23);
     for (const { event: f, age } of b.effects) {
       if (age < 0) continue;
       const p = project(f.x, f.y);
       if (f.k === 'blocked') {
-        this.mark('推不动，借妖撞！', p.x, p.y - 39 - age * 21, Math.min(1, (1.05 - age) * 4));
+        this.mark(COPY.hints.blocked, p.x, p.y - 39 - age * 21, Math.min(1, (1.05 - age) * 4));
         continue;
       }
       const t = age / 0.58, k: string = f.k;
@@ -204,7 +289,7 @@ export class View {
         const side = k === 'hole' || (k === 'slip' && f.x > s.bridge.x0 + 35 && f.x < s.bridge.x1 - 35) ? 0 : (p.x < W / 2 ? -1 : 1);
         const x = p.x + side * (12 + 24 * t);
         if (f.kind) this.put('mon/' + f.kind, x, p.y + t * t * (side ? 78 : 14), this.pawnSize(b, f.kind, f.y) * (1 - t), t * side, 1 - t * t);
-        this.mark('坠', x, p.y - 20 - t * 25, 1 - t * t);
+        this.mark(COPY.marks.fall, x, p.y - 20 - t * 25, 1 - t * t);
       } else if (k === 'armor') {
         const burst = Math.min(1, t * 4);
         this.lines.circle(p.x, p.y - 9, 4 + 23 * burst).stroke({ color: 0xffea91, width: 4 - 3 * burst, alpha: 1 - burst });
@@ -213,47 +298,50 @@ export class View {
           const shard = this.put('chip/shield', p.x + Math.sin(a) * r, p.y - 12 + Math.cos(a) * r - 90 * t + 112 * t * t, 14 - 8 * t, a + t * 5, 1 - t * t);
           shard.tint = i % 2 ? 0xffcc65 : 0x387875;
         }
-        this.mark('破甲', p.x, p.y - 29 - 27 * t, 1 - t ** 3);
+        this.mark(COPY.marks.armor, p.x, p.y - 29 - 27 * t, 1 - t ** 3);
       } else if (k === 'zap') {
         const end = project(f.x2 ?? f.x, f.y2 ?? (f.y - 90));
         this.lines.moveTo(p.x, p.y - 14).lineTo((p.x + end.x) / 2 + 9, (p.y + end.y) / 2 - 20).lineTo(end.x, end.y)
           .stroke({ width: 3, color: 0x714296, alpha: 1 - t });
-        this.lines.moveTo(end.x - 4, end.y - 83).lineTo(end.x + 8, end.y - 48)
-          .lineTo(end.x - 8, end.y - 45).lineTo(end.x, end.y)
-          .stroke({ width: 5, color: 0xffb128, alpha: 1 - t })
-          .stroke({ width: 2, color: 0xffffd0, alpha: 1 - t });
       } else {
-        const fire = k === 'boom' || k === 'burn', rockfall = k === 'collapse';
-        const word = ({ burn: '灼', thorn: '缠', smash: '碎', fill: '土', drill: '洞', ring: '震' } as Record<string, string>)[k];
+        const rockfall = k === 'collapse';
+        const word = COPY.marks[k as keyof typeof COPY.marks];
         if (word) this.mark(word, p.x, p.y - 15 - 26 * t, 1 - t * t);
-        const radius = rockfall ? s.tune.rockfallR * s.grid.cw : k === 'boom' ? s.tune.blastR : k === 'ring' ? s.tune.bellR : 33;
-        for (let i = 0; i < (k === 'boom' ? 18 : 8); i++) {
+        if (k === 'boom' || k === 'ring' || k === 'burn') continue;
+        const radius = rockfall ? s.tune.rockfallR * s.grid.cw : 33;
+        for (let i = 0; i < 8; i++) {
           const a = i * 2.4, d = radius * (1 - (1 - t) ** 3) * (0.6 + (i % 5) * 0.1);
           const x = p.x + (rockfall ? (p.x < W / 2 ? 1 : -1) * Math.abs(Math.sin(a)) : Math.sin(a)) * d;
-          const y = p.y + d * Math.cos(a) + (rockfall ? 96 * t * t - 63 : k === 'burn' ? -65 * t : -12 + t * t * 45);
-          this.put('chip/' + (fire ? 'fire' : k === 'thorn' ? 'thorn' : f.kind ?? 'rock'), x, y, (rockfall ? 22 : 13) - 7 * t, a + t * 4, 1 - t * t);
+          const y = p.y + d * Math.cos(a) + (rockfall ? 96 * t * t - 63 : -12 + t * t * 45);
+          this.put('chip/' + (k === 'thorn' ? 'thorn' : f.kind ?? 'rock'), x, y, (rockfall ? 22 : 13) - 7 * t, a + t * 4, 1 - t * t);
         }
-        if (k === 'collapse' || k === 'crack') this.mark(k === 'collapse' ? '崩' : '裂', p.x, p.y - 28 * t, 1 - t);
       }
     }
   }
 
-  draw(scene: string, time: number, b: Battle, gesture?: Gesture) {
-    this.overlay.draw(gesture?.line, this.atlas, b.state);
-    const still = !!gesture?.line && !b.effects.length && !b.lost.length && !b.fading.length && !b.shake;
+  draw(scene: string, time: number, dt: number, b: Battle, gesture?: Gesture) {
+    const changed = this.overlay.draw(gesture?.line, this.atlas, b.state);
+    if (changed && this.inkSprite) {
+      this.inkSprite.visible = !!gesture?.line;
+      this.inkSprite.texture.source.update();
+    }
+    const still = !!gesture?.line;
     if (still && this.frozen) return;
     this.frozen = still;
-    this.used = 0; this.lines.clear(); this.world.position.set(0, 0);
-    if (['title', 'map', 'prepare', 'collection'].includes(scene)) {
-      this.backdrop(scene === 'title' ? 'title' : 'map', () => vista(scene !== 'title', this.atlas));
-      if (scene === 'title') {
-        for (const [id, x, y, size] of [['crow', 87, 390, 136], ['fox', 288, 401, 150], ['crow', 207, 441, 174]] as const) {
-          this.put('shadow', x, y + 11, size * 0.81); this.put('mon/' + id, x, y, size);
-        }
-        this.put('item/gourd', 191, 254 + 4 * Math.sin(time * 2.6), this.atlas.has('item/gourd') ? 107 : 124, -0.24 + 0.08 * Math.sin(time * 2.6));
-      }
-      for (let i = 0; i < 10; i++) this.put('leaf', (i * 113 + time * 22) % 430 - 14, (i * 79 + time * 31) % 690 - 14, 12 + i % 4 * 3, i + time, 0.85);
-    } else this.field(b, time, gesture);
+    this.world.visible = scene === 'play' || scene === 'pause';
+    if (!this.world.visible) return;
+    this.used = 0;
+    this.lines.clear(); this.glow.clear(); this.lights.clear(); this.world.position.set(0, 0);
+    this.field(b, time, gesture);
+    this.impacts.draw(this.lines, this.glow, dt, 100, this.simple, this.lights, (effect, t) => {
+      const { kind, x, y, size, seed } = effect;
+      const pose = clayImpactPose(kind, size, t, seed, this.simple);
+      const top = Math.max(84, y - pose.lift);
+      const sprite = this.put(CLAY_IMPACTS[kind].id, x, top, pose.width, pose.rotation, pose.alpha);
+      sprite.anchor.set(.5, pose.anchorY);
+      sprite.scale.x *= pose.scaleX; sprite.scale.y *= pose.scaleY;
+      return { y: top };
+    });
     for (let i = this.used; i < this.pool.length; i++) this.pool[i].visible = false;
   }
 }

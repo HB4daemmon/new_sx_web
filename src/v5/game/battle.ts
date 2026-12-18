@@ -1,8 +1,8 @@
 import {
-  clampAngle, currentItem, DT, finishThrow, LAUNCH, MON, startThrow, stepShot, tapAngles,
+  DT, finishThrow, LAUNCH, MON, startThrow, stepShot,
   type Ball, type Fx, type GameState, type Shot,
 } from '../core/index.js';
-import { quickLine, shields, type AimRequest, type Line } from './aim.js';
+import { shields } from './aim.js';
 
 export interface Point { x: number; y: number }
 export type Mode = 'drag' | 'tap';
@@ -19,62 +19,7 @@ export function unproject(x: number, y: number) {
 }
 export const rowHeight = (y: number, h: number) => project(center, y + h / 2).y - project(center, y - h / 2).y;
 
-export class Gesture {
-  private point: Point;
-  private dirty = true;
-  private changed = 0;
-  private requested = false;
-  private raw?: number;
-  line?: Line;
-  cancel = false;
-  cut = 0;
-
-  constructor(readonly pointer: number, readonly start: Point, readonly target?: number) {
-    this.point = start;
-  }
-
-  move(p: Point) {
-    if (this.point.x === p.x && this.point.y === p.y) return;
-    this.point = p;
-    this.dirty = true;
-  }
-
-  private direction(s: GameState) {
-    const p = this.point, dx = p.x - this.start.x, dy = p.y - this.start.y;
-    this.cancel = dy > (this.target == null ? 8 : 50) || p.x < 0 || p.x > 393 || p.y > 580;
-    if (this.cancel || (this.target == null && Math.hypot(dx, dy) < 12)) return;
-    if (this.target != null) {
-      this.cut = dx < -18 ? -1 : dx > 18 ? 1 : 0;
-      return tapAngles(s, currentItem(s), this.target)[1 + this.cut]?.angle;
-    }
-    // 拖动可以从任意位置起手，先把屏幕位移平移到发射点，再反投影。
-    const from = project(LAUNCH.x, LAUNCH.y);
-    const to = unproject(from.x + dx, from.y + dy);
-    return clampAngle(Math.atan2(to.x - LAUNCH.x, LAUNCH.y - to.y) * 180 / Math.PI);
-  }
-
-  frame(s: GameState, now: number, ult: boolean, snap: boolean, request: (q: AimRequest, line: Line) => void) {
-    if (this.dirty) {
-      this.dirty = false;
-      const raw = this.direction(s);
-      if (this.raw !== raw) {
-        this.raw = raw;
-        this.changed = now;
-        this.requested = false;
-        this.line = raw == null ? undefined : quickLine(s, raw);
-      }
-    }
-    if (!this.requested && this.line && this.raw != null && now - this.changed >= 80) {
-      this.requested = true;
-      request({ state: s, raw: this.raw, ult, tap: this.target != null, snap }, this.line);
-    }
-  }
-
-  release(s: GameState) {
-    const angle = this.dirty ? this.direction(s) : this.raw;
-    return this.cancel ? undefined : angle === this.raw ? this.line?.angle : angle;
-  }
-}
+export { Gesture } from './gesture.js';
 
 // 内核坐标向下为正。先用桥面投影求屏幕朝向，法器原图的朝向交给图集修正。
 export function flight(o: Ball, at: Point = o) {
@@ -89,6 +34,7 @@ export function flight(o: Ball, at: Point = o) {
   return { angle, size: Math.max(39, o.r * 2.6) * d };
 }
 
+export type Contact = Point & { k: Fx['k'] | 'blocked' | 'hit' | 'gate'; x2?: number; y2?: number };
 interface Stamp { event: Fx | (Point & { k: 'blocked' }); age: number }
 const advanceTime = 0.32;
 
@@ -110,7 +56,16 @@ export class Battle {
   combo = 0;
   damage = 0;
   messageTime = 0;
-  constructor(readonly state: GameState) { }
+  constructor(readonly state: GameState, private contact?: (event: Contact) => void) { }
+
+  private impact(event: Contact) {
+    const major = event.k === 'armor' || event.k === 'collapse' || event.k === 'boom' || event.k === 'gate';
+    if (major || event.k === 'hit' || event.k === 'smash' || event.k === 'ring') {
+      this.shake = Math.max(this.shake, major ? .19 : .12);
+      this.freeze = Math.max(this.freeze, major ? .065 : .047);
+    }
+    this.contact?.(event);
+  }
 
   get busy() { return !!this.shot || this.walk > 0; }
   get walking() { return this.walk > 0; }
@@ -144,12 +99,14 @@ export class Battle {
       if (prev.health > m.hp + m.armor) this.hits.set(m.id, 0.23);
       // 王破甲有内核事件。普通石傀的石皮损伤只有生命值变化。
       if (m.kind === 'golem' && !MON.golem.armor && prev.layers > shields(m)) {
+        this.impact({ k: 'armor', x: m.x, y: m.y });
         for (let i = shields(m); i < prev.layers; i++) {
           this.effects.push({ event: { k: 'armor', x: m.x, y: m.y, t: 0 }, age: -0.1 * (i - shields(m)) });
         }
       }
       if (!this.warned && prev.layers && prev.last !== 1 && m.last === 1 && !this.shot?.balls[0].heavy && prev.layers === shields(m)) {
         this.warned = true;
+        this.impact({ k: 'blocked', x: m.x, y: m.y });
         this.effects.push({ event: { k: 'blocked', x: m.x, y: m.y }, age: 0 });
       }
     }
@@ -158,7 +115,7 @@ export class Battle {
   private collect(events: Fx[]) {
     for (const event of events) {
       this.effects.push({ event, age: 0 });
-      if (['collapse', 'boom', 'smash', 'ring'].includes(event.k)) this.shake = 0.15;
+      this.impact(event);
     }
   }
 
@@ -201,8 +158,8 @@ export class Battle {
       this.impacts();
       if (first < 0 && sh.ev.firstHitId >= 0) {
         this.hits.set(sh.ev.firstHitId, 0.23);
-        this.freeze = 0.047;
-        this.shake = 0.12;
+        const target = this.state.mons.find(m => m.id === sh.ev.firstHitId);
+        if (target) this.impact({ k: 'hit', x: target.x, y: target.y });
       }
       if (!alive) {
         this.snapshot();
@@ -217,6 +174,7 @@ export class Battle {
         if ('turnFx' in s && Array.isArray(s.turnFx)) this.collect(s.turnFx);
         this.combo = s.kills - kills;
         this.damage = gate - s.gate;
+        if (this.damage) this.impact({ k: 'gate', x: 290, y: 530 });
         this.messageTime = 0.95;
         this.walk = advanceTime;
         this.shot = undefined;
