@@ -1,0 +1,428 @@
+{
+ "schemaVersion": 1,
+ "style": "S2 clay jade-gold (黏土 白玉金边)",
+ "provenance": {
+  "imageModel": "gpt-image-2.6",
+  "endpoint": "inlite gateway",
+  "mode": "edit of tools/v5-art/ref/s2-jade-gold.jpg",
+  "prompts": "tools/v5-art/prompts.py",
+  "processing": "tools/v5-art/process.py"
+ },
+ "conventions": {
+  "pawnAnchor": "centre of the base ellipse; base = base width / frame width",
+  "items": "fly toward +x (right); rotate by heading",
+  "walls": "left side segment, one row tall; mirror for right",
+  "tiles": "square; floor/ice edges are slab edges so cells line up"
+ },
+ "frames": [
+  {
+   "id": "mon/crow",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4954,
+    "y": 0.8385
+   },
+   "base": 0.7479,
+   "file": "assets/v5/src/mon/crow.webp",
+   "w": 353,
+   "h": 384,
+   "bytes": 29758,
+   "sourceSha256": "5ac624453945afa1b30cad349d6ba09e96d34fee9bd79cbb9bd55a8b8fb1f1f9"
+  },
+  {
+   "id": "mon/fox",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.5808,
+    "y": 0.8372
+   },
+   "base": 0.8165,
+   "file": "assets/v5/src/mon/fox.webp",
+   "w": 316,
+   "h": 384,
+   "bytes": 29934,
+   "sourceSha256": "6aaaf734e643b0fc793c59fa87f7fa4f763d05e28493834f6142a0ff052259c1"
+  },
+  {
+   "id": "mon/bat",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4959,
+    "y": 0.8513
+   },
+   "base": 0.4297,
+   "file": "assets/v5/src/mon/bat.webp",
+   "w": 384,
+   "h": 306,
+   "bytes": 24856,
+   "sourceSha256": "d0fc4acf5d87fa552d900ecdc626296999e611ed6892218554d089be87b43642"
+  },
+  {
+   "id": "mon/golem",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4751,
+    "y": 0.8259
+   },
+   "base": 0.8627,
+   "file": "assets/v5/src/mon/golem.webp",
+   "w": 408,
+   "h": 448,
+   "bytes": 46362,
+   "sourceSha256": "fe4c20744a67c9578d8727114d3bb40b2e6e7712cef6a9cce05d44870dcf147f"
+  },
+  {
+   "id": "mon/mole",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4866,
+    "y": 0.8529
+   },
+   "base": 0.7971,
+   "file": "assets/v5/src/mon/mole.webp",
+   "w": 340,
+   "h": 384,
+   "bytes": 36576,
+   "sourceSha256": "e85e55e70b8f1d3fa1c8156378f53f9c33d192c8833af98dba1b0ef92e28de91"
+  },
+  {
+   "id": "mon/banner",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.5628,
+    "y": 0.8841
+   },
+   "base": 0.7373,
+   "file": "assets/v5/src/mon/banner.webp",
+   "w": 217,
+   "h": 384,
+   "bytes": 29150,
+   "sourceSha256": "801399c30ec9f93d4029d95fe21bf976681695f2cbef21734c0d27531aca2bec"
+  },
+  {
+   "id": "mon/boss",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4949,
+    "y": 0.8478
+   },
+   "base": 0.8711,
+   "file": "assets/v5/src/mon/boss.webp",
+   "w": 512,
+   "h": 506,
+   "bytes": 78342,
+   "sourceSha256": "939fd1e3bf45e44557936164ec317495fdfe77c6b7d298d9f02ecbdd91fb479d"
+  },
+  {
+   "id": "mon/mole-under",
+   "kind": "ground",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.6
+   },
+   "file": "assets/v5/src/mon/mole-under.webp",
+   "w": 320,
+   "h": 203,
+   "bytes": 18694,
+   "sourceSha256": "a70d5688c01815724d8075422fde46ab2a82a8970ce740368b12b1f74efc79fd"
+  },
+  {
+   "id": "item/sword",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right",
+   "file": "assets/v5/src/item/sword.webp",
+   "w": 384,
+   "h": 109,
+   "bytes": 12630,
+   "sourceSha256": "d27b93b161dede0cc6706e1a4fc3af7f04952b75dcdb02ec291c820b92429581"
+  },
+  {
+   "id": "item/axe",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right",
+   "file": "assets/v5/src/item/axe.webp",
+   "w": 384,
+   "h": 179,
+   "bytes": 21372,
+   "sourceSha256": "0c2af39fde1ae8f785fba7c403e783eb7ebdc6ed1b2b1476559a48585775377a"
+  },
+  {
+   "id": "item/seal",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any",
+   "file": "assets/v5/src/item/seal.webp",
+   "w": 299,
+   "h": 384,
+   "bytes": 29970,
+   "sourceSha256": "33df73bb11cd2cb50d0cfd18e5664e4652e850350516315d96a3cae74b3c7ed0"
+  },
+  {
+   "id": "item/cone",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right",
+   "file": "assets/v5/src/item/cone.webp",
+   "w": 384,
+   "h": 173,
+   "bytes": 18128,
+   "sourceSha256": "6999bf4ec0db8114d95c59ec076f0ba4caec21a17645086c0b08afd347a3d551"
+  },
+  {
+   "id": "item/gourd",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any",
+   "file": "assets/v5/src/item/gourd.webp",
+   "w": 344,
+   "h": 384,
+   "bytes": 35046,
+   "sourceSha256": "9597ef2acd800352602bf6dea90c497bf52386b33bf4fb028d838536ccaabd5c"
+  },
+  {
+   "id": "item/thorn",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right",
+   "file": "assets/v5/src/item/thorn.webp",
+   "w": 384,
+   "h": 134,
+   "bytes": 19300,
+   "sourceSha256": "5ab62676d855711ebfba062535a49e5efc38595ca5a033e6d78b4094357ee560"
+  },
+  {
+   "id": "item/bell",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any",
+   "file": "assets/v5/src/item/bell.webp",
+   "w": 384,
+   "h": 352,
+   "bytes": 33896,
+   "sourceSha256": "f834d8d0b37400a6119f65d34c6231aa6c3df5f81e9e126f879d5314a7a0df76"
+  },
+  {
+   "id": "item/flag",
+   "kind": "item",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right",
+   "file": "assets/v5/src/item/flag.webp",
+   "w": 384,
+   "h": 159,
+   "bytes": 19356,
+   "sourceSha256": "7da35617c848ff2453d8f9fdb9ee5c07b0c2dd23c0d6b2391cd601ea96844979"
+  },
+  {
+   "id": "prop/bell",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.492,
+    "y": 0.8346
+   },
+   "base": 0.9829,
+   "file": "assets/v5/src/prop/bell.webp",
+   "w": 293,
+   "h": 384,
+   "bytes": 33056,
+   "sourceSha256": "c2a2f4fed447252802b564353e43f9a0dbd778b6c2e2666c3c7a751e1ed5fcca"
+  },
+  {
+   "id": "prop/rock",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4951,
+    "y": 0.8182
+   },
+   "base": 0.9219,
+   "file": "assets/v5/src/prop/rock.webp",
+   "w": 320,
+   "h": 319,
+   "bytes": 24618,
+   "sourceSha256": "db1f2a2add4ed1a821b66913f9f5a3b3a0598ce178d1e3968d98e8b7f35db7c9"
+  },
+  {
+   "id": "prop/flag",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.2882,
+    "y": 0.8326
+   },
+   "base": 0.5129,
+   "file": "assets/v5/src/prop/flag.webp",
+   "w": 271,
+   "h": 448,
+   "bytes": 29372,
+   "sourceSha256": "4ab361a6d9fd1322dbd28dc5a0995aa3c0aaaee4e3969a7b5e1cde3be61b452c"
+  },
+  {
+   "id": "tile/floor",
+   "kind": "tile",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/tile/floor.webp",
+   "w": 256,
+   "h": 256,
+   "bytes": 5392,
+   "sourceSha256": "ec44cd3ca56b41a1a42eca097943e6ef7d6218e67d27ac5b70950c281bda4d95"
+  },
+  {
+   "id": "tile/ice",
+   "kind": "tile",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/tile/ice.webp",
+   "w": 256,
+   "h": 256,
+   "bytes": 9626,
+   "sourceSha256": "6f4000f5488b1c27ab110db9b7483a7cbea54e9f6134b222aa93811bc0b52230"
+  },
+  {
+   "id": "tile/hole",
+   "kind": "tile",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/tile/hole.webp",
+   "w": 256,
+   "h": 256,
+   "bytes": 19908,
+   "sourceSha256": "f4136fca17206e3a5185c058238e026e208e044a0626f8c5b100250fa5fa4f48"
+  },
+  {
+   "id": "tile/fire",
+   "kind": "tile",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/tile/fire.webp",
+   "w": 256,
+   "h": 256,
+   "bytes": 27302,
+   "sourceSha256": "3568be55e6b39b3a6a513aae8ece3775d6411abdb7706bec49221383ca8f85a1"
+  },
+  {
+   "id": "tile/thorn",
+   "kind": "tile",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/tile/thorn.webp",
+   "w": 256,
+   "h": 256,
+   "bytes": 28430,
+   "sourceSha256": "e1da6e7efcbe7e1774a532c8fd3ce508755e1f719f1ff7c59d842ef3569f282d"
+  },
+  {
+   "id": "wall/intact",
+   "kind": "wall",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/wall/intact.webp",
+   "w": 133,
+   "h": 320,
+   "bytes": 13068,
+   "sourceSha256": "f513987c01823b65a90a85c9b9970333548278bfe1964a9d6bf937759539e9db"
+  },
+  {
+   "id": "wall/cracked",
+   "kind": "wall",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/wall/cracked.webp",
+   "w": 133,
+   "h": 320,
+   "bytes": 14466,
+   "sourceSha256": "55bca78af8e73599b1976f8b83514979134c71612b592026676aa5040acba939"
+  },
+  {
+   "id": "wall/broken",
+   "kind": "wall",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/wall/broken.webp",
+   "w": 133,
+   "h": 320,
+   "bytes": 14042,
+   "sourceSha256": "60aa9e79737c4b0fc795e42ce90a1c1dcdeb930dc8f0e85648d5d6927d265f87"
+  },
+  {
+   "id": "hero",
+   "kind": "pawn",
+   "anchor": {
+    "x": 0.4958,
+    "y": 0.8683
+   },
+   "base": 0.5465,
+   "file": "assets/v5/src/hero.webp",
+   "w": 333,
+   "h": 448,
+   "bytes": 42086,
+   "sourceSha256": "27b87cbab09efda2e142d964d469a73d3541e33ea6f4b14032ea4c89c7a4a5b3"
+  },
+  {
+   "id": "gate",
+   "kind": "ground",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.92
+   },
+   "file": "assets/v5/src/gate.webp",
+   "w": 768,
+   "h": 499,
+   "bytes": 87824,
+   "sourceSha256": "bc9c8b77dbb1960ed78a4712dd7547998193130e977e31ec62b81d2ba521894d"
+  },
+  {
+   "id": "bg/sky",
+   "kind": "bg",
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "file": "assets/v5/src/bg/sky.webp",
+   "w": 720,
+   "h": 1209,
+   "bytes": 64136,
+   "sourceSha256": "d30e22bad394dd891f647d26640af70b5b30b22ee1153c736f1d2eb54ee9ec00"
+  }
+ ]
+}

@@ -53,7 +53,10 @@
     "sim:v5": "npm run build:v5 && node tests/v5/exp.mjs",
     "test:v5:meta": "npm run build:v5 && node --test tests/v5/meta*.test.mjs",
     "v5:levels": "npm run build:v5 && node scripts/v5-levels.mjs",
-    "test:v5:tools": "npm run build:v5 && node --test tests/v5/tools*.test.mjs"
+    "test:v5:tools": "npm run build:v5 && node --test tests/v5/tools*.test.mjs",
+    "gen:v5:art": "tools/v5-art/run.sh",
+    "build:v5:art": "node scripts/atlas-v5.mjs",
+    "test:v5:art": "node --test tests/v5/art*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.8",

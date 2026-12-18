@@ -1,0 +1,298 @@
+{
+ "format": "webp",
+ "pages": [
+  "page-0.json",
+  "page-1.json"
+ ],
+ "frames": {
+  "bg/sky": {
+   "page": 0,
+   "w": 720,
+   "h": 1209,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "gate": {
+   "page": 1,
+   "w": 400,
+   "h": 260,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.92
+   }
+  },
+  "hero": {
+   "page": 1,
+   "w": 167,
+   "h": 224,
+   "anchor": {
+    "x": 0.4958,
+    "y": 0.8683
+   },
+   "base": 0.5465
+  },
+  "item/axe": {
+   "page": 1,
+   "w": 208,
+   "h": 97,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right"
+  },
+  "item/bell": {
+   "page": 1,
+   "w": 160,
+   "h": 147,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any"
+  },
+  "item/cone": {
+   "page": 1,
+   "w": 208,
+   "h": 94,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right"
+  },
+  "item/flag": {
+   "page": 1,
+   "w": 208,
+   "h": 86,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right"
+  },
+  "item/gourd": {
+   "page": 1,
+   "w": 143,
+   "h": 160,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any"
+  },
+  "item/seal": {
+   "page": 1,
+   "w": 125,
+   "h": 160,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "any"
+  },
+  "item/sword": {
+   "page": 1,
+   "w": 208,
+   "h": 59,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right"
+  },
+  "item/thorn": {
+   "page": 1,
+   "w": 208,
+   "h": 73,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   },
+   "facing": "right"
+  },
+  "mon/banner": {
+   "page": 1,
+   "w": 109,
+   "h": 192,
+   "anchor": {
+    "x": 0.5628,
+    "y": 0.8841
+   },
+   "base": 0.7373
+  },
+  "mon/bat": {
+   "page": 1,
+   "w": 192,
+   "h": 153,
+   "anchor": {
+    "x": 0.4959,
+    "y": 0.8513
+   },
+   "base": 0.4297
+  },
+  "mon/boss": {
+   "page": 1,
+   "w": 320,
+   "h": 316,
+   "anchor": {
+    "x": 0.4949,
+    "y": 0.8478
+   },
+   "base": 0.8711
+  },
+  "mon/crow": {
+   "page": 1,
+   "w": 177,
+   "h": 192,
+   "anchor": {
+    "x": 0.4954,
+    "y": 0.8385
+   },
+   "base": 0.7479
+  },
+  "mon/fox": {
+   "page": 1,
+   "w": 158,
+   "h": 192,
+   "anchor": {
+    "x": 0.5808,
+    "y": 0.8372
+   },
+   "base": 0.8165
+  },
+  "mon/golem": {
+   "page": 1,
+   "w": 219,
+   "h": 240,
+   "anchor": {
+    "x": 0.4751,
+    "y": 0.8259
+   },
+   "base": 0.8627
+  },
+  "mon/mole": {
+   "page": 1,
+   "w": 170,
+   "h": 192,
+   "anchor": {
+    "x": 0.4866,
+    "y": 0.8529
+   },
+   "base": 0.7971
+  },
+  "mon/mole-under": {
+   "page": 1,
+   "w": 160,
+   "h": 102,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.6
+   }
+  },
+  "prop/bell": {
+   "page": 1,
+   "w": 147,
+   "h": 192,
+   "anchor": {
+    "x": 0.492,
+    "y": 0.8346
+   },
+   "base": 0.9829
+  },
+  "prop/flag": {
+   "page": 1,
+   "w": 136,
+   "h": 224,
+   "anchor": {
+    "x": 0.2882,
+    "y": 0.8326
+   },
+   "base": 0.5129
+  },
+  "prop/rock": {
+   "page": 1,
+   "w": 160,
+   "h": 160,
+   "anchor": {
+    "x": 0.4951,
+    "y": 0.8182
+   },
+   "base": 0.9219
+  },
+  "tile/fire": {
+   "page": 1,
+   "w": 128,
+   "h": 128,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "tile/floor": {
+   "page": 1,
+   "w": 128,
+   "h": 128,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "tile/hole": {
+   "page": 1,
+   "w": 128,
+   "h": 128,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "tile/ice": {
+   "page": 1,
+   "w": 128,
+   "h": 128,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "tile/thorn": {
+   "page": 1,
+   "w": 128,
+   "h": 128,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "wall/broken": {
+   "page": 1,
+   "w": 67,
+   "h": 160,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "wall/cracked": {
+   "page": 1,
+   "w": 67,
+   "h": 160,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  },
+  "wall/intact": {
+   "page": 1,
+   "w": 67,
+   "h": 160,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.5
+   }
+  }
+ }
+}
