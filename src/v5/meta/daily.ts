@@ -8,7 +8,7 @@ import { pickWeighted, seedOf, shuffled, type Counter } from './rng.js';
 import { metricValue, starsFor, type StageOutcome } from './stars.js';
 
 /** 每日关卡池缺省：内核内置的随机缺口关。 */
-export const DAILY_POOL = ['std', 'mixed', 'golems', 'banner', 'trial', 'cliff'];
+export const DAILY_POOL = ['std', 'mixed', 'golems', 'air', 'melee', 'cliff'];
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 const pad = (n: number) => String(n).padStart(2, '0');

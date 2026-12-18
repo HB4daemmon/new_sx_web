@@ -7,7 +7,7 @@
   "hint": "石傀王身披重甲：重器破甲，甲尽失重，再借空洞或崖口送它下山。",
   "objective": {"type": "boss"},
   "gate": 10,
-  "turnLimit": 20,
+  "turnLimit": 24,
   "terrain": {"walls": {"L": [[3, 6], [10, 12]], "R": [[4, 7], [10, 12]]}},
   "initial": [
     {"kind": "boss", "c": 3.5, "r": 1.6},
@@ -26,8 +26,7 @@
   },
   "summon": {"every": 2, "kind": "crow", "n": 2},
   "items": ["axe", "seal", "gourd"],
-  "fallback": {"note": "旧内核无开山斧：沿用第一阶段首领关的 镇岳印/铜丸/葫芦", "items": ["seal", "stone", "gourd"]},
-  "target": {"nearest": [0.05, 0.9], "oracle": [0.85, 1]},
+  "target": {"nearest": [0.3, 0.75], "oracle": [0.9, 1]},
   "seed": 1110,
-  "stars": {"by": "throwsLeft", "two": 1, "three": 2, "basis": "三星=看线中位，二星=下限", "provisional": true}
+  "stars": {"by": "throwsLeft", "two": 2, "three": 8, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

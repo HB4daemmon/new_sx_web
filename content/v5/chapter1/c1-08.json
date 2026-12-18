@@ -6,21 +6,21 @@
   "teach": "混战·看体型换法宝",
   "hint": "鸦与蝠成群而来：葫芦清鸦、飞剑穿蝠。",
   "objective": {"type": "protect"},
-  "gate": 4,
-  "turnLimit": 12,
-  "prefill": 4,
+  "gate": 3,
+  "turnLimit": 13,
+  "prefill": 6,
   "terrain": {"walls": {"L": [[3, 5], [9, 11]], "R": [[4, 6], [9, 11]]}},
   "spawn": {
     "gen": {
-      "rate": 1.7,
+      "rate": 3,
       "base": 2,
       "growEvery": 4,
-      "maxRow": 5,
-      "weights": [{"kind": "crow", "w": 4}, {"kind": "bat", "w": 3}, {"kind": "fox", "w": 2, "from": 3}]
+      "maxRow": 6,
+      "weights": [{"kind": "crow", "w": 4}, {"kind": "bat", "w": 4}, {"kind": "fox", "w": 2, "from": 2}]
     }
   },
   "items": ["sword", "gourd", "axe"],
-  "target": {"nearest": [0.6, 0.95], "oracle": [0.9, 1]},
+  "target": {"nearest": [0.6, 0.97], "oracle": [0.9, 1]},
   "seed": 1080,
-  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=看线中位（抬到下限），二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=全知中位（抬到下限），二星=瞄最近中位"}
 }

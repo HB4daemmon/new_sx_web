@@ -1,5 +1,7 @@
 // 章节数据格式：章节 = 一串主线关（按顺序解锁）+ 章末试炼。纯 JSON 可表达；关卡本体由 LevelBook 按 id 提供。
+// 缺省第一章取自 content/v5/chapter1（经 tools 打包成 content.gen.ts、toCoreLevel 转成内核关卡）。
 import { LEVELS, type LevelDef } from '../core/index.js';
+import { CONTENT_CHAPTERS, toCoreLevel } from '../tools/index.js';
 import { isArtifact } from './catalog.js';
 
 export interface Reward {
@@ -25,6 +27,11 @@ export interface TrialDef {
   pool: TrialPoolEntry[];
   /** 最后一关固定用这关（首领/精英）；缺省也从池里抽。 */
   final?: string;
+  /**
+   * 用关卡生成器出关（tools.trialLevel）：第 i 关（0 起，不含 final）用第 tiers[i] 档（缺省 i+1），种子由试炼种子派生。
+   * 给了 gen 时 pool 可为空。
+   */
+  gen?: { tiers?: number[] };
   /** 第 i 关补怪速率倍数 = rateBase + rateStep × i。 */
   rateBase?: number; rateStep?: number;
   /** 随身弹囊上限（含起手），缺省 4。 */
@@ -51,8 +58,10 @@ export interface ChapterDef {
 }
 
 export type LevelBook = Record<string, LevelDef>;
-/** 缺省关卡书：内核内置关卡。工具组的 content/v5 关卡合并进来即可：{ ...DEFAULT_BOOK, ...contentLevels }。 */
-export const DEFAULT_BOOK: LevelBook = LEVELS;
+/** content/v5 的全部章节关卡（已转成内核 LevelDef）。 */
+export const CONTENT_BOOK: LevelBook = Object.fromEntries(CONTENT_CHAPTERS.flatMap(ch => ch.levels.map(f => [f.id, toCoreLevel(f)])));
+/** 缺省关卡书：内核内置关卡（每日一关池用）+ content/v5 章节关卡。 */
+export const DEFAULT_BOOK: LevelBook = { ...LEVELS, ...CONTENT_BOOK };
 
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -80,7 +89,8 @@ export function parseChapter(raw: unknown, book?: LevelBook): ChapterDef {
   for (const [id, r] of Object.entries(rec(C.firstClear))) { if (!C.levels.includes(id)) bad('firstClear 的关不在本章: ' + id); checkReward(r, 'firstClear.' + id, bad); }
   if (C.trial) {
     const T = C.trial;
-    if (!Array.isArray(T.pool) || !T.pool.length || !T.pool.every(e => isStr(e?.level))) bad('trial.pool 须为非空列表');
+    if (!Array.isArray(T.pool) || (!T.pool.length && !T.gen) || !T.pool.every(e => isStr(e?.level))) bad('trial.pool 须为非空列表（或给 gen）');
+    if (T.gen?.tiers && !(Array.isArray(T.gen.tiers) && T.gen.tiers.every(x => Number.isInteger(x) && x >= 1))) bad('trial.gen.tiers 须为正整数列表');
     for (const e of T.pool) if (!known(e.level)) bad('trial.pool 未知关卡 ' + e.level);
     if (T.final != null && (!isStr(T.final) || !known(T.final))) bad('trial.final 未知关卡');
     for (const k of ['stages', 'gate', 'rateBase', 'rateStep', 'pouchMax'] as const) if (T[k] != null && !(isNum(T[k]) && T[k]! >= 0)) bad('trial.' + k + ' 须为非负数');
@@ -91,26 +101,28 @@ export function parseChapter(raw: unknown, book?: LevelBook): ChapterDef {
   return C;
 }
 
-/**
- * 占位第一章：用内核现有关卡串起来，让外层在工具组的 content/v5 第一章落地前就能跑通。
- * 工具组交付后用 parseChapter 读 content/v5 的章节文件替换。
- */
+/** 第一章：content/v5 第一章 11 关 + 章末试炼（生成器五档递进，末关首领·石傀王）。 */
+const CH1 = CONTENT_CHAPTERS.find(c => c.id === 1)!;
 export const DEFAULT_CHAPTERS: ChapterDef[] = [{
-  id: 'ch1', name: '第一章·下山',
-  levels: ['first', 'preset', 'mixed', 'golems', 'banner', 'cliff', 'boss'],
+  id: 'ch1', name: CH1.name,
+  levels: CH1.levels.map(f => f.id),
+  // 首通奖励：教学关通过即收下本关所教法宝（起手已有风火葫芦、飞剑）
   firstClear: {
-    first: { jade: 20 },
-    preset: { jade: 20, artifacts: ['seal'] },
-    mixed: { jade: 25, artifacts: ['axe'] },
-    golems: { jade: 25, artifacts: ['cone'] },
-    banner: { jade: 30, artifacts: ['vine'] },
-    cliff: { jade: 30, artifacts: ['bell'] },
-    boss: { jade: 60, artifacts: ['flag'] },
+    'c1-01': { jade: 20 },
+    'c1-02': { jade: 20 },
+    'c1-03': { jade: 20 },
+    'c1-04': { jade: 25, artifacts: ['axe'] },
+    'c1-05': { jade: 25, artifacts: ['cone'] },
+    'c1-06': { jade: 25, artifacts: ['thorn'] },
+    'c1-07': { jade: 30, artifacts: ['bell'] },
+    'c1-08': { jade: 30, artifacts: ['seal'] },
+    'c1-09': { jade: 30 },
+    'c1-10': { jade: 35, artifacts: ['flag'] },
+    'c1-11': { jade: 60, shards: { gourd: 1, sword: 1 } },
   },
   trial: {
-    stages: 5, gate: 10,
-    pool: [{ level: 'std' }, { level: 'mixed' }, { level: 'golems', from: 1 }, { level: 'banner', from: 1 }, { level: 'trial', from: 2 }, { level: 'cliff', from: 2 }, { level: 'pressure', from: 3 }],
-    final: 'boss', rateBase: 0.9, rateStep: 0.08, pouchMax: 4,
+    stages: 5, gate: 10, pool: [], gen: { tiers: [1, 2, 3, 4] },
+    final: 'c1-11', rateBase: 1, rateStep: 0.08, pouchMax: 4,
     reward: { perStage: 10, clear: { jade: 40 }, firstClear: { jade: 80 } },
   },
 }];

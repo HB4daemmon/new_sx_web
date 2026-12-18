@@ -42,8 +42,9 @@
   },
   "items": ["thorn", "gourd"],
   "firstItem": "thorn",
-  "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
+  "loadout": {"fixed": ["thorn", "gourd"]},
+  "target": {"nearest": [0.7, 1], "oracle": [0.9, 1]},
   "prefill": 3,
   "seed": 1060,
-  "stars": {"by": "gate", "two": 3, "three": 4, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=看线中位（抬到下限），二星=瞄最近中位"}
 }

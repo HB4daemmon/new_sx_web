@@ -11,7 +11,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CONTENT = path.join(root, 'content/v5');
 const manifest = JSON.parse(readFileSync(path.join(CONTENT, 'manifest.json'), 'utf8'));
 const files = manifest.chapters.flatMap(ch => ch.levels.map(rel => ({ rel, text: readFileSync(path.join(CONTENT, rel), 'utf8') })));
-const caps = T.kernelCaps();
 
 test('清单：与目录一一对应，id 唯一、序号连续', () => {
   for (const ch of manifest.chapters) {
@@ -42,13 +41,13 @@ test('关卡文件：作者校验通过、规范格式、能适配当前内核�
     const f = JSON.parse(text);
     assert.deepEqual(T.validateLevelFile(f), [], rel);
     assert.equal(text, T.formatJson(f) + '\n', rel + ' 不是规范格式（用 T.formatJson 写回）');
-    const ad = T.toCoreLevel(f, caps);
-    const lv = C.parseLevel(JSON.parse(JSON.stringify(ad.level)));
+    assert.ok(!('fallback' in f) && !f.stars?.provisional, rel + ' 不再有代用/临时字段');
+    const lv = C.parseLevel(JSON.parse(JSON.stringify(T.toCoreLevel(f))));
     const s = C.createGame({ level: lv, seed: f.seed ?? 1 });
     assert.equal(s.result, 'play', rel);
     assert.ok(s.mons.length > 0, rel + ' 开局有妖');
-    for (const it of ad.level.items) assert.ok(caps.items.has(it), rel + ' 适配后法宝须为内核已有：' + it);
-    if (f.stars) assert.ok(f.stars.two <= f.stars.three, rel);
+    for (const it of lv.items) assert.ok(C.ITEM_IDS.includes(it), rel + ' 法宝须为内核已有：' + it);
+    assert.ok(f.stars && f.stars.two <= f.stars.three, rel + ' 须有星级阈值');
   }
 });
 
@@ -68,36 +67,38 @@ test('校验能抓出常见错误', () => {
   bad({ terrain: { cells: wall, walls: {} } }, /堵死/);
 });
 
-test('坐标换算与岩壁行段折算', () => {
+test('坐标换算；toCoreLevel 映射到内核真实字段（grid / terrain / walls），地形真生效', () => {
   const g = T.geometry({});
   assert.equal(g.cols, 8); assert.equal(g.rows, 14);
   assert.ok(Math.abs(T.cellX(g, 3.5) - (g.x0 + g.x1) / 2) < 1e-9, '第 3.5 列是桥中线');
   assert.deepEqual(T.rowsToGap(g, [0, 13]), [g.y0, g.y1]);
-  const ad = T.toCoreLevel({ id: 't', chapter: 0, index: 0, name: 't', objective: { type: 'protect' }, gate: 3, turnLimit: 3, items: ['gourd'],
-    terrain: { walls: { L: [[2, 3]], R: [] } }, initial: [{ kind: 'crow', c: 0, r: 0 }], spawn: {} }, caps);
-  assert.deepEqual(ad.level.rails.L, [T.rowsToGap(g, [2, 3])]);
-  assert.equal(ad.level.initial[0].x, Math.round(T.cellX(g, 0) * 10) / 10);
+  const f = { id: 't', chapter: 0, index: 0, name: 't', teach: '开洞', objective: { type: 'kill', n: 3 }, gate: 3, turnLimit: 6, items: ['cone', 'gourd'], firstItem: 'cone',
+    loadout: { fixed: ['cone', 'gourd'] }, stars: { by: 'throwsLeft', two: 1, three: 3 },
+    terrain: { cols: 8, rows: 14, walls: { L: [[2, 3]], R: [], hp: 3, weak: [{ side: 'R', r0: 6, r1: 7, hp: 1 }] },
+      cells: [{ c: 1, r: 4, t: 'hole', ttl: 2 }, { c: 2, r: 5, t: 'fire' }, { c: 3, r: 6, t: 'thorn', ttl: 1 }, { c: 4, r: 7, t: 'ice' }],
+      props: [{ kind: 'rock', c: 5, r: 8 }, { kind: 'bell', c: 6, r: 9, ttl: 3 }, { kind: 'flag', c: 2, r: 10 }] },
+    initial: [{ kind: 'crow', c: 0, r: 0 }, { kind: 'golem', c: 3.5, r: 2 }], spawn: { table: [{ turn: 1, mons: [{ kind: 'bat', c: 2 }] }] } };
+  assert.deepEqual(T.validateLevelFile(f), []);
+  const L = T.toCoreLevel(f);
+  assert.deepEqual(L.grid, { cols: 8, rows: 14 });
+  assert.deepEqual(L.walls, { L: [[2, 3]], R: [], hp: 3, weak: [{ side: 'R', r0: 6, r1: 7, hp: 1 }] });
+  assert.deepEqual(L.terrain, { holes: [[1, 4, 2]], fire: [[2, 5]], thorn: [[3, 6, 1]], ice: [[4, 7]], rocks: [[5, 8]], bells: [[6, 9, 3]], flags: [[2, 10]] });
+  assert.equal(L.rails, undefined, '不再折算像素缺口');
+  assert.deepEqual(L.objective, { type: 'kill', n: 3 }); assert.deepEqual(L.stars, { by: 'throwsLeft', two: 1, three: 3 });
+  assert.deepEqual(L.loadout, { fixed: ['cone', 'gourd'] }); assert.equal(L.teach, '开洞'); assert.equal(L.firstItem, 'cone');
+  assert.equal(L.initial[0].x, Math.round(T.cellX(g, 0) * 10) / 10);
+  const s = C.createGame({ level: C.parseLevel(JSON.parse(JSON.stringify(L))), seed: 1 });
+  assert.equal(s.walls.L[2], 0); assert.equal(s.walls.L[0], 3); assert.equal(s.walls.R[6], 1);
+  assert.equal(C.cellType(s, 1, 4), C.T_HOLE); assert.equal(s.grid.ttl[4 * 8 + 1], 2); assert.equal(C.cellType(s, 2, 5), C.T_FIRE);
+  assert.equal(C.cellType(s, 3, 6), C.T_THORN); assert.equal(C.cellType(s, 4, 7), C.T_ICE);
+  assert.deepEqual(s.props.map(p => p.kind).sort(), ['bell', 'flag', 'rock']);
+  assert.equal(C.currentItem(s), 'cone');
 });
 
-test('代用：内核缺法宝/妖/地形时按代用链替换并标临时，fallback 字段生效', () => {
-  const fake = { items: new Set(['stone', 'gourd', 'seal']), mons: new Set(['crow', 'fox']), terrain: false };
-  const f = { id: 't', chapter: 0, index: 0, name: 't', objective: { type: 'protect' }, gate: 3, turnLimit: 3, items: ['axe', 'bell', 'cone'], firstItem: 'cone',
-    terrain: { cells: [{ c: 1, r: 3, t: 'hole' }], walls: { L: [], R: [] } }, initial: [{ kind: 'mole', c: 1, r: 1 }], spawn: { table: [{ turn: 1, mons: [{ kind: 'banner' }] }] },
-    fallback: { note: '给缺口', rails: { L: [[100, 200]], R: [] } } };
-  const ad = T.toCoreLevel(f, fake);
-  assert.equal(ad.provisional, true);
-  assert.deepEqual(ad.missing.sort(), ['item:axe', 'item:bell', 'item:cone', 'mon:banner', 'mon:mole', 'terrain'].sort());
-  assert.deepEqual(ad.level.items, ['seal', 'gourd'], '去重后的代用');
-  assert.equal(ad.level.firstItem, 'gourd');
-  assert.equal(ad.level.initial[0].kind, 'crow');
-  assert.equal(ad.level.spawn.table[0].mons[0].kind, 'fox');
-  assert.deepEqual(ad.level.rails.L, [[100, 200]]);
-  const full = { items: new Set(T.KNOWN_ITEMS), mons: new Set(T.KNOWN_MONS), terrain: true };
-  const ad2 = T.toCoreLevel(f, full);
-  assert.equal(ad2.provisional, false);
-  assert.deepEqual(ad2.level.items, ['axe', 'bell', 'cone']);
-  assert.deepEqual(ad2.level.terrain, f.terrain, '地形原样透传');
-  assert.notDeepEqual(ad2.level.rails.L, [[100, 200]], '内核能力齐全时不用 fallback');
+test('content.gen.ts 与 content/v5 一致（改关卡后运行 npm run v5:content）', async () => {
+  const { renderContent, GEN_FILE } = await import('../../scripts/v5-content.mjs');
+  assert.equal(readFileSync(GEN_FILE, 'utf8'), await renderContent());
+  assert.deepEqual(T.CONTENT_CHAPTERS.flatMap(c => c.levels.map(l => l.id)), files.map(f => JSON.parse(f.text).id));
 });
 
 test('星级：分数、星数与建议阈值', () => {
@@ -136,7 +137,7 @@ test('生成器：确定、合法、有通路，体型配比生效；试炼五�
   for (let tier = 1; tier <= T.TRIAL_TIERS.length; tier++) for (let seed = 1; seed <= 6; seed++) {
     const lf = T.trialLevel(seed, tier);
     assert.deepEqual(T.validateLevelFile(lf), [], lf.id);
-    const s = C.createGame({ level: C.parseLevel(JSON.parse(JSON.stringify(T.toCoreLevel(lf, caps).level))), seed });
+    const s = C.createGame({ level: C.parseLevel(JSON.parse(JSON.stringify(T.toCoreLevel(lf)))), seed });
     assert.equal(s.result, 'play');
   }
 });

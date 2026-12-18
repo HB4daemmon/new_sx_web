@@ -4,7 +4,7 @@
   "index": 4,
   "name": "开山破壁",
   "teach": "破壁",
-  "hint": "岩壁完好就没有崖口——开山斧砸塌一段，再把妖推下去。",
+  "hint": "岩壁完好就没有崖口——开山斧砸塌一段，再用镇岳印把妖平推下去。",
   "objective": {"type": "fall", "n": 3},
   "gate": 10,
   "turnLimit": 10,
@@ -39,10 +39,10 @@
       {"turn": 5, "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}]}
     ]
   },
-  "items": ["axe", "gourd"],
+  "items": ["axe", "seal"],
   "firstItem": "axe",
-  "fallback": {"note": "旧内核岩壁不可破：在裂壁处直接给缺口", "rails": {"L": [[237, 300]], "R": [[237, 300]]}},
-  "target": {"nearest": [0.4, 1], "oracle": [0.9, 1]},
+  "loadout": {"fixed": ["axe", "seal"]},
+  "target": {"nearest": [0.8, 1], "oracle": [0.9, 1]},
   "seed": 1040,
-  "stars": {"by": "throwsLeft", "two": 1, "three": 7, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "throwsLeft", "two": 5, "three": 7, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

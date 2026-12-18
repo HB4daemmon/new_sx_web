@@ -1,6 +1,7 @@
 // 章末试炼：一段 N 关（缺省 5）随机关序列，关间三选一（法宝/心法/升阶，缺项补回血），山门血跨关继承，结算回写主线。
 // 纯逻辑、确定性：TrialRun 是普通 JSON；同 init + 同命令序列 → 同状态（replayTrial）。
 import { XINFA, replay, type Command, type LevelDef } from '../core/index.js';
+import { TRIAL_TIERS, toCoreLevel, trialLevel } from '../tools/index.js';
 import { ARTIFACTS, ARTIFACT_IDS, MAX_TIER, isArtifact } from './catalog.js';
 import type { ChapterDef, LevelBook, Reward, TrialDef } from './chapters.js';
 import { buildPlayConfig, type PlayConfig } from './play.js';
@@ -67,13 +68,25 @@ const DEF_DEFAULTS = { stages: 5, gate: 10, rateBase: 1, rateStep: 0.08, pouchMa
 /** 由章节 + 存档 + 起手选带建 init（不改存档）。seed 由调用方给（如 Date.now()），id 含本章试炼次数以防重复结算。 */
 export function trialInit(p: Profile, chapter: ChapterDef, book: LevelBook, o: { seed: number; loadout: string[] }): TrialInit {
   if (!chapter.trial) throw new Error('章节 ' + chapter.id + ' 没有试炼');
-  const def = { ...DEF_DEFAULTS, ...chapter.trial };
-  const ids = [...new Set([...def.pool.map(e => e.level), ...(def.final ? [def.final] : [])])];
+  const def = { ...DEF_DEFAULTS, ...chapter.trial, pool: chapter.trial.pool.slice() };
+  const seed = o.seed >>> 0;
   const levels: Record<string, LevelDef> = {};
+  if (def.gen) {
+    // 生成器出关：每关一档（缺省第 i 关第 i+1 档），种子由试炼种子派生；生成的关只在第 i 关出现
+    const n = def.final ? def.stages - 1 : def.stages;
+    for (let i = 0; i < n; i++) {
+      const tier = Math.max(1, Math.min(TRIAL_TIERS.length, def.gen.tiers?.[i] ?? i + 1));
+      const lf = trialLevel(seedOf(seed, 'gen', i) % 1_000_000, tier);
+      const id = 'trial-' + (i + 1);
+      levels[id] = { ...toCoreLevel(lf), id };
+      def.pool.push({ level: id, from: i, to: i });
+    }
+  }
+  const ids = [...new Set([...def.pool.map(e => e.level), ...(def.final ? [def.final] : [])])].filter(id => !levels[id]);
   for (const id of ids) { if (!book[id]) throw new Error('试炼关卡不存在: ' + id); levels[id] = JSON.parse(JSON.stringify(book[id])); }
   const artifacts = [...new Set(o.loadout.filter(id => isArtifact(id) && id in p.artifacts))].slice(0, def.pouchMax);
   if (!artifacts.length) throw new Error('试炼须至少带 1 件已收藏的法宝');
-  const seed = o.seed >>> 0, runs = p.trials[chapter.id]?.runs || 0;
+  const runs = p.trials[chapter.id]?.runs || 0;
   return { id: chapter.id + ':' + runs + ':' + seed.toString(16), chapter: chapter.id, seed, def, artifacts,
     tiers: Object.fromEntries(artifacts.map(id => [id, p.artifacts[id] || 0])), levels };
 }

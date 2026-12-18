@@ -4,7 +4,7 @@ import type { LevelDef } from '../core/index.js';
 /** 一关打完后交给外层的成绩（可由 outcomeFromState 从内核状态取出）。 */
 export interface StageOutcome {
   result: 'win' | 'lose';
-  /** 已用回合（= 已掷次数，一回合一掷）。 */
+  /** 内核回合数（过关那一掷若当场达成目标，回合不再 +1，可能比 throws 少 1）。剩余掷数按 throws 算。 */
   turn: number;
   throws: number;
   gate: number; gateMax: number;
@@ -24,10 +24,13 @@ const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' 
  * 读关卡的星级规则。接受两种写法：
  *   stars: { by: 'spare', two: 2, three: 4 }
  *   stars: { spare: [2, 4] }
- * 缺省：保香炉按山门血比例（半血 2 星、满血 3 星）；坠崖/首领按剩余掷数（turnLimit 的 15% / 30%）。
+ *   stars: { by: 'throwsLeft', two, three }（content/v5 关卡工具写法，等同 spare）
+ * 缺省：守关按山门血比例（半血 2 星、满血 3 星）；坠落/击杀/清场/首领按剩余掷数（turnLimit 的 15% / 30%）。
+ * spare = turnLimit − throws。
  */
 export function starRule(level: LevelDef): StarRule {
-  const raw = rec((level as unknown as Record<string, unknown>).stars);
+  const raw = { ...rec((level as unknown as Record<string, unknown>).stars) };
+  if (raw.by === 'throwsLeft') raw.by = 'spare'; // 关卡工具（content/v5）的写法：剩余掷数
   if (METRICS.includes(raw.by as StarMetric) && typeof raw.two === 'number' && typeof raw.three === 'number')
     return { by: raw.by as StarMetric, two: raw.two, three: raw.three };
   for (const m of METRICS) {
@@ -41,7 +44,7 @@ export function starRule(level: LevelDef): StarRule {
 
 export function metricValue(o: StageOutcome, by: StarMetric) {
   switch (by) {
-    case 'spare': return Math.max(0, o.turnLimit - o.turn);
+    case 'spare': return Math.max(0, o.turnLimit - o.throws);
     case 'gate': return o.gate;
     case 'gatePct': return o.gateMax > 0 ? o.gate / o.gateMax : 0;
     case 'kills': return o.kills;

@@ -56,7 +56,8 @@
     "test:v5:tools": "npm run build:v5 && node --test tests/v5/tools*.test.mjs",
     "gen:v5:art": "tools/v5-art/run.sh",
     "build:v5:art": "node scripts/atlas-v5.mjs",
-    "test:v5:art": "node --test tests/v5/art*.test.mjs"
+    "test:v5:art": "node --test tests/v5/art*.test.mjs",
+    "v5:content": "node scripts/v5-content.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.8",

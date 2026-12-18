@@ -5,9 +5,9 @@
   "name": "断桥残道",
   "teach": "混战·地形",
   "hint": "桥面早有破洞，崖口也多——把妖往洞里、崖外送。",
-  "objective": {"type": "fall", "n": 6},
+  "objective": {"type": "fall", "n": 9},
   "gate": 8,
-  "turnLimit": 12,
+  "turnLimit": 10,
   "prefill": 3,
   "slip": 16,
   "terrain": {
@@ -28,7 +28,7 @@
     }
   },
   "items": ["cone", "gourd", "sword"],
-  "target": {"nearest": [0.15, 0.9], "oracle": [0.85, 1]},
+  "target": {"nearest": [0.4, 0.85], "oracle": [0.9, 1]},
   "seed": 1100,
-  "stars": {"by": "throwsLeft", "two": 1, "three": 6, "basis": "三星=看线中位，二星=下限", "provisional": true}
+  "stars": {"by": "throwsLeft", "two": 1, "three": 2, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

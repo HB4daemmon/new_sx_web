@@ -1,10 +1,15 @@
 // V5 灰盒试玩页：单 canvas，可切换出手模式 / 法宝 / 关卡 / 功法 / 心法。只用于人手试玩与截图，不是正式表现。
 import {
-  AIM_MODES, GONGFA, H, ITEMS, ITEM_IDS, LAUNCH, LEVELS, MON, T_FIRE, T_HOLE, T_ICE, T_THORN, W, angleTo, assist, assistWidth, clampAngle, createGame,
-  currentItem, finishThrow, nextItem, preview, startThrow, stepShot, swap, tapAngles, ultReady,
+  AIM_MODES, GONGFA, H, ITEMS, ITEM_IDS, LAUNCH, LEVELS as CORE_LEVELS, MON, T_FIRE, T_HOLE, T_ICE, T_THORN, W, angleTo, assist, assistWidth, clampAngle, createGame,
+  currentItem, finishThrow, nextItem, objectiveText, preview, startThrow, stepShot, swap, tapAngles, ultReady,
+  type LevelDef,
   type AimMode, type Ball, type GameState, type GongfaId, type ItemId, type Preview, type Shot,
 } from '../core/index.js';
 
+import { CONTENT_CHAPTERS, toCoreLevel } from '../tools/index.js';
+
+/** 灰盒关卡：内核内置关 + content/v5 章节关。 */
+const LEVELS: Record<string, LevelDef> = { ...CORE_LEVELS, ...Object.fromEntries(CONTENT_CHAPTERS.flatMap(ch => ch.levels.map(f => [f.id, { ...toCoreLevel(f), name: `${f.id} ${f.name}` }]))) };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const cv = $<HTMLCanvasElement>('cv'), g = cv.getContext('2d')!;
 const qs = new URLSearchParams(location.search);
@@ -307,7 +312,7 @@ function draw() {
   if (!shot && cur) drawItem(cur, LAUNCH.x, LAUNCH.y);
   g.fillStyle = '#fff3dc'; g.textAlign = 'left'; g.textBaseline = 'middle';
   g.font = 'bold 14px sans-serif'; g.fillText(`山门 ${Math.max(0, S.gate)}/${S.gateMax}`, 12, FIELD_BOTTOM + 18);
-  const L = S.level, obj = L.objective.type === 'fall' ? `坠落 ${S.falls}/${L.objective.n}` : L.objective.type === 'boss' ? '击败石傀王' : '守住山门';
+  const L = S.level, obj = objectiveText(S);
   g.fillText(`第 ${Math.min(S.turn + 1, L.turnLimit)}/${L.turnLimit} 回合 · ${obj}`, 12, FIELD_BOTTOM + 40);
   g.font = '12px sans-serif';
   if (cur) { let t = `这件：${ITEMS[cur].name}——${ITEMS[cur].desc}`; while (g.measureText(t).width > 290 && t.length > 4) t = t.slice(0, -2) + '…'; g.fillText(t, 12, FIELD_BOTTOM + 61); }
