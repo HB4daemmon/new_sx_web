@@ -1,21 +1,28 @@
-import type { GongfaId, ItemId, MonKind, Tune, XinfaId } from './defs.js';
-import type { Gap, LevelDef } from './level.js';
+import type { GongfaId, ItemId, MonKind, Shape, Tune } from './defs.js';
+import type { LevelDef } from './level.js';
 import type { RngStreams } from './rng.js';
 
 export interface Mon {
   id: number; kind: MonKind; x: number; y: number; vx: number; vy: number;
   r: number; m: number; hp: number; maxHp: number; armor: number; phase: number;
-  /** 带雷剩余回合 */ charged: number;
+  /** 穿山妖是否仍在地下。 */ under: boolean;
   // —— 以下为单掷内的临时量 ——
-  /** 0 未动 1 被球撞 2 被妖/机关撞 */ last: number; cd: number; zap: boolean; dead: boolean;
+  /** 0 未动 1 被法器撞 2 被妖/机关撞 */ last: number; cd: number; zap: boolean; dead: boolean;
 }
-export interface Pillar { x: number; y: number; r: number; ttl: number }
-export interface IceZone { x: number; y: number; r: number; ttl: number }
-export interface Tether { a: number; b: number; L: number }
+
+/** 格子地形：0 平地 1 冰面 2 空洞 3 火海 4 荆棘（常量见 terrain.ts）。 */
+export interface Grid {
+  cols: number; rows: number; cw: number; ch: number;
+  /** 每格类型（行主序 r*cols+c）。 */ t: number[];
+  /** 每格剩余回合，0 = 永久。 */ ttl: number[];
+}
+
+/** 场上障碍/器物：钟（圆柱，挡路可鸣响）、石块（方块挡路）、旗（不挡路，回合末落雷）。 */
+export interface Prop { id: number; kind: 'bell' | 'rock' | 'flag'; x: number; y: number; r: number; ttl: number; cd: number }
 
 export interface Pouch {
   carried: ItemId[];
-  /** 弹囊队列：queue[0] 是这颗，queue[1] 是下一颗（可见）。 */
+  /** 弹囊队列：queue[0] 是这件，queue[1] 是下一件（可见）。 */
   queue: ItemId[];
   order: 'shuffle' | 'cycle';
   cycleAt: number;
@@ -26,7 +33,6 @@ export interface GameConfig {
   seed: number;
   items?: ItemId[];
   gongfa?: GongfaId;
-  xinfa?: XinfaId[];
   pouchOrder?: 'shuffle' | 'cycle';
   tune?: Partial<Tune>;
   /** 覆盖关卡补怪速率（难度档）。 */
@@ -37,44 +43,48 @@ export interface GameState {
   level: LevelDef;
   tune: Tune;
   bridge: { x0: number; x1: number; y0: number; y1: number };
-  rails: { L: Gap[]; R: Gap[] };
+  grid: Grid;
+  /** 左右岩壁每行一段的耐久，≤0 为缺口（崖）。 */
+  walls: { L: number[]; R: number[] };
   slip: number;
   rng: RngStreams;
   rate: number;
   turn: number;
   gate: number; gateMax: number;
-  mons: Mon[]; pillars: Pillar[]; ice: IceZone[]; tethers: Tether[];
+  mons: Mon[]; props: Prop[];
   nextId: number;
   kills: number; falls: number; breaches: number; throws: number;
   pouch: Pouch;
   gongfa: GongfaId; ultCd: number;
-  xinfa: XinfaId[];
   result: 'play' | 'win' | 'lose';
   bossId: number;
+  /** 上一次回合末（火海/荆棘/落雷/走路）发生的事件，供界面播放。 */
+  turnFx: Fx[];
 }
 
 export interface Ball {
-  item: ItemId; x: number; y: number; vx: number; vy: number; r: number; m: number; e: number; k: number; dmg: number;
-  alive: boolean; child: boolean; used: boolean; echo: boolean; heavy: boolean; hits: number; id: number;
-  /** 飞剑撞墩淬锋次数 */ hone: number;
+  item: ItemId; shape: Shape; x: number; y: number; vx: number; vy: number; r: number; hl: number;
+  /** 胶囊朝向（单位向量）。 */ ux: number; uy: number;
+  m: number; e: number; k: number; dmg: number;
+  alive: boolean; heavy: boolean; hits: number; id: number; spin: number;
 }
 
 export interface ShotEvents {
-  kills: number; falls: number; hpKills: number; slips: number; direct: number; chain: number; dmg: number;
-  zaps: number; dragged: number; armor: number; bounces: number; firstHitT: number; firstHitId: number; lostBalls: number;
+  kills: number; falls: number; holeFalls: number; hpKills: number; slips: number; direct: number; chain: number; dmg: number;
+  zaps: number; armor: number; bounces: number; collapses: number; firstHitT: number; firstHitId: number; lostBalls: number;
   simT: number; showT: number;
 }
-export interface Fx { k: 'fall' | 'hp' | 'boom' | 'zap' | 'armor' | 'slip' | 'ice' | 'tether' | 'pillar'; x: number; y: number; t: number; kind?: MonKind; x2?: number; y2?: number }
+export type FxKind = 'fall' | 'hole' | 'hp' | 'boom' | 'zap' | 'armor' | 'slip' | 'collapse' | 'crack' | 'drill' | 'thorn' | 'bell' | 'ring' | 'flag' | 'burn' | 'smash' | 'fill' | 'rock';
+export interface Fx { k: FxKind; x: number; y: number; t: number; kind?: MonKind; x2?: number; y2?: number }
 
 export interface Shot {
   s: GameState;
   balls: Ball[];
-  pending: { at: number; ball: Ball }[];
   t: number;
   firstDone: boolean;
   ev: ShotEvents;
   fx: Fx[];
-  /** 预览追踪：记录首颗球到首撞的路径、被撞妖之后的路径。 */
+  /** 预览追踪：记录首件法器到首撞的路径、被撞妖之后的路径。 */
   track: null | { ball: number[]; hitId: number; hit: number[]; hitFate: 'stay' | 'fall' | 'die'; until: number };
 }
 

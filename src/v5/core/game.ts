@@ -1,10 +1,13 @@
-// 回合流程：开局布阵 → [换/掷 → 物理结算 → 妖前进一步 → 补怪 → 判定] 循环。状态为纯 JSON，可快照与回放。
-import { BASE_TUNE, BOSS_P2, GONGFA, MON, type ItemId, type MonKind } from './defs.js';
-import { DEFAULT_BRIDGE, type Gap, type LevelDef, type SpawnEntry } from './level.js';
+// 回合流程：开局布阵 → [换/掷 → 物理结算 → 回合末（行走、火海/荆棘、落雷、山门、计时）→ 补怪 → 判定] 循环。
+// 状态为纯 JSON，可快照与回放。
+import { BASE_TUNE, GONGFA, MON, type ItemId, type MonKind } from './defs.js';
+import { DEFAULT_BRIDGE, DEFAULT_GRID, type Gap, type LevelDef, type SpawnEntry } from './level.js';
 import { createStreams, random, stateHash } from './rng.js';
-import { beginShot, endShot, onIce, runShot, stepShot } from './shot.js';
+import { beginShot, endShot, runShot, stepShot } from './shot.js';
+import { T_HOLE, T_ICE, addProp, endOfTurn as advanceTurn, colOf, cx, cy, makeGrid, newCtx, rowOf, setCell } from './terrain.js';
 import type { Command, GameConfig, GameState, Mon, Shot, ShotEvents } from './types.js';
 
+/** 按种子生成缺口：每侧 perSide 段，总长约 openness×桥长；只在 y 方向。 */
 function genRails(s: GameState, openness: number, perSide: number) {
   const B = s.bridge, len = B.y1 - B.y0;
   const side = () => {
@@ -19,30 +22,36 @@ function genRails(s: GameState, openness: number, perSide: number) {
   };
   return { L: side(), R: side() };
 }
+/** y 区间缺口 → 分段耐久（段中心落在缺口内即为缺口）。 */
+function wallsFrom(s: GameState, gaps: { L: Gap[]; R: Gap[] }) {
+  const n = s.grid.rows, hp = s.tune.wallHp;
+  const one = (gs: Gap[]) => Array.from({ length: n }, (_, r) => { const y = cy(s, r); return gs.some(g => y >= g[0] && y <= g[1]) ? 0 : hp; });
+  return { L: one(gaps.L), R: one(gaps.R) };
+}
 
 export function makeMon(s: GameState, kind: MonKind, x: number, y: number): Mon {
   const d = MON[kind];
-  const m: Mon = { id: s.nextId++, kind, x, y, vx: 0, vy: 0, r: d.r, m: d.m, hp: d.hp, maxHp: d.hp, armor: d.armor || 0, phase: 0,
-    charged: 0, last: 0, cd: 0, zap: false, dead: false };
-  return m;
+  return { id: s.nextId++, kind, x, y, vx: 0, vy: 0, r: d.r, m: d.m, hp: d.hp, maxHp: d.hp, armor: d.armor || 0, phase: 0,
+    under: !!d.burrow, last: 0, cd: 0, zap: false, dead: false };
 }
 
-function place(s: GameState, kind: MonKind, xHint: number | undefined, y: number, taken: { x: number; r: number }[]) {
-  const d = MON[kind], B = s.bridge;
-  let x = xHint ?? 0, ok = xHint != null;
-  for (let tries = 0; tries < 20 && !ok; tries++) {
-    x = B.x0 + d.r + 6 + random(s.rng, 'spawn') * (B.x1 - B.x0 - 2 * d.r - 12);
-    ok = taken.every(o => Math.abs(o.x - x) > o.r + d.r + 4);
+/** 在第 0 行找空列放妖。 */
+function place(s: GameState, kind: MonKind, col: number | undefined, taken: Set<number>) {
+  const n = s.grid.cols;
+  let c = col ?? -1;
+  if (c < 0) {
+    const freeCols: number[] = []; for (let i = 0; i < n; i++) if (!taken.has(i) && s.grid.t[i] !== T_HOLE) freeCols.push(i);
+    if (!freeCols.length) return null;
+    c = freeCols[Math.floor(random(s.rng, 'spawn') * freeCols.length)];
   }
-  if (!ok) return null;
-  taken.push({ x, r: d.r });
-  const m = makeMon(s, kind, x, y); s.mons.push(m); return m;
+  taken.add(c);
+  const m = makeMon(s, kind, cx(s, c), cy(s, 0)); s.mons.push(m); return m;
 }
 
 function spawnRow(s: GameState) {
-  const L = s.level, t = s.turn, B = s.bridge, taken: { x: number; r: number }[] = [];
-  const y0 = B.y0 + 20;
-  for (const row of L.spawn.table || []) if (row.turn === t) for (const e of row.mons) place(s, e.kind, e.x, e.y ?? y0 + random(s.rng, 'spawn') * 10, taken);
+  const L = s.level, t = s.turn, taken = new Set<number>();
+  for (const m of s.mons) if (!MON[m.kind].air && !m.under && rowOf(s, m.y) <= 0) taken.add(colOf(s, m.x));
+  for (const row of L.spawn.table || []) if (row.turn === t) for (const e of row.mons) place(s, e.kind, e.c, taken);
   const g = L.spawn.gen;
   if (g && (g.until == null || t < g.until)) {
     const n = Math.min(g.maxRow, Math.round((g.base + Math.floor(t / g.growEvery) + (random(s.rng, 'spawn') < 0.5 ? 1 : 0)) * s.rate));
@@ -51,53 +60,21 @@ function spawnRow(s: GameState) {
     for (let i = 0; i < n && tot > 0; i++) {
       let p = random(s.rng, 'spawn') * tot, kind = ws[0].kind;
       for (const w of ws) { p -= w.w; if (p <= 0) { kind = w.kind; break; } }
-      place(s, kind, undefined, y0 + random(s.rng, 'spawn') * 10, taken);
+      place(s, kind, undefined, taken);
     }
   }
   const sm = L.summon, boss = s.mons.find(m => m.kind === 'boss');
   if (sm && boss && t > 0 && t % sm.every === 0) {
+    const bc = colOf(s, boss.x), br = Math.max(0, rowOf(s, boss.y));
     for (let i = 0; i < sm.n; i++) {
-      const side = i % 2 ? 1 : -1, x = Math.max(B.x0 + 20, Math.min(B.x1 - 20, boss.x + side * (boss.r + 26)));
-      s.mons.push(makeMon(s, sm.kind, x, Math.max(B.y0, boss.y - 10)));
+      const c = Math.max(0, Math.min(s.grid.cols - 1, bc + (i % 2 ? 2 : -2)));
+      s.mons.push(makeMon(s, sm.kind, cx(s, c), cy(s, br)));
     }
   }
 }
 
-function separate(s: GameState, iters: number) {
-  const ms = s.mons, B = s.bridge;
-  for (let it = 0; it < iters; it++) for (let i = 0; i < ms.length; i++) for (let j = i + 1; j < ms.length; j++) {
-    const a = ms[i], b = ms[j]; if (!!MON[a.kind].air !== !!MON[b.kind].air) continue;
-    let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy) || 0.01, o = a.r + b.r - d;
-    if (o > 0) { dx /= d; dy /= d; const wa = b.m / (a.m + b.m), wb = 1 - wa; a.x -= dx * o * wa; a.y -= dy * o * wa; b.x += dx * o * wb; b.y += dy * o * wb; }
-  }
-  for (const m of ms) m.x = Math.max(B.x0 + m.r, Math.min(B.x1 - m.r, m.x));
-}
-
-/** 妖前进一步（冰面减半，石墩挡路），越过山门线的扣山门血。 */
-export function advance(s: GameState) {
-  for (const m of s.mons) {
-    const step = m.kind === 'boss' && m.phase > 0 ? BOSS_P2.step : MON[m.kind].step;
-    m.y += step * (s.ice.length && onIce(s, m.x, m.y) ? (s.tune.iceFreeze ? 0 : 0.5) : 1);
-  }
-  for (let it = 0; it < 3; it++) {
-    separate(s, 2);
-    for (const m of s.mons) for (const p of s.pillars) {
-      if (MON[m.kind].air) continue;
-      const dx = m.x - p.x, dy = m.y - p.y, d = Math.hypot(dx, dy) || 0.01, o = m.r + p.r - d;
-      if (o > 0) { if (Math.abs(dx) < 6) m.y = Math.min(m.y, p.y - Math.sqrt(Math.max(0, (m.r + p.r) ** 2 - dx * dx))); else { m.x += dx / d * o; m.y += dy / d * o; } }
-    }
-  }
-  separate(s, 2);
-  const keep: Mon[] = [];
-  for (const m of s.mons) {
-    if (m.y >= s.bridge.y1) { s.gate -= MON[m.kind].gate; s.breaches++; } else keep.push(m);
-  }
-  s.mons = keep;
-  for (const o of s.ice) o.ttl--; s.ice = s.ice.filter(o => o.ttl > 0);
-  for (const o of s.pillars) o.ttl--; s.pillars = s.pillars.filter(o => o.ttl > 0);
-  for (const m of s.mons) if (m.charged > 0) m.charged--;
-  const ids = new Set(s.mons.map(m => m.id)); s.tethers = s.tethers.filter(t => ids.has(t.a) && ids.has(t.b));
-}
+/** 回合末推进（行走、危险区、落雷、山门、计时）。保留旧名供 bot/测试使用。 */
+export function advance(s: GameState) { const sh = advanceTurn(s); s.turnFx = sh.fx; return sh; }
 
 function refillPouch(s: GameState) {
   const p = s.pouch;
@@ -111,19 +88,22 @@ function refillPouch(s: GameState) {
 
 export function createGame(cfg: GameConfig): GameState {
   const L = cfg.level, tune = { ...BASE_TUNE, ...(cfg.tune || {}) };
+  const bridge = { ...(L.bridge || DEFAULT_BRIDGE) }, gd = L.grid || DEFAULT_GRID;
   const s: GameState = {
-    level: L, tune, bridge: { ...(L.bridge || DEFAULT_BRIDGE) }, rails: { L: [], R: [] }, slip: L.slip ?? tune.slip,
+    level: L, tune, bridge, grid: makeGrid(gd.cols, gd.rows, bridge), walls: { L: [], R: [] }, slip: L.slip ?? tune.slip,
     rng: createStreams(cfg.seed), rate: cfg.rate ?? L.spawn.gen?.rate ?? 1,
-    turn: 0, gate: L.gate, gateMax: L.gate, mons: [], pillars: [], ice: [], tethers: [], nextId: 1,
+    turn: 0, gate: L.gate, gateMax: L.gate, mons: [], props: [], nextId: 1,
     kills: 0, falls: 0, breaches: 0, throws: 0,
-    pouch: { carried: (cfg.items || L.items || ['stone']).slice(), queue: [], order: cfg.pouchOrder || 'shuffle', cycleAt: 0 },
-    gongfa: cfg.gongfa || 'stone', ultCd: 0, xinfa: (cfg.xinfa || []).slice(), result: 'play', bossId: -1,
+    pouch: { carried: (cfg.items || L.items || ['gourd']).slice(), queue: [], order: cfg.pouchOrder || 'shuffle', cycleAt: 0 },
+    gongfa: cfg.gongfa || 'stone', ultCd: 0, result: 'play', bossId: -1, turnFx: [],
   };
-  if ('gen' in L.rails) s.rails = genRails(s, L.rails.gen.openness, L.rails.gen.perSide);
-  else s.rails = { L: L.rails.L.map(g => [g[0], g[1]] as Gap), R: L.rails.R.map(g => [g[0], g[1]] as Gap) };
-  for (const e of L.initial || []) s.mons.push(makeMon(s, e.kind, e.x!, e.y!));
-  for (let i = 0; i < (L.prefill || 0); i++) { advance(s); spawnRow(s); }
-  s.gate = L.gate; s.breaches = 0; s.turn = 0;
+  s.walls = wallsFrom(s, 'gen' in L.rails ? genRails(s, L.rails.gen.openness, L.rails.gen.perSide) : L.rails);
+  for (const [c, r] of L.terrain?.holes || []) setCell(s, c, r, T_HOLE, 0);
+  for (const [c, r] of L.terrain?.ice || []) setCell(s, c, r, T_ICE, 0);
+  for (const [c, r] of L.terrain?.rocks || []) addProp(s, 'rock', cx(s, c), cy(s, r), Math.min(s.grid.cw, s.grid.ch) * 0.45, 9999);
+  for (const e of L.initial || []) s.mons.push(makeMon(s, e.kind, e.c != null ? cx(s, e.c) : e.x!, e.r != null ? cy(s, e.r) : e.y!));
+  for (let i = 0; i < (L.prefill || 0); i++) { advanceTurn(s); spawnRow(s); }
+  s.gate = L.gate; s.breaches = 0; s.turn = 0; s.turnFx = [];
   const boss = s.mons.find(m => m.kind === 'boss'); if (boss) s.bossId = boss.id;
   if (L.firstItem && s.pouch.carried.includes(L.firstItem)) s.pouch.queue.push(L.firstItem);
   refillPouch(s);
@@ -132,22 +112,22 @@ export function createGame(cfg: GameConfig): GameState {
 
 export function cloneState(s: GameState): GameState {
   return {
-    ...s, tune: s.tune, level: s.level, bridge: s.bridge, rails: s.rails, rng: { ...s.rng },
-    mons: s.mons.map(m => ({ ...m })), pillars: s.pillars.map(p => ({ ...p })), ice: s.ice.map(o => ({ ...o })),
-    tethers: s.tethers.map(t => ({ ...t })), pouch: { ...s.pouch, carried: s.pouch.carried.slice(), queue: s.pouch.queue.slice() },
-    xinfa: s.xinfa.slice(),
+    ...s, tune: s.tune, level: s.level, bridge: s.bridge, rng: { ...s.rng },
+    grid: { ...s.grid, t: s.grid.t.slice(), ttl: s.grid.ttl.slice() }, walls: { L: s.walls.L.slice(), R: s.walls.R.slice() },
+    mons: s.mons.map(m => ({ ...m })), props: s.props.map(p => ({ ...p })),
+    pouch: { ...s.pouch, carried: s.pouch.carried.slice(), queue: s.pouch.queue.slice() }, turnFx: [],
   };
 }
 
 export const snapshot = (s: GameState) => JSON.stringify(s);
 export const restore = (json: string) => JSON.parse(json) as GameState;
-export const hashState = (s: GameState) => stateHash({ ...s, level: s.level.id });
+export const hashState = (s: GameState) => stateHash({ ...s, level: s.level.id, turnFx: undefined });
 
 export const currentItem = (s: GameState): ItemId => s.pouch.queue[0];
 export const nextItem = (s: GameState): ItemId | undefined => s.pouch.queue[1];
 export const ultReady = (s: GameState) => s.ultCd <= 0;
 
-/** 弹囊出一颗并补满（下一颗变成这颗）。 */
+/** 弹囊出一件并补满（下一件变成这件）。 */
 export function consume(s: GameState) { s.pouch.queue.shift(); refillPouch(s); }
 
 export function swap(s: GameState) {
@@ -162,7 +142,7 @@ export function startThrow(s: GameState, angle: number, ult = false): Shot {
   return sh;
 }
 
-/** 收尾：结算本掷 → 判定 → 妖前进 → 补怪 → 回合 +1 → 判定。 */
+/** 收尾：结算本掷 → 判定 → 回合末 → 补怪 → 回合 +1 → 判定。 */
 export function finishThrow(s: GameState, sh: Shot): ShotEvents {
   const ev = endShot(sh);
   s.throws++;
@@ -185,9 +165,12 @@ export function checkResult(s: GameState) {
 
 export function endTurn(s: GameState) {
   checkResult(s);
-  if (s.result !== 'play') return;
+  if (s.result !== 'play') { s.turnFx = []; return; }
+  const bossHere = s.mons.some(m => m.id === s.bossId);
+  const g0 = s.gate;
   advance(s);
-  if (s.level.objective.type === 'boss' && !s.mons.some(m => m.id === s.bossId)) { s.gate = 0; } // 首领闯过山门
+  // 首领闯过山门（不是死在回合末）即失守
+  if (s.level.objective.type === 'boss' && bossHere && !s.mons.some(m => m.id === s.bossId) && s.gate < g0 - 50) s.gate = 0;
   s.turn++;
   spawnRow(s);
   checkResult(s);
@@ -217,19 +200,24 @@ export function threat(s: GameState) {
   for (const m of s.mons) {
     const d = MON[m.kind], prog = (m.y - B.y0) / (B.y1 - B.y0);
     const health = m.kind === 'boss' ? 0.5 + 0.5 * (m.armor + 1) / ((d.armor || 0) + 1) : 0.5 + 0.5 * m.hp / d.hp;
-    // 失重的石傀王只能推下崖：把它推回桥头不算减威胁（否则 bot 会一直把它往回推拖到回合上限）
     if (m.kind === 'boss' && m.phase > 0) { t += d.bounty; continue; }
     t += d.bounty * health * (0.4 + 1.6 * Math.max(0, prog));
   }
   return t;
 }
 
-/** 评估一掷（克隆上跑完，不推进回合）：威胁下降与击杀。 */
+/**
+ * 评估一掷：克隆上跑完这一掷 + 回合末（行走、火海/荆棘、落雷，不补怪），看威胁下降、击杀与山门损失。
+ * 返回的 c 是回合末之后的克隆（未补怪、未换弹囊）。
+ */
 export function evalShot(s: GameState, item: ItemId, angle: number, ult = false) {
   const c = cloneState(s); const t0 = threat(c);
   const { ev } = runShot(c, item, angle, { ult });
-  let v = t0 - threat(c);
-  if (s.level.objective.type === 'boss' && !c.mons.some(m => m.id === s.bossId)) v += 100;
+  const g0 = c.gate, k0 = c.kills;
+  const bossAlive = c.mons.some(m => m.id === s.bossId);
+  advanceTurn(c);
+  let v = t0 - threat(c) - (g0 - c.gate) * 3 + (c.kills - k0) * 0.2;
+  if (s.level.objective.type === 'boss' && !bossAlive) v += 100;
   if (s.level.objective.type === 'fall') v += ev.falls * 0.5;
   v += ev.armor * 3; // 石傀王破甲是推进首领战的关键
   return { v, ev, c };
@@ -237,3 +225,4 @@ export function evalShot(s: GameState, item: ItemId, angle: number, ult = false)
 
 export function makeSpawnEntry(kind: MonKind, x?: number, y?: number): SpawnEntry { return { kind, x, y }; }
 export type { LevelDef };
+

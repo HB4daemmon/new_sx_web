@@ -6,10 +6,10 @@ export const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
 export const pct = (a, p) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * p))]; };
 export function gauss(r) { return Math.sqrt(-2 * Math.log(r() || 1e-9)) * Math.cos(2 * Math.PI * r()); }
 
-const hitsAir = item => item === 'gourd' || item === 'lei';
-/** 最近的「这颗能碰到」的妖（蝠只吃爆炸与雷，拿铜丸的人不会去瞄蝠）。 */
-const nearestMon = (s, item) => { let b = null; for (const m of s.mons) { if (C.MON[m.kind].air && !hitsAir(item)) continue; if (!b || m.y > b.y) b = m; } return b; };
-const targetable = (s, item) => s.mons.filter(m => !C.MON[m.kind].air || hitsAir(item));
+/** 能瞄的妖：地下的穿山妖碰不到。 */
+const targetable = (s, item) => s.mons.filter(m => !m.under);
+/** 最近的（离山门最近）能瞄的妖。 */
+const nearestMon = (s, item) => { let b = null; for (const m of targetable(s, item)) { if (!b || m.y > b.y) b = m; } return b; };
 const BIG = new Set(['golem', 'boss']);
 
 /** 把「想掷的角」按模式变成「实际出手角」：A 加手抖；A+ 手抖后软吸；B 精确（点选无角度误差）。 */
@@ -61,7 +61,7 @@ function scorePreviewB(s, p) {
     const sp = step / (3 / 120); const len = sp / (s.tune.monK * (C.MON[m.kind].kMul || 1)) * 0.8;
     const ux = dx / (step || 1), uy = dy / (step || 1);
     const ex = h[n - 2] + ux * len, ey = h[n - 1] + uy * len;
-    if ((ex - m.r < B.x0 && C.inGap(s.rails.L, ey)) || (ex + m.r > B.x1 && C.inGap(s.rails.R, ey))) v += 1.6 + bounty * 0.6;
+    if ((ex - m.r < B.x0 && C.wallBroken(s, 'L', ey)) || (ex + m.r > B.x1 && C.wallBroken(s, 'R', ey)) || C.typeAt(s, ex, ey) === C.T_HOLE) v += 1.6 + bounty * 0.6;
     const ext = []; for (let k = 0; k <= 8; k++) ext.push(h[n - 2] + ux * len * k / 8, h[n - 1] + uy * len * k / 8);
     v += 0.45 * pathCrosses(s, h.concat(ext), m.id);
   }
@@ -86,7 +86,7 @@ export const BOTS = {
   },
   nearest(s, ctx) {
     let swap = false;
-    if (ctx.bodyRule) { // 看体型：前排重傀多 → 用飞剑，否则用葫芦（只在两件都带时生效）
+    if (ctx.bodyRule) { // 看体型：前排重傀多 → 用 heavy 件，否则用 light 件（只在两件都带时生效）
       const front = s.mons.filter(m => m.y > s.bridge.y0 + 150);
       const heavy = front.filter(m => BIG.has(m.kind)).length, light = front.length - heavy;
       const want = heavy * 2 >= light ? ctx.bodyRule.heavy : ctx.bodyRule.light;
@@ -124,13 +124,12 @@ export const BOTS = {
     let best = { v: -1e9, a: 0, swap: false, item: C.currentItem(s) };
     for (const [item, swap] of itemsToTry(s, true)) {
       for (const a of grid(s1)) {
-        const r1 = C.evalShot(s, item, a, ult); const c = r1.c;
+        const r1 = C.evalShot(s, item, a, ult); const c = r1.c; // c 已过回合末（行走/危险区/落雷）
         if (swap) C.swap(c); C.consume(c);
         const rest = [C.currentItem(c), C.nextItem(c)].filter(Boolean);
-        const g0 = c.gate; C.advance(c); const lost = g0 - c.gate;
         let b2 = -1e9;
         for (const it2 of new Set(rest)) for (const a2 of grid(s2)) { const v2 = C.evalShot(c, it2, a2).v; if (v2 > b2) b2 = v2; }
-        const v = r1.v + 0.9 * b2 - 2 * lost;
+        const v = r1.v + 0.9 * b2;
         if (v > best.v) best = { v, a, swap, item };
       }
     }
@@ -139,26 +138,27 @@ export const BOTS = {
 };
 
 /**
- * 跑一整关。opts: { level, seed, items, gongfa, xinfa, mode, bot, step, rate, tune, pouchOrder, jitter, bodyRule }
+ * 跑一整关。opts: { level, seed, items, mode, bot, step, rate, tune, pouchOrder, jitter, bodyRule }
  * 返回：胜负、回合、击杀/手、首掷与前三掷、每掷演出时长。
  */
 export function playRun(opts) {
   const level = typeof opts.level === 'string' ? C.LEVELS[opts.level] : opts.level;
-  const s = C.createGame({ level, seed: opts.seed, items: opts.items, gongfa: opts.gongfa, xinfa: opts.xinfa, rate: opts.rate, tune: opts.tune, pouchOrder: opts.pouchOrder });
+  const s = C.createGame({ level, seed: opts.seed, items: opts.items, rate: opts.rate, tune: opts.tune, pouchOrder: opts.pouchOrder });
   const ctx = { mode: opts.mode || 'A', rnd: C.mulberry(opts.seed * 7919 + 17), step: opts.step, jitter: opts.jitter, bodyRule: opts.bodyRule, step1: opts.step1, step2: opts.step2 };
   const bot = BOTS[opts.bot || 'nearest'];
-  const per = []; let guard = 0;
+  const per = []; let guard = 0; const useCount = {};
   while (s.result === 'play' && guard++ < 60) {
     const d = bot(s, ctx);
     if (d.swap) C.swap(s);
     const item = C.currentItem(s);
     const k0 = s.kills, f0 = s.falls;
     const ev = C.throwNow(s, d.angle, d.ult);
+    useCount[item] = (useCount[item] || 0) + 1;
     per.push({ item, kills: ev.kills, falls: ev.falls, simT: ev.simT, showT: ev.showT, hit: ev.firstHitT >= 0, ult: !!d.ult, k: s.kills - k0, f: s.falls - f0 });
   }
   const n = per.length || 1;
   return {
-    seed: opts.seed, win: s.result === 'win', result: s.result, turns: per.length, kills: s.kills, falls: s.falls, gate: Math.max(0, s.gate),
+    seed: opts.seed, win: s.result === 'win', result: s.result, turns: per.length, kills: s.kills, falls: s.falls, gate: Math.max(0, s.gate), breaches: s.breaches,
     kpt: s.kills / n,
     first: per[0] ? { kill: per[0].kills > 0, fall: per[0].falls > 0, kills: per[0].kills } : null,
     zero3: per.slice(0, 3).every(p => p.kills === 0),
@@ -170,7 +170,7 @@ export function playRun(opts) {
 /** 只测首掷（不跑整关），返回首掷事件。 */
 export function firstShot(opts) {
   const level = typeof opts.level === 'string' ? C.LEVELS[opts.level] : opts.level;
-  const s = C.createGame({ level, seed: opts.seed, items: opts.items, gongfa: opts.gongfa, xinfa: opts.xinfa, tune: opts.tune });
+  const s = C.createGame({ level, seed: opts.seed, items: opts.items, tune: opts.tune });
   const ctx = { mode: opts.mode || 'A', rnd: C.mulberry(opts.seed * 7919 + 17), step: opts.step, jitter: opts.jitter };
   const d = BOTS[opts.bot || 'nearest'](s, ctx); if (d.swap) C.swap(s);
   const ev = C.throwNow(s, d.angle, d.ult);

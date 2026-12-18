@@ -1,151 +1,141 @@
-// V5 第一阶段 bot 实验。用法：npm run build:v5 && node tests/v5/exp.mjs <a|b|c|d|e|all> [种子数]
-// 环境变量：MODE（b/c/d 用的出手模式，缺省 A+2）、PAIRS（c 只跑部分配合，如 lei>split）。
+// V5 第二阶段 A bot 实验（地形可破坏 + 8 件有形法宝 + 6 妖）。
+// 用法：npm run build:v5 && node tests/v5/exp.mjs <g|c|d|e|f|all> [种子数]
+// 环境变量：MODE（出手模式，缺省 A+2）、CLEVEL（配合实验关卡，缺省 melee）、PAIRS（只跑部分配合，如 cone>gourd）、CTUNE（JSON 调参）。
 import { runAll } from './pool.mjs';
 import { C, mean, pct } from './lib.mjs';
 
 const which = process.argv[2] || 'all';
 const NARG = +process.argv[3] || 0;
 const MODE = process.env.MODE || 'A+2';
-const MODES = ['A', 'A+2', 'A+3.5', 'B'];
+const MODES = ['A', 'A+2', 'B'];
 const BOTS4 = ['random', 'nearest', 'line', 'oracle'];
+const TUNE = process.env.CTUNE ? JSON.parse(process.env.CTUNE) : undefined;
 const P = x => (x * 100).toFixed(0).padStart(3) + '%';
 const f2 = x => x.toFixed(2);
 const log = (...a) => console.log(...a);
 const winOf = r => mean(r.map(x => +x.win)), kptOf = r => mean(r.map(x => x.kpt));
+const name = it => C.ITEMS[it].name;
 
-async function expA() {
-  const N = NARG || 48, NF = (NARG || 48) * 4;
-  log(`\n== a. 出手模式定案（铜丸单件；整关 ${N} 种子 / 首掷 ${NF} 种子；手抖 σ=1.5°，B 为点选无角度误差）==`);
-  for (const level of ['std', 'preset']) {
-    log(`\n-- 关卡 ${C.LEVELS[level].name} --`);
-    log('模式    bot      首掷有杀 首掷有坠 前三零杀 | 守住  击杀/手 剩山门 | 演出均s P90');
-    const summary = {};
-    for (const mode of MODES) {
-      const tasks = [];
-      for (const bot of BOTS4) {
-        for (let i = 0; i < N; i++) tasks.push({ level, seed: 100 + i, items: ['stone'], mode, bot, step: 1 });
-        for (let i = 0; i < NF; i++) tasks.push({ fn: 'firstShot', level, seed: 5000 + i, items: ['stone'], mode, bot, step: 1 });
-      }
-      const res = await runAll(tasks);
-      summary[mode] = {};
-      for (const bot of BOTS4) {
-        const runs = res.filter((_, k) => tasks[k].bot === bot && !tasks[k].fn), fs = res.filter((_, k) => tasks[k].bot === bot && tasks[k].fn);
-        const sh = runs.flatMap(x => x.showT);
-        summary[mode][bot] = kptOf(runs);
-        log(mode.padEnd(6), bot.padEnd(8), P(mean(fs.map(x => +x.kill))).padStart(7), P(mean(fs.map(x => +x.fall))).padStart(8), P(mean(runs.map(x => +x.zero3))).padStart(8),
-          '|', P(winOf(runs)), f2(kptOf(runs)).padStart(6), mean(runs.map(x => x.gate)).toFixed(1).padStart(6), '|', f2(mean(sh)).padStart(6), f2(pct(sh, 0.9)));
-      }
-    }
-    log('精通差距（击杀/手 之比）：');
-    for (const mode of MODES) { const s = summary[mode]; log(' ', mode.padEnd(6), '看线/瞄最近', f2(s.line / s.nearest), ' 全知/瞄最近', f2(s.oracle / s.nearest), ' 瞄最近/乱掷', f2(s.nearest / s.random), (Math.max(s.line, s.oracle) / s.nearest >= 1.3 ? '  ≥1.3 ✓' : '  <1.3 ✗')); }
-  }
-}
-
-async function expB() {
+/** g. 每件法宝 × 四类关（+常规）：单件连掷的守住率与击杀/手；统计每件在几成关里最强。 */
+async function expG() {
   const N = NARG || 24;
-  log(`\n== b. 看体型换法宝（模式 ${MODE}，${N} 种子，各关 16 回合守山门）==`);
-  const BRATE = { mixed: +(process.env.BRATE_MIXED || 0) || undefined, golems: +(process.env.BRATE_GOLEMS || 0) || undefined };
-  log(`补怪速率：杂群 ${BRATE.mixed ?? '关卡缺省'}，重傀 ${BRATE.golems ?? '关卡缺省'}`);
-  const hands = { '只带葫芦': ['gourd'], '只带飞剑': ['sword'], '两件都带': ['gourd', 'sword'] };
-  for (const bot of ['oracle', 'nearest']) {
-    const tot = {};
-    for (const level of ['mixed', 'golems']) {
-      const tasks = [];
-      for (const h in hands) for (let i = 0; i < N; i++) tasks.push({ level, seed: 300 + i, items: hands[h], mode: MODE, bot, step: 2, rate: BRATE[level], bodyRule: { heavy: 'sword', light: 'gourd' }, h });
-      const res = await runAll(tasks);
-      const line = [];
-      for (const h in hands) { const r = res.filter((_, k) => tasks[k].h === h); (tot[h] ??= []).push(...r); line.push(`${h} 守住 ${P(winOf(r))} 击杀/手 ${f2(kptOf(r))} 剩山门 ${mean(r.map(x => x.gate)).toFixed(1)}`); }
-      log(`[${bot === 'oracle' ? '全知' : '瞄最近+看体型换'}] ${C.LEVELS[level].name.padEnd(10)} | ` + line.join(' | '));
+  const levels = (process.env.GLEVELS || 'mixed,golems,air,melee,std').split(',');
+  log(`\n== g. 单件法宝 × 关卡（单件弹囊，模式 ${MODE}，${N} 种子；tune ${JSON.stringify(TUNE || {})}）==`);
+  for (const bot of (process.env.GBOTS || 'oracle,nearest').split(',')) {
+    const tasks = [];
+    for (const level of levels) for (const it of C.ITEM_IDS) for (let i = 0; i < N; i++) tasks.push({ level, seed: 200 + i, items: [it], mode: MODE, bot, step: 3, tune: TUNE, it });
+    const res = await runAll(tasks);
+    log(`\n[${bot === 'oracle' ? '全知' : bot === 'nearest' ? '瞄最近' : bot}]  每格：守住率 击杀/手`);
+    log('法宝      ' + levels.map(l => C.LEVELS[l].name.slice(0, 6).padEnd(14)).join(''));
+    const best = {};
+    const cell = {};
+    for (const it of C.ITEM_IDS) {
+      const row = [];
+      for (const level of levels) {
+        const r = res.filter((_, k) => tasks[k].level === level && tasks[k].it === it);
+        const c = { win: winOf(r), kpt: kptOf(r), gate: mean(r.map(x => x.gate)) }; (cell[level] ??= {})[it] = c;
+        row.push(`${P(c.win)} ${f2(c.kpt).padStart(5)}    `);
+      }
+      log(name(it).padEnd(6) + ' ' + row.join(''));
     }
-    const both = winOf(tot['两件都带']), best1 = Math.max(winOf(tot['只带葫芦']), winOf(tot['只带飞剑']));
-    log(`  两关合计（不知道下一关是哪种时）：` + Object.keys(hands).map(h => `${h} ${P(winOf(tot[h]))}`).join('  ') + (both > best1 ? '  → 两件都带更稳 ✓' : '  → 两件都带不占优 ✗'));
+    const score = c => c.win * 10 + c.kpt + c.gate * 0.05; // 守住优先，其次击杀/手，再次剩山门
+    for (const level of levels) {
+      const ranked = C.ITEM_IDS.slice().sort((a, b) => score(cell[level][b]) - score(cell[level][a]));
+      best[ranked[0]] = (best[ranked[0]] || 0) + 1;
+      log(`  ${C.LEVELS[level].name}：最强 ${name(ranked[0])}，次 ${name(ranked[1])}，最弱 ${name(ranked[ranked.length - 1])}`);
+    }
+    const worst = Math.max(...Object.values(best));
+    log(`  各件「最强」关数：` + Object.entries(best).map(([it, n]) => `${name(it)} ${n}/${levels.length}`).join('，') +
+      (worst / levels.length > 0.35 ? `  ✗ 有单件在 ${P(worst / levels.length).trim()} 的关中最强` : `  ✓ 无单件在 >35% 的关中最强`));
   }
 }
 
 const PAIRS = [
-  { a: 'lei', b: 'split', xinfa: [], tag: '引雷→分光' },
-  { a: 'seal', b: 'sword', xinfa: ['huixiang'], tag: '留场镇岳印→飞剑+回响' },
-  { a: 'seal', b: 'gourd', xinfa: [], tag: '镇岳印石墩聚怪×葫芦' },
-  { a: 'ice', b: 'seal', xinfa: [], tag: '冰魄→镇岳印' },
-  { a: 'rope', b: 'gourd', xinfa: [], tag: '缚妖索→葫芦' },
-  // 以下为追加组（说明书 5 组之外，用来找哪些铺垫件能被多种收割件吃）
-  { a: 'lei', b: 'gourd', xinfa: [], tag: '引雷→葫芦', extra: true },
-  { a: 'lei', b: 'stone', xinfa: [], tag: '引雷→铜丸', extra: true },
-  { a: 'ice', b: 'gourd', xinfa: [], tag: '冰魄→葫芦', extra: true },
-  { a: 'ice', b: 'stone', xinfa: [], tag: '冰魄→铜丸', extra: true },
-  { a: 'rope', b: 'split', xinfa: [], tag: '缚妖索→分光', extra: true },
+  { a: 'cone', b: 'gourd', tag: '落星锥开洞→葫芦炸进洞' },
+  { a: 'axe', b: 'seal', tag: '开山斧破壁→镇岳印平推出缺口' },
+  { a: 'thorn', b: 'flag', tag: '荆棘藤拦路→引雷旗持续劈' },
+  { a: 'cone', b: 'axe', tag: '落星锥开洞→开山斧推进洞', extra: true },
+  { a: 'axe', b: 'gourd', tag: '开山斧破壁→葫芦炸出缺口', extra: true },
+  { a: 'bell', b: 'gourd', tag: '铜钟聚怪→葫芦', extra: true },
+  { a: 'thorn', b: 'gourd', tag: '荆棘藤拦路→葫芦', extra: true },
+  { a: 'thorn', b: 'cone', tag: '荆棘藤拦路→落星锥', extra: true },
+  { a: 'flag', b: 'gourd', tag: '引雷旗→葫芦', extra: true },
+  { a: 'sword', b: 'axe', tag: '飞剑裂壁→开山斧', extra: true },
 ];
+/** c. 地形配合：两步前瞻 bot，两件交替（可换），与全部单件比。 */
 async function expC() {
-  const N = NARG || 16;
+  const N = NARG || 12;
   const level = process.env.CLEVEL || 'trial';
-  const tune = process.env.CTUNE ? JSON.parse(process.env.CTUNE) : {};
   const rate = process.env.CRATE ? +process.env.CRATE : undefined;
   const only = process.env.PAIRS ? process.env.PAIRS.split(',') : null;
-  log(`\n== c. 配合（关卡 ${level}，模式 ${MODE}，两步前瞻 bot，${N} 种子；补怪速率 ${rate ?? '关卡缺省'}；tune ${JSON.stringify(tune)}）==`);
+  log(`\n== c. 地形配合（关卡 ${C.LEVELS[level].name}，模式 ${MODE}，两步前瞻 bot，${N} 种子；补怪速率 ${rate ?? '关卡缺省'}；tune ${JSON.stringify(TUNE || {})}）==`);
   const pairs = PAIRS.filter(p => (!only || only.includes(p.a + '>' + p.b)) && (!p.extra || process.env.EXTRA !== '0'));
   const tasks = [];
-  const xs = [...new Set(pairs.map(p => JSON.stringify(p.xinfa)))];
-  for (const xj of xs) for (const it of C.ITEM_IDS) for (let i = 0; i < N; i++) tasks.push({ level, seed: 600 + i, items: [it], xinfa: JSON.parse(xj), mode: MODE, bot: 'planner', tune, rate, key: 'single:' + xj + ':' + it });
-  for (const p of pairs) for (let i = 0; i < N; i++) tasks.push({ level, seed: 600 + i, items: [p.a, p.b], pouchOrder: 'cycle', xinfa: p.xinfa, mode: MODE, bot: 'planner', tune, rate, key: 'pair:' + p.tag });
+  for (const it of C.ITEM_IDS) for (let i = 0; i < N; i++) tasks.push({ level, seed: 600 + i, items: [it], mode: MODE, bot: 'planner', tune: TUNE, rate, key: 'single:' + it });
+  for (const p of pairs) for (let i = 0; i < N; i++) tasks.push({ level, seed: 600 + i, items: [p.a, p.b], pouchOrder: 'cycle', mode: MODE, bot: 'planner', tune: TUNE, rate, key: 'pair:' + p.tag });
   const res = await runAll(tasks);
   const agg = key => { const r = res.filter((_, k) => tasks[k].key === key); return { win: winOf(r), kpt: kptOf(r), gate: mean(r.map(x => x.gate)), use: r.flatMap(x => x.items) }; };
+  const singles = C.ITEM_IDS.map(it => ({ it, ...agg('single:' + it) })).sort((a, b) => b.kpt - a.kpt);
+  log('单件连掷（击杀/手 / 守住 / 剩山门）：' + singles.map(s => `${name(s.it)} ${f2(s.kpt)}/${P(s.win).trim()}/${s.gate.toFixed(1)}`).join('  '));
+  const best = singles[0];
   let ok = 0, okCore = 0;
-  for (const xj of xs) {
-    const singles = C.ITEM_IDS.map(it => ({ it, ...agg('single:' + xj + ':' + it) })).sort((a, b) => b.kpt - a.kpt);
-    log(`单件连掷（心法 ${xj}）：` + singles.map(s => `${C.ITEMS[s.it].name} ${f2(s.kpt)}/${P(s.win).trim()}`).join('  '));
-  }
   for (const p of pairs) {
-    const xj = JSON.stringify(p.xinfa);
-    const sa = agg('single:' + xj + ':' + p.a), sb = agg('single:' + xj + ':' + p.b), pr = agg('pair:' + p.tag);
-    const best = C.ITEM_IDS.map(it => ({ it, ...agg('single:' + xj + ':' + it) })).sort((a, b) => b.kpt - a.kpt)[0];
-    const top2 = sa.kpt >= sb.kpt ? { n: C.ITEMS[p.a].name, ...sa } : { n: C.ITEMS[p.b].name, ...sb };
+    const sa = agg('single:' + p.a), sb = agg('single:' + p.b), pr = agg('pair:' + p.tag);
+    const top2 = sa.kpt >= sb.kpt ? { n: name(p.a), ...sa } : { n: name(p.b), ...sb };
     const gainPair = pr.kpt / top2.kpt - 1, gainAll = pr.kpt / best.kpt - 1;
     const shareA = pr.use.filter(x => x === p.a).length / (pr.use.length || 1);
-    if (gainAll >= 0.15) { ok++; if (!p.extra) okCore++; }
-    log(`${p.tag.padEnd(14)} 配合 击杀/手 ${f2(pr.kpt)} 守住 ${P(pr.win)} 剩山门 ${pr.gate.toFixed(1)} (铺垫件占 ${P(shareA).trim()}) | 两件中较强单件 ${top2.n} ${f2(top2.kpt)} → ${gainPair >= 0 ? '+' : ''}${(gainPair * 100).toFixed(0)}% | 全场最强单件 ${C.ITEMS[best.it].name} ${f2(best.kpt)} → ${gainAll >= 0 ? '+' : ''}${(gainAll * 100).toFixed(0)}%${gainAll >= 0.15 ? ' ✓' : ''}`);
+    const good = gainAll >= 0.15 && pr.win >= best.win - 1e-9;
+    if (good) { ok++; if (!p.extra) okCore++; }
+    log(`${p.tag.padEnd(16)} 配合 击杀/手 ${f2(pr.kpt)} 守住 ${P(pr.win)} 剩山门 ${pr.gate.toFixed(1)} (前件占 ${P(shareA).trim()}) | 两件中较强 ${top2.n} ${f2(top2.kpt)} → ${gainPair >= 0 ? '+' : ''}${(gainPair * 100).toFixed(0)}% | 全场最强单件 ${name(best.it)} ${f2(best.kpt)} → ${gainAll >= 0 ? '+' : ''}${(gainAll * 100).toFixed(0)}%${good ? ' ✓' : ''}`);
   }
-  log(`成立（比全场最强单件 ≥+15%）：说明书 5 组中 ${okCore}/${pairs.filter(p => !p.extra).length}，全部 ${ok}/${pairs.length}`);
+  log(`成立（击杀/手比全场最强单件 ≥+15% 且守住不低于它）：说明书 3 组中 ${okCore}/${pairs.filter(p => !p.extra).length}，全部 ${ok}/${pairs.length}`);
 }
 
+/** d. 难度档：常规石桥，随身四件，四种 bot。 */
 async function expD() {
-  const N = NARG || 48;
-  const rates = (process.env.RATES || '0.6,0.8,0.9,1.2,1.3').split(',').map(Number);
-  log(`\n== d. 难度档（常规石桥 20 回合，随身 铜丸/葫芦/飞剑，模式 ${MODE}，${N} 种子）==`);
+  const N = NARG || 32;
+  const rates = (process.env.RATES || '1.0,1.4,1.8,2.2,2.6').split(',').map(Number);
+  const items = (process.env.DITEMS || 'axe,gourd,cone,sword').split(',');
+  log(`\n== d. 难度档（${C.LEVELS.std.name} ${C.LEVELS.std.turnLimit} 回合，随身 ${items.map(name).join('/')}，模式 ${MODE}，${N} 种子）==`);
   for (const rate of rates) {
     const tasks = [];
-    for (const bot of BOTS4) for (let i = 0; i < N; i++) tasks.push({ level: process.env.DLEVEL || 'std', seed: 900 + i, items: ['stone', 'gourd', 'sword'], mode: MODE, bot, step: 2, rate });
+    for (const bot of BOTS4) for (let i = 0; i < N; i++) tasks.push({ level: 'std', seed: 900 + i, items, mode: MODE, bot, step: 3, rate, tune: TUNE });
     const res = await runAll(tasks);
-    const row = BOTS4.map(bot => { const r = res.filter((_, k) => tasks[k].bot === bot); return `${bot} ${P(winOf(r))} (${f2(kptOf(r))})`; });
-    const w = Object.fromEntries(BOTS4.map(bot => [bot, winOf(res.filter((_, k) => tasks[k].bot === bot))]));
-    const hit = w.random < 0.5 && w.nearest >= 0.7 && Math.max(w.line, w.oracle) >= 0.9;
-    log(`补怪速率 ${rate.toFixed(2)} | ` + row.join(' | ') + (hit ? '  ← 达标' : ''));
+    const w = {}, k = {};
+    const row = BOTS4.map(bot => { const r = res.filter((_, j) => tasks[j].bot === bot); w[bot] = winOf(r); k[bot] = kptOf(r); return `${bot} ${P(w[bot])} (${f2(k[bot])}, 剩 ${mean(r.map(x => x.gate)).toFixed(1)})`; });
+    const order = w.random < w.nearest && w.nearest <= Math.max(w.line, w.oracle) && k.random < k.nearest && k.nearest < k.oracle;
+    const hit = w.random < 0.5 && w.nearest >= 0.6 && w.oracle >= 0.9;
+    const sh = res.flatMap(r => r.showT);
+    log(`补怪速率 ${rate.toFixed(2)} | ` + row.join(' | ') + (order ? '  序 ✓' : '  序 ✗') + (hit ? '  ← 达标' : '') + `  演出均 ${f2(mean(sh))}s P90 ${f2(pct(sh, 0.9))}s`);
   }
 }
 
+/** e. 首关脚本。 */
 async function expE() {
   const N = NARG || 200;
-  log(`\n== e. 首关脚本（${C.LEVELS.first.name}：首颗风火葫芦 + 缺口两侧各三鸦；${N} 种子手抖）==`);
+  log(`\n== e. 首关脚本（${C.LEVELS.first.name}：首件风火葫芦 + 缺口两侧预摆鸦；${N} 种子手抖）==`);
   for (const mode of MODES) {
     const tasks = [];
     for (const bot of BOTS4) for (let i = 0; i < N; i++) tasks.push({ fn: 'firstShot', level: 'first', seed: 7000 + i, mode, bot, step: 1 });
     const res = await runAll(tasks);
-    log(mode.padEnd(6) + BOTS4.map(bot => { const r = res.filter((_, k) => tasks[k].bot === bot); return `${bot} 有坠 ${P(mean(r.map(x => +x.fall)))} 有杀 ${P(mean(r.map(x => +x.kill)))} 均杀 ${f2(mean(r.map(x => x.kills)))}`; }).join(' | '));
+    log(mode.padEnd(6) + BOTS4.map(bot => { const r = res.filter((_, k) => tasks[k].bot === bot); return `${bot} 有坠 ${P(mean(r.map(x => +x.fall)))} 均杀 ${f2(mean(r.map(x => x.kills)))}`; }).join(' | '));
   }
-  const runs = await runAll(Array.from({ length: 48 }, (_, i) => ({ level: 'first', seed: 7000 + i, mode: MODE, bot: 'nearest' })));
-  log(`整关（${MODE} 瞄最近，48 种子）：过关 ${P(winOf(runs))}，平均 ${mean(runs.map(x => x.turns)).toFixed(1)} 掷`);
+  for (const bot of ['random', 'nearest']) {
+    const runs = await runAll(Array.from({ length: 48 }, (_, i) => ({ level: 'first', seed: 7000 + i, mode: MODE, bot })));
+    log(`整关（${MODE} ${bot}，48 种子）：过关 ${P(winOf(runs))}，剩山门 ${mean(runs.map(x => x.gate)).toFixed(1)}`);
+  }
+}
+
+/** f. 首领·石傀王。 */
+async function expF() {
+  const N = NARG || 24;
+  log(`\n== f. 首领·石傀王（模式 ${MODE}，${N} 种子；随身 ${C.LEVELS.boss.items.map(name).join('/')}）==`);
+  const tasks = []; for (const bot of BOTS4) for (let i = 0; i < N; i++) tasks.push({ level: 'boss', seed: 50 + i, mode: MODE, bot, step: 3, tune: TUNE });
+  const res = await runAll(tasks);
+  log(BOTS4.map(bot => { const r = res.filter((_, k) => tasks[k].bot === bot); return `${bot} 胜 ${P(winOf(r))} 均 ${mean(r.map(x => x.turns)).toFixed(1)} 掷`; }).join(' | '));
 }
 
 const t0 = Date.now();
-async function expF() {
-  const N = NARG || 24;
-  log(`\n== f. 首领·石傀王（模式 ${MODE}，${N} 种子；随身 镇岳印/铜丸/葫芦）==`);
-  for (const gongfa of ['stone', 'beads']) {
-    const tasks = []; for (const bot of BOTS4) for (let i = 0; i < N; i++) tasks.push({ level: 'boss', seed: 50 + i, mode: MODE, bot, step: 2, gongfa });
-    const res = await runAll(tasks);
-    log(C.GONGFA[gongfa].name.padEnd(4) + ' | ' + BOTS4.map(bot => { const r = res.filter((_, k) => tasks[k].bot === bot); return `${bot} 胜 ${P(winOf(r))} 均 ${mean(r.map(x => x.turns)).toFixed(1)} 掷`; }).join(' | '));
-  }
-}
-
-const all = { a: expA, b: expB, c: expC, d: expD, e: expE, f: expF };
+const all = { g: expG, c: expC, d: expD, e: expE, f: expF };
 for (const k of which === 'all' ? Object.keys(all) : which.split(',')) await all[k]();
 log(`\n耗时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
