@@ -1,0 +1,32 @@
+{
+  "id": "c1-09",
+  "chapter": 1,
+  "index": 9,
+  "name": "傀阵压桥",
+  "teach": "混战·重妖",
+  "hint": "石傀成排、幡主护阵：先碎幡，再开洞送傀。",
+  "objective": {"type": "protect"},
+  "gate": 5,
+  "turnLimit": 12,
+  "prefill": 4,
+  "terrain": {
+    "walls": {
+      "L": [[4, 7]],
+      "R": [[4, 7]],
+      "weak": [{"side": "L", "r0": 10, "r1": 11, "hp": 2}, {"side": "R", "r0": 10, "r1": 11, "hp": 2}]
+    }
+  },
+  "spawn": {
+    "gen": {
+      "rate": 1.5,
+      "base": 2,
+      "growEvery": 4,
+      "maxRow": 5,
+      "weights": [{"kind": "golem", "w": 2}, {"kind": "crow", "w": 3}, {"kind": "banner", "w": 0.8, "from": 2}]
+    }
+  },
+  "items": ["axe", "cone", "gourd"],
+  "target": {"nearest": [0.55, 0.95], "oracle": [0.9, 1]},
+  "seed": 1090,
+  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=看线中位（抬到下限），二星=瞄最近中位", "provisional": true}
+}

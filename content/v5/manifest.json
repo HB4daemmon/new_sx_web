@@ -1,0 +1,21 @@
+{
+  "chapters": [
+    {
+      "id": 1,
+      "name": "第一章·下山",
+      "levels": [
+        "chapter1/c1-01.json",
+        "chapter1/c1-02.json",
+        "chapter1/c1-03.json",
+        "chapter1/c1-04.json",
+        "chapter1/c1-05.json",
+        "chapter1/c1-06.json",
+        "chapter1/c1-07.json",
+        "chapter1/c1-08.json",
+        "chapter1/c1-09.json",
+        "chapter1/c1-10.json",
+        "chapter1/c1-11.json"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+{
+  "id": "c1-07",
+  "chapter": 1,
+  "index": 7,
+  "name": "铜钟镇道",
+  "teach": "障碍",
+  "hint": "立一口铜钟逼妖绕路；妖撞钟，钟鸣震退四周。",
+  "objective": {"type": "protect"},
+  "gate": 6,
+  "turnLimit": 10,
+  "terrain": {
+    "walls": {"L": [[5, 8]], "R": [[5, 8]]},
+    "props": [{"kind": "rock", "c": 1, "r": 8}, {"kind": "rock", "c": 6, "r": 8}]
+  },
+  "initial": [
+    {"kind": "fox", "c": 2.5, "r": 3},
+    {"kind": "fox", "c": 4.5, "r": 3},
+    {"kind": "crow", "c": 1.5, "r": 4.5},
+    {"kind": "crow", "c": 3.5, "r": 4.8},
+    {"kind": "crow", "c": 5.5, "r": 4.5},
+    {"kind": "golem", "c": 3.5, "r": 1.5}
+  ],
+  "spawn": {
+    "table": [
+      {"turn": 1, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 5}]},
+      {
+        "turn": 2,
+        "mons": [{"kind": "crow", "c": 1}, {"kind": "fox", "c": 4}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 3, "mons": [{"kind": "golem", "c": 3}, {"kind": "fox", "c": 5}]},
+      {
+        "turn": 4,
+        "mons": [{"kind": "crow", "c": 2}, {"kind": "fox", "c": 4}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 5, "mons": [{"kind": "fox", "c": 1}, {"kind": "fox", "c": 6}]},
+      {"turn": 6, "mons": [{"kind": "crow", "c": 3}, {"kind": "golem", "c": 4}]},
+      {"turn": 7, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 5}]}
+    ],
+    "gen": {
+      "rate": 1,
+      "base": 3,
+      "growEvery": 4,
+      "maxRow": 5,
+      "weights": [{"kind": "fox", "w": 3}, {"kind": "crow", "w": 2}, {"kind": "golem", "w": 0.6}]
+    }
+  },
+  "items": ["bell", "sword"],
+  "firstItem": "bell",
+  "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
+  "prefill": 3,
+  "seed": 1070,
+  "stars": {"by": "gate", "two": 4, "three": 5, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+}

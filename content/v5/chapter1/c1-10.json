@@ -1,0 +1,34 @@
+{
+  "id": "c1-10",
+  "chapter": 1,
+  "index": 10,
+  "name": "断桥残道",
+  "teach": "混战·地形",
+  "hint": "桥面早有破洞，崖口也多——把妖往洞里、崖外送。",
+  "objective": {"type": "fall", "n": 6},
+  "gate": 8,
+  "turnLimit": 12,
+  "prefill": 3,
+  "slip": 16,
+  "terrain": {
+    "walls": {"L": [[2, 4], [7, 9]], "R": [[3, 5], [8, 10]]},
+    "cells": [
+      {"c": 2, "r": 6, "t": "hole"},
+      {"c": 5, "r": 7, "t": "hole"},
+      {"c": 3, "r": 10, "t": "fire", "ttl": 0}
+    ]
+  },
+  "spawn": {
+    "gen": {
+      "rate": 1,
+      "base": 2,
+      "growEvery": 5,
+      "maxRow": 4,
+      "weights": [{"kind": "crow", "w": 4}, {"kind": "fox", "w": 3}, {"kind": "golem", "w": 0.6, "from": 4}]
+    }
+  },
+  "items": ["cone", "gourd", "sword"],
+  "target": {"nearest": [0.15, 0.9], "oracle": [0.85, 1]},
+  "seed": 1100,
+  "stars": {"by": "throwsLeft", "two": 1, "three": 6, "basis": "三星=看线中位，二星=下限", "provisional": true}
+}
