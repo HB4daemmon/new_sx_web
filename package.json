@@ -57,7 +57,10 @@
     "gen:v5:art": "tools/v5-art/run.sh",
     "build:v5:art": "node scripts/atlas-v5.mjs",
     "test:v5:art": "node --test tests/v5/art*.test.mjs",
-    "v5:content": "node scripts/v5-content.mjs"
+    "v5:content": "node scripts/v5-content.mjs",
+    "build:wxgame:v5": "node scripts/build-wxgame-v5.mjs",
+    "test:wxgame:v5": "node tests/v5/wx-shim.mjs",
+    "test:v5:web": "npm run build:v5 && node tests/v5/e2e-driver.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.8",

@@ -1,10 +1,18 @@
 // V5 共用编译输出。正式游戏放 dist-v5/game/，--game --serve 在 4207 打开。
+// 网页包结构（与 v4b 对齐，部署脚本只依赖 dist-v5/game/ 路径）：
+//   game.js（src/v5/game/web-entry.ts）、preview.js（瞄准预演 Worker）、smoke.js + smoke.html（平台冒烟页）、
+//   atlas/（WebP 图集，render/atlas.ts 读取）、clay/（复用的 v4b 黏土材质/特效/背景图集）、
+//   assets/v4b/clay/*.webp（同一批原图，供网页直接引用）、art/ + art.json（旧版 render/art.ts 的帧表，U 组迁移后可删）、
+//   assets/tap.wav（短音效）、music/（配乐与技能采样，复用 v4b 音频）、chapter.json、字体。
 // 加 --serve 在 PORT（缺省 4205）上提供灰盒页。
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { writeTapSound } from './atlas-v4b.mjs';
+import { CLAY_FRAMES, copyClayAtlas } from './atlas-clay-v5.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -30,6 +38,26 @@ const plugins = missingXinfa ? [{
 await rm('dist-v5', { recursive: true, force: true });
 await mkdir('dist-v5/game', { recursive: true });
 await writeFile('dist-v5/.gitignore', '*\n');
+// 画布版页面：只有全屏 #game（web-mock 会在其后插入 ink 叠加画布）。安全区经 --safe-* 交给 web-mock。
+const canvasHtml = (title, script) => `<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#122b30"><link rel="icon" href="data:,">
+<title>${title}</title>
+<style>
+html,body{margin:0;height:100%;background:#122b30;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0;height:100dvh;height:var(--viewport-height,100dvh);top:var(--viewport-top,0px)}
+*{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:relative;width:100%;height:100%}
+#game{display:block;width:100%;height:100%}
+</style></head>
+<body style="--safe-top: env(safe-area-inset-top, 0px); --safe-right: env(safe-area-inset-right, 0px); --safe-bottom: env(safe-area-inset-bottom, 0px); --safe-left: env(safe-area-inset-left, 0px)">
+<div id="stage"><canvas id="game" aria-label="一掷下山"></canvas></div>
+<script type="module" src="./${script}"></script>
+</body></html>
+`;
+// U 组的 game.ts（startGame）合入后网页入口改为画布版，旧 DOM 页 src/v5/index.html 只在此前沿用。
+const canvasGame = existsSync('src/v5/game/game.ts');
 const json = async name => JSON.parse(await readFile(name, 'utf8'));
 const chapter = (await json('content/v5/manifest.json')).chapters[0];
 const levels = await Promise.all(chapter.levels.map(name => json('content/v5/' + name)));
@@ -62,8 +90,15 @@ if (index) {
 await writeFile('dist-v5/game/art.json', JSON.stringify(frames));
 await Promise.all([
   build({ entryPoints: { dev: 'src/v5/dev/main.ts' }, outdir: 'dist-v5', bundle: true, minify: false, platform: 'browser', target: 'es2022', format: 'esm' }),
-  build({ plugins, entryPoints: { game: 'src/v5/game/main.ts', preview: 'src/v5/game/preview.worker.ts' }, outdir: 'dist-v5/game', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm' }),
-  copyFile('src/v5/index.html', 'dist-v5/game/index.html'),
+  build({ plugins, entryPoints: { game: 'src/v5/game/web-entry.ts', preview: 'src/v5/game/preview.worker.ts', smoke: 'src/v5/platform/smoke-web.ts' }, outdir: 'dist-v5/game', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm' }),
+  canvasGame ? writeFile('dist-v5/game/index.html', canvasHtml('一掷下山', 'game.js')) : copyFile('src/v5/index.html', 'dist-v5/game/index.html'),
+  writeFile('dist-v5/game/smoke.html', canvasHtml('一掷下山 · 平台冒烟', 'smoke.js')),
+  index ? cp(web, 'dist-v5/game/atlas', { recursive: true }) : Promise.resolve(),
+  writeTapSound('dist-v5/game/assets'),
+  copyClayAtlas('dist-v5/game/clay', 'webp'),
+  mkdir('dist-v5/game/assets/v4b/clay', { recursive: true }).then(() => Promise.all(CLAY_FRAMES.map(id =>
+    copyFile(`assets/v4b/clay/${id}.webp`, `dist-v5/game/assets/v4b/clay/${id}.webp`)))),
+  cp('assets/v4b/audio', 'dist-v5/game/music', { recursive: true }),
   copyFile('assets/fonts/zhi-mang-xing-subset.woff2', 'dist-v5/game/brush.woff2'),
   copyFile('assets/fonts/ZhiMangXing-OFL.txt', 'dist-v5/game/ZhiMangXing-OFL.txt'),
   copyFile('src/v5/dev/index.html', 'dist-v5/index.html'),
