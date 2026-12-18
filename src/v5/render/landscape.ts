@@ -1,6 +1,6 @@
 import { mulberry, type GameState } from '../core/index.js';
 import { project } from '../game/battle.js';
-import { box, cream, ink, oval, paper, path, wash, type Pen } from './art.js';
+import { type Atlas, box, ink, oval, paper, path, wash, type Pen } from './art.js';
 
 function pine(g: Pen, x: number, y: number, scale: number) {
   g.save(); g.translate(x, y); g.scale(scale, Math.abs(scale));
@@ -58,31 +58,47 @@ function hills(g: Pen, field: boolean) {
   for (let i = 0; i < 5200; i++) box(g, dice() * 393, dice() * 659, 1, 1, 0, '#41443311');
 }
 
-export const nodes = [[113, 478], [270, 324], [133, 186]];
-export function vista(map: boolean) {
+// 每排三站，沿山路折返。第十二站是章末试炼。
+export const nodes = Array.from({ length: 12 }, (_, i) => {
+  const row = Math.floor(i / 3), col = row % 2 ? 2 - i % 3 : i % 3;
+  return [76 + col * 120, 506 - row * 113 - (col === 1 ? 13 : 0)];
+});
+export function vista(map: boolean, atlas: Atlas) {
   return paper(393, 659, g => {
-    hills(g, false);
+    const sky = atlas.draw(g, 'bg/sky', 0, 0, 393, 659);
+    if (!sky) hills(g, false);
     if (map) {
-      const road = 'M187 680Q241 589 150 551C-52 462 174 405 261 363C388 301 199 263 120 218Q17 147 211 79';
+      const road = 'M-8 557Q27 498 76 506Q196 479 316 506C394 511 394 388 316 393Q196 367 76 393C-5 397 -5 275 76 280Q196 254 316 280C394 285 394 162 316 167Q196 141 76 167';
       path(g, road, null, '#19424b66', 24);
-      path(g, road, null, '#b18a5b', 19);
-      path(g, road, null, '#ffdfa0', 15);
-      g.setLineDash([2, 9]); path(g, road, null, '#bd7c3e', 3); g.setLineDash([]);
+      path(g, road, null, '#ae8049', 18);
+      path(g, road, null, '#ffe2a4', 14);
+      g.setLineDash([2, 8]); path(g, road, null, '#bd7c3e', 3); g.setLineDash([]);
       for (const [x, y] of nodes) {
-        oval(g, x, y + 32, 71, 28, '#20545a'); oval(g, x, y + 23, 72, 28, '#746349');
-        oval(g, x, y + 16, 74, 30, '#668657'); oval(g, x, y + 11, 69, 27, '#a6b762');
-        oval(g, x, y + 9, 54, 23, '#ffdb90');
-        pine(g, x + (x < 190 ? -51 : 54), y + 12, x < 190 ? -0.52 : 0.5);
+        oval(g, x, y + 9, 41, 19, '#415a4b'); oval(g, x, y + 4, 42, 19, '#809451');
+        oval(g, x, y + 1, 38, 17, '#d5c67d');
       }
-      path(g, 'M248 343L280 246L290 201L336 201L376 330Z', wash(g, 201, 340, '#376b61', '#72a79500'));
-      tower(g, 314, 203, 0.75);
+      if (!sky) {
+        pine(g, -9, 244, 0.65); pine(g, 404, 362, -0.72);
+        pine(g, -5, 467, 0.58); tower(g, 338, 96, 0.68);
+      }
     } else {
-      path(g, 'M120 329L274 329L443 684H-50Z', wash(g, 329, 660, '#e8d7ad', '#b28860', '#445053'));
+      const surface = 'M120 329L274 329L443 684H-50Z';
+      path(g, surface, wash(g, 329, 660, '#e8d7ad', '#b28860', '#445053'));
+      if (atlas.has('tile/floor')) {
+        g.save(); g.clip(new Path2D(surface));
+        for (let i = 0; i < 4; i++) {
+          const y = 329 + 48 * i + 6 * i * i, width = 66 + i * 21;
+          for (let c = -3; c < 3; c++) atlas.draw(g, 'tile/floor', 196 + c * width, y, width + 1, 55 + 12 * i);
+        }
+        g.restore();
+      }
       for (let i = 0; i < 9; i++) {
         const y = 329 + i * i * 5, dx = 77 + (y - 329) * 0.48;
         box(g, 196 - dx, y, dx * 2, 3, 1, '#5c544335');
         for (const x of [196 - dx, 196 + dx]) {
-          box(g, x - 11, y - 12, 22, 30, 4, '#735d48'); box(g, x - 12, y - 16, 24, 11, 3, '#e5c486');
+          if (!atlas.draw(g, 'wall/intact', x - 13, y - 18, 26, 35 + 4 * i)) {
+            box(g, x - 11, y - 12, 22, 30, 4, '#735d48'); box(g, x - 12, y - 16, 24, 11, 3, '#e5c486');
+          }
         }
       }
       box(g, 0, 480, 393, 179, 0, wash(g, 480, 659, '#12393c00', '#183d40ad', '#173638'));
@@ -90,33 +106,9 @@ export function vista(map: boolean) {
   });
 }
 
-type Side = 'L' | 'R';
-interface Grid { cols: number; rows: number; t: number[]; ttl: number[] }
-interface Prop { kind: string; x: number; y: number; r: number; ttl: number }
-interface Terrain {
-  grid: Grid;
-  walls: Record<Side, number[]>;
-  hp: number;
-  props: Prop[];
-  ice: { x: number; y: number; r: number }[];
-  gaps?: Record<Side, number[][]>;
-}
-export function terrain(s: GameState): Terrain {
-  if ('grid' in s && 'walls' in s && 'props' in s && s.grid && s.walls && Array.isArray(s.props)) {
-    return {
-      grid: s.grid as Grid, walls: s.walls as Terrain['walls'], props: s.props, ice: [],
-      hp: 'wallHp' in s.tune && typeof s.tune.wallHp === 'number' ? s.tune.wallHp : 4
-    };
-  }
-  const legacy = s as GameState & { rails?: Terrain['gaps']; pillars?: Omit<Prop, 'kind'>[]; ice?: Terrain['ice'] };
-  return {
-    grid: { cols: 8, rows: 14, t: [], ttl: [] }, walls: { L: [], R: [] }, hp: 1, gaps: legacy.rails,
-    props: legacy.pillars?.map(p => ({ ...p, kind: 'rock' })) ?? [], ice: legacy.ice ?? []
-  };
-}
-
-function tile(g: Pen, t: number, x: number, y: number, size: number) {
-  g.save(); g.translate(x, y); g.scale(size / 32, size / 32);
+export const tileNames = ['floor', 'ice', 'hole', 'fire', 'thorn'];
+export function tile(g: Pen, t: number) {
+  g.translate(18, 18);
   if (t === 1) {
     box(g, -16, -14, 32, 28, 4, '#99e0e6'); path(g, 'M-12 3L-2 -10M-12 11L4 -9', null, '#fffdeb', 2);
   } else if (t === 2) {
@@ -130,7 +122,6 @@ function tile(g: Pen, t: number, x: number, y: number, size: number) {
     path(g, 'M-17 6Q-11 -12 1 0T18 -5M-16 -6Q-7 12 17 1', null, '#3e6744', 5);
     path(g, 'M-14 -2L-14 -13L-6 -4M4 4L8 -9L12 4M-2 6L2 15L5 7', '#7f302a');
   }
-  g.restore();
 }
 
 function wall(g: Pen, x: number, y: number, end: number, side: number, cracked: boolean) {
@@ -144,47 +135,61 @@ function wall(g: Pen, x: number, y: number, end: number, side: number, cracked: 
   g.restore();
 }
 
-export function bridge(s: GameState, terrain: Terrain) {
-  const { grid, gaps, walls, hp, ice } = terrain;
+export function intactHp(s: GameState) {
+  const walls = 'walls' in s.level ? s.level.walls : undefined;
+  return walls && typeof walls === 'object' && 'hp' in walls && typeof walls.hp === 'number' ? walls.hp : s.tune.wallHp;
+}
+
+export function bridge(s: GameState, atlas: Atlas) {
+  const { grid, walls } = s;
   const { x0, x1, y0, y1 } = s.bridge;
   const w = (x1 - x0) / grid.cols, h = (y1 - y0) / grid.rows;
   const pt = (x: number, y: number) => { const p = project(x, y); return p.x + ' ' + p.y; };
   return paper(393, 659, g => {
-    hills(g, true);
+    if (!atlas.draw(g, 'bg/sky', 0, 0, 393, 659)) hills(g, true);
     const dice = mulberry(45);
     path(g, `M${pt(x0 - 5, y0)}L${pt(x1 + 5, y0)}L${pt(x1 + 5, y1 + 80)}L${pt(x0 - 5, y1 + 80)}Z`, '#746657');
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
       const x = x0 + c * w, y = y0 + r * h;
       const a = project(x + w / 2, y + h / 2);
+      const tl = project(x, y), br = project(x + w, y + h);
+      g.save();
+      g.transform(1, 0, (project(x + w / 2, y + h).x - project(x + w / 2, y).x) / (br.y - tl.y), 1, a.x, a.y);
+      const width = project(x + w, y + h).x - project(x, y + h).x + 0.6;
+      const painted = atlas.draw(g, 'tile/floor', -width / 2, (tl.y - br.y) / 2 - 0.3, width, br.y - tl.y + 0.6);
+      g.restore();
+      if (painted) continue;
       const d = `M${pt(x + 1, y)}L${pt(x + w - 1, y)}L${pt(x + w, y + h - 2)}L${pt(x + 0.5, y + h - 2)}Z`;
       path(g, d, ['#e4d6b6', '#e9dcbe', '#e5d9bd', '#dfd0b1'][Math.floor(dice() * 4)], '#c3b18e', 0.85);
       path(g, `M${pt(x + 1, y + 1)}L${pt(x + w - 2, y + 1)}`, null, '#fff6d777', 2);
       for (let n = 0; n < 5; n++) oval(g, a.x + dice() * 20 - 10, a.y + dice() * 20 - 10, 0.6 + dice() * 2, 0.7, '#77624017');
-      const i = r * grid.cols + c;
-      if (grid.t[i]) tile(g, grid.t[i], a.x, a.y, Math.min(w, h));
     }
-    for (const z of ice) { const p = project(z.x, z.y); oval(g, p.x, p.y, z.r, z.r * 0.9, '#7ddbea88'); }
     for (const side of ['L', 'R'] as const) {
       const dir = side === 'L' ? -1 : 1, x = dir === 1 ? x1 : x0;
-      // 旧版缺口是连续区间，切段时保留真实边界。
-      const bounds = Array.from({ length: grid.rows + 1 }, (_, r) => y0 + r * h);
-      if (gaps) bounds.push(...gaps[side].flat());
-      bounds.sort((a, b) => a - b);
-      for (let i = 1; i < bounds.length; i++) {
-        const y = bounds[i - 1], end = bounds[i], mid = (y + end) / 2;
-        const value = gaps ? (gaps[side].some(([a, b]) => mid >= a && mid <= b) ? 0 : 1) : walls[side][Math.floor((mid - y0) / h)];
-        if (value > 0 && end - y > 1) wall(g, x, y, end, dir, value < hp);
-        else if (value <= 0 && end - y >= 14) {
-          const p = project(x, mid);
-          g.save(); g.translate(p.x + dir * 12, p.y); g.scale(dir, 1);
-          path(g, 'M-4 -5L2 0L-4 5M2 -5L8 0L2 5', null, '#fff2c8c9', 2); g.restore();
+      for (let i = 0; i < grid.rows; i++) {
+        const y = y0 + i * h, value = walls[side][i];
+        const name = value <= 0 ? 'broken' : value < intactHp(s) ? 'cracked' : 'intact';
+        const p = project(x, y + h / 2);
+        g.save(); g.translate(p.x, p.y); g.scale(-dir, 1);
+        if (value <= 0) g.globalAlpha = 0.65;
+        const painted = atlas.draw(g, 'wall/' + name, value <= 0 ? -13 : -19, -h * 0.7, value <= 0 ? 15 : 22, h * 1.15);
+        g.restore();
+        if (!painted && value > 0) wall(g, x, y, y + h, dir, name === 'cracked');
+        if (value <= 0) {
+          g.save(); g.translate(p.x + dir * (painted ? 25 : 12), p.y); g.scale(dir, 1);
+          const chevron = 'M-4 -5L2 0L-4 5M2 -5L8 0L2 5';
+          path(g, chevron, null, '#61382599', 4);
+          path(g, chevron, null, '#fff4cd', 2); g.restore();
         }
       }
     }
     const line = project(x0, y1).y;
     box(g, 35, line, 323, 62, 4, wash(g, line, line + 62, '#a23822', '#e9b661', '#ac6133'));
     box(g, 35, line + 4, 323, 42, 0, '#e4c08b');
-    for (const x of [55, 338]) {
+    if (atlas.has('gate')) {
+      atlas.draw(g, 'gate', 236, line - 10, 105, 70);
+      oval(g, 106, 556, 24, 8, '#713c2a55');
+    } else for (const x of [55, 338]) {
       box(g, x - 12, line - 6, 24, 61, 4, '#8a291e'); box(g, x - 6, line, 6, 50, 3, '#c44725');
       box(g, x - 14, line + 32, 28, 8, 2, '#e9ab4a');
       g.save(); g.translate(x, line);
