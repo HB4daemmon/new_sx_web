@@ -48,7 +48,8 @@
     "build:v5": "node scripts/build-v5.mjs",
     "dev:v5": "node scripts/build-v5.mjs --serve",
     "test:v5": "npm run build:v5 && node --test tests/v5/*.test.mjs",
-    "sim:v5": "npm run build:v5 && node tests/v5/exp.mjs"
+    "sim:v5": "npm run build:v5 && node tests/v5/exp.mjs",
+    "test:v5:meta": "npm run build:v5 && node --test tests/v5/meta*.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.8",
