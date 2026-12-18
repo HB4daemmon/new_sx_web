@@ -62,7 +62,7 @@ if (index) {
 await writeFile('dist-v5/game/art.json', JSON.stringify(frames));
 await Promise.all([
   build({ entryPoints: { dev: 'src/v5/dev/main.ts' }, outdir: 'dist-v5', bundle: true, minify: false, platform: 'browser', target: 'es2022', format: 'esm' }),
-  build({ plugins, entryPoints: ['src/v5/game/main.ts'], outfile: 'dist-v5/game/game.js', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm' }),
+  build({ plugins, entryPoints: { game: 'src/v5/game/main.ts', preview: 'src/v5/game/preview.worker.ts' }, outdir: 'dist-v5/game', bundle: true, minify: true, platform: 'browser', target: 'es2022', format: 'esm' }),
   copyFile('src/v5/index.html', 'dist-v5/game/index.html'),
   copyFile('assets/fonts/zhi-mang-xing-subset.woff2', 'dist-v5/game/brush.woff2'),
   copyFile('assets/fonts/ZhiMangXing-OFL.txt', 'dist-v5/game/ZhiMangXing-OFL.txt'),

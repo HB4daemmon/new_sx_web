@@ -230,12 +230,17 @@ export class Atlas {
       if (type === 'mon') pawn(g, id);
       else if (type === 'item' || type === 'prop') relic(g, id);
       else if (type === 'hero') hero(g);
-      else if (type === 'shadow') oval(g, 48, 48, 36, 22, '#31201455');
+      else if (type === 'shadow') {
+        oval(g, 48, 48, 39, 15, '#3a211421');
+        oval(g, 48, 48, 34, 13, '#3a211438');
+        oval(g, 47, 47, 27, 11, '#32191165');
+      }
       else if (type === 'earth') {
         for (const [x, y, r] of [[47,47,32], [19,56,12], [74,58,14], [33,63,12]]) {
           clay(g, x, y, r, r * 0.65, ['#edc580', '#b4733d', '#67352c']);
         }
       } else if (type === 'leaf') path(g, 'M5 50Q36 4 90 33Q67 77 5 50', '#c95124');
+      else if (name === 'chip/shield') path(g, 'M8 19L51 4L39 43L68 39L36 91L15 61Z', '#ffffff', '#e4b265', 6);
       else if (type === 'chip') path(g, 'M14 50L40 6L77 20L88 65L48 78Z', palette[id]?.[1] ?? (id === 'fire' ? '#e9691c' : id === 'thorn' ? '#5d8835' : '#947758'));
     }, type === 'mon' || type === 'item' ? 3 : 2);
     this.textures.set(name, frame);

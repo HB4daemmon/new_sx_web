@@ -1,29 +1,81 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../../build/v5/core/index.js';
-import { Battle, flight, Gesture, project } from '../../build/v5/game/battle.js';
+import { Battle, flight, Gesture, project, rowHeight, unproject } from '../../build/v5/game/battle.js';
+import { fullLine, quickLine, shields } from '../../build/v5/game/aim.js';
 
 const config = { level: C.LEVELS.first, seed: 1 };
 
-test('软吸预览不污染实战，拖回、下滑取消和点妖切位', () => {
+test('透视与反投影互逆，任意起手点都能对准桥面坐标', () => {
   const s = C.createGame(config);
-  const hash = C.hashState(s);
+  const start = project(C.LAUNCH.x, C.LAUNCH.y);
+  let last = 0;
+  for (let r = 0; r < s.grid.rows; r++) {
+    const y = C.cy(s, r), height = rowHeight(y, s.grid.ch);
+    assert.ok(height > last);
+    last = height;
+    for (let c = 0; c < s.grid.cols; c++) {
+      const x = C.cx(s, c), p = project(x, y), q = unproject(p.x, p.y);
+      assert.ok(Math.hypot(q.x - x, q.y - y) < 1e-9);
+      const g = new Gesture(1, { x: 164, y: 471 });
+      g.move({ x: g.start.x + p.x - start.x, y: g.start.y + p.y - start.y });
+      assert.ok(Math.abs(g.release(s) - C.clampAngle(C.angleTo(x, y))) < 1e-9);
+    }
+  }
+});
+
+test('一帧只处理最新位置，停稳 80ms 请求一次完整预演，启用软吸后按展示角出手', () => {
+  const s = C.createGame(config), hash = C.hashState(s);
   const g = new Gesture(1, { x: 180, y: 450 });
-  g.move(s, { x: 180, y: 350 }, false, 0);
-  assert.equal(g.line.angle, C.assist(s, C.currentItem(s), 0, 2));
-  g.move(s, { x: 180, y: 448 }, false, 50);
-  assert.equal(g.release(), undefined);
-  g.move(s, { x: 190, y: 330 }, false, 120);
-  g.move(s, { x: 190, y: 490 }, false, 150);
+  const calls = [];
+  const frame = time => g.frame(s, time, false, true, request => calls.push(request));
+  g.move({ x: 170, y: 330 }); g.move({ x: 180, y: 350 });
+  assert.equal(g.line, undefined);
+  frame(0);
+  assert.equal(g.line.angle, 0);
+  frame(79);
+  assert.equal(calls.length, 0);
+  frame(80); frame(100);
+  assert.equal(calls.length, 1);
+  g.line = fullLine(calls[0]);
+  assert.equal(g.release(s), C.assist(s, C.currentItem(s), 0, 2));
+  g.move({ x: 180, y: 448 });
+  assert.equal(g.release(s), undefined);
+  g.move({ x: 190, y: 330 }); frame(120);
+  g.move({ x: 190, y: 490 }); frame(150);
   assert.equal(g.cancel, true);
-  assert.equal(g.release(), undefined);
+  assert.equal(g.release(s), undefined);
   const m = s.mons[0], p = project(m.x, m.y);
   const tap = new Gesture(2, p, m.id);
   for (const side of [-1, 0, 1]) {
-    tap.move(s, { x: p.x + side * 32, y: p.y }, false, 180);
-    assert.equal(tap.release(), C.tapAngles(s, C.currentItem(s), m.id)[side + 1].angle);
+    tap.move({ x: p.x + side * 32, y: p.y });
+    assert.equal(tap.release(s), C.tapAngles(s, C.currentItem(s), m.id)[side + 1].angle);
   }
   assert.equal(C.hashState(s), hash);
+});
+
+test('轻器被挡、借鸦碎石皮和重器破王甲的预演与播放一致', () => {
+  for (const [item, kind, crow, broken] of [
+    ['gourd', 'golem', false, false], ['sword', 'boss', false, false],
+    ['gourd', 'golem', true, true], ['axe', 'boss', false, true],
+  ]) {
+    const s = board([item], [{ kind, c: 3.5, r: 5 }, ...(crow ? [{ kind: 'crow', c: 3.5, r: 8 }] : [])]);
+    const count = shields(s.mons[0]), hash = C.hashState(s);
+    const short = quickLine(s, 0), line = fullLine({ state: s, raw: 0, ult: false, tap: false, snap: false });
+    assert.equal(short.hitId, line.hitId);
+    assert.deepEqual(line.brokenShields, broken ? [s.mons[0].id] : []);
+    assert.equal(C.hashState(s), hash);
+    const b = new Battle(s), effects = new Set();
+    b.fire(0, false);
+    for (let i = 0; i < 150 && b.busy; i++) {
+      b.tick(1 / 60);
+      for (const f of b.effects) effects.add(f.event);
+    }
+    const kinds = Array.from(effects, f => f.k);
+    assert.equal(kinds.includes('blocked'), !broken);
+    assert.equal(kinds.filter(k => k === 'armor').length, count - shields(s.mons[0]));
+    assert.equal(count > shields(s.mons[0]), broken);
+  }
 });
 
 test('30、60、144 Hz 与抖帧下的固定步长、快进、回合推进和即时结算一致', () => {

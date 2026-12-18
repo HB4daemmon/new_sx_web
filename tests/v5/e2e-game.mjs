@@ -4,6 +4,8 @@ import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createProfile, encodeProfile, PROFILE_KEY, decodeProfile } from '../../build/v5/meta/profile.js';
+import { project } from '../../build/v5/game/battle.js';
+import { LAUNCH } from '../../build/v5/core/index.js';
 import { ARTIFACT_IDS } from '../../build/v5/meta/catalog.js';
 const local = '/tmp/v4check/node_modules/playwright';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || (existsSync(local) ? local : 'playwright'));
@@ -24,7 +26,9 @@ try {
   const status = async () => (await page.locator('main').getAttribute('data-status')).split('/');
   const drag = async dx => {
     await page.mouse.move(196, 507); await page.mouse.down();
-    await page.mouse.move(196 + dx, 375, { steps: 4 });
+    // 夹具指定的是桥面向量。把它投影成手势，再在真实画布上拖动。
+    const start = project(LAUNCH.x, LAUNCH.y), end = project(LAUNCH.x + dx, LAUNCH.y - 132);
+    await page.mouse.move(196 + end.x - start.x, 507 + end.y - start.y, { steps: 4 });
     await page.waitForTimeout(70);
   };
   const play = async (n, dx, capture = false) => {
@@ -70,6 +74,16 @@ try {
   assert.equal((await status())[5], 'win');
   await click('continue'); await wait('prepare/3'); await shot('09-loadout');
   await launch(3); await shot('10-third');
+  assert.match(await page.textContent('#hint'), /鸦.*石傀.*破甲/);
+  await drag(26);
+  await wait('/armor');
+  await shot('10b-armor');
+  await page.mouse.move(196, 557); await page.mouse.up();
+  assert.equal((await status())[3], '0');
+  await click('pause');
+  assert.equal(await page.getAttribute('#snap', 'aria-pressed'), 'false');
+  await click('snap'); assert.equal(await page.getAttribute('#snap', 'aria-pressed'), 'true');
+  await click('snap'); await click('resume');
   if (await page.isEnabled('#swap')) {
     const item = await page.textContent('#item');
     await click('swap'); assert.notEqual(await page.textContent('#item'), item);
@@ -77,7 +91,9 @@ try {
   await click('pause'); await click('mode'); await click('resume');
   await leave();
   await click('level-1'); await launch(1);
-  await page.mouse.move(163, 296); await page.mouse.down(); await page.mouse.move(190, 296);
+  const crow = project(158, 298);
+  await page.mouse.move(crow.x, crow.y); await page.mouse.down(); await page.mouse.move(crow.x + 27, crow.y);
+  await page.waitForFunction(() => document.querySelector('#hint').textContent.includes('右切'));
   assert.match(await page.textContent('#hint'), /右切/);
   await page.mouse.move(190, 410); await page.mouse.up();
   await click('pause'); await click('mode'); await click('exit');

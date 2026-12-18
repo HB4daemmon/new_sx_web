@@ -12,7 +12,7 @@ body{margin:0;background:#122b30;color:#fff2ce;font:15px system-ui,"PingFang SC"
 #safe{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;place-items:center}
 main{width:393px;height:659px;position:absolute;overflow:hidden;isolation:isolate;background:#295158;box-shadow:0 0 60px #0005}
 canvas,#ui,.sheet,.veil{position:absolute;inset:0;width:100%;height:100%}
-#ui{pointer-events:none;text-align:center}
+#ink,#ui{pointer-events:none;text-align:center}
 button,.veil{pointer-events:auto}
 button{cursor:pointer;color:inherit;border:0;font:inherit;position:relative;background:none;padding:0;font-weight:700}
 button:active:enabled{translate:0 2px}
@@ -77,6 +77,7 @@ footer{position:absolute;bottom:0;left:0;width:100%;height:83px;display:flex;ali
 .sheet h2{font-size:45px;color:#9d361f}
 .sheet p{padding:12px 3px 4px}
 .sheet button{display:block;margin:17px auto 0}
+#snap[hidden]{display:none}
 .sheet .link{height:34px;margin:10px auto -8px;color:#385651}
 .stats{margin:20px 5px 10px;display:flex;justify-content:space-around;border-block:1px solid #ae804c80;padding:12px 0}
 .stats b{display:block;font:bold 29px Georgia;color:#9d361f}
@@ -109,7 +110,7 @@ footer{position:absolute;bottom:0;left:0;width:100%;height:83px;display:flex;ali
 </style>
 </head>
 <body>
-<div id="safe"><main><canvas aria-label="石桥战场"></canvas><div id="ui"><p class="sub">正在上山…</p></div></main></div>
+<div id="safe"><main><canvas aria-label="石桥战场"></canvas><canvas id="ink" aria-hidden="true"></canvas><div id="ui"><p class="sub">正在上山…</p></div></main></div>
 <script type="module" src="./game.js"></script>
 </body>
 </html>

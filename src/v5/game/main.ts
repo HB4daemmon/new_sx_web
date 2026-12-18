@@ -5,7 +5,8 @@ import {
   type PlayConfig, type TrialRun,
 } from '../meta/index.js';
 import { View } from '../render/view.js';
-import { Battle, Gesture, project, type Mode } from './battle.js';
+import { Battle, depth, Gesture, unproject, type Mode } from './battle.js';
+import type { AimRequest, Line } from './aim.js';
 import { campaign, goal, startGame, type ChapterSource } from './chapter.js';
 import { el, menus, rewards, stars, type Scene } from './menus.js';
 
@@ -27,10 +28,25 @@ async function start() {
   function save() { unsaved = loaded.readOnly || !saveProfile(storage, profile); }
 
   let scene: Scene = 'title', stage = 0, time = 0, mode: Mode = profile.settings.aim === 'B' ? 'tap' : 'drag';
+  // 旧存档的 A+2 是自动写入的默认值。新开关只在玩家主动开启后生效。
+  const snapKey = 'v5.aim.snap';
+  let snap = false;
+  try { snap = storage.get(snapKey) === '1'; } catch { /* 本次使用默认设置 */ }
   let game = new Battle(createGame({ level: book[chapter.levels[0]], seed: 1 }));
   let armed = false, gesture: Gesture | undefined;
   let trial: TrialRun | undefined, daily: DailyChallenge | undefined;
   let config: PlayConfig;
+  const worker = new Worker(new URL('./preview.js', import.meta.url), { type: 'module' });
+  let sequence = 0, pending: Line | undefined, refined: Line | undefined;
+  function request(q: AimRequest, line: Line) {
+    pending = line;
+    refined = undefined;
+    worker.postMessage({ ...q, id: ++sequence });
+  }
+  worker.onmessage = ({ data }: MessageEvent<{ id: number; line: Line }>) => {
+    // 丢弃已改向、松手、暂停或换关的结果。
+    if (data.id === sequence && gesture && gesture.line === pending) refined = data.line;
+  };
   const menu = menus(profile, data, view.atlas, show, save, map);
   const fit = () => { main.style.transform = 'scale(' + Math.min(safe.clientWidth / W, safe.clientHeight / H) + ')'; };
   new ResizeObserver(fit).observe(safe);
@@ -141,6 +157,7 @@ async function start() {
     else if (gesture?.target != null) h.textContent = ['左切', '正撞', '右切'][gesture.cut + 1] + '\n下滑取消';
     else if (gesture) h.textContent = '松手掷出\n下滑取消';
     else if (armed) h.textContent = GONGFA[game.state.gongfa].ultDesc;
+    else if (!game.state.throws && game.state.level.id === 'c1-03') h.textContent = '用乌鸦撞石傀，能破甲';
     else if (game.state.throws || trial || daily || stage > 0) h.textContent = '';
     else h.textContent = mode === 'tap' && game.state.mons.some(m => !m.under) ? '按住妖怪，左右滑动选碰点' : '向上拖动瞄准，松手掷出';
   }
@@ -152,11 +169,23 @@ async function start() {
       ${trial?.xinfa.length ? '<p>心法 · ' + trialView(trial).xinfa.map(x => x.name).join('、') + '</p>' : ''}
       <button class="action" id="resume">继续</button>
       <button class="plain" id="mode"></button>
+      <button class="plain" id="snap"></button>
       ${trial ? '' : '<button class="plain" id="restart">重新挑战</button>'}
       <button class="link" id="exit">${trial ? '放弃试炼' : '回到地图'}</button></div></div>`);
-    const update = () => { el('mode').textContent = mode === 'tap' ? '切换为拖动瞄准' : '切换为点妖选位'; };
+    const update = () => {
+      el('mode').textContent = mode === 'tap' ? '切换为拖动瞄准' : '切换为点妖选位';
+      el('snap').textContent = '拖动软吸附 · ' + (snap ? '开' : '关');
+      el('snap').setAttribute('aria-pressed', String(snap));
+      el('snap').hidden = mode === 'tap';
+    };
+    el('snap').onclick = () => {
+      snap = !snap;
+      try { storage.set(snapKey, snap ? '1' : '0'); } catch { unsaved = true; }
+      profile.settings.aim = snap ? 'A+2' : 'A';
+      save(); update();
+    };
     update();
-    el('mode').onclick = () => { mode = mode === 'tap' ? 'drag' : 'tap'; profile.settings.aim = mode === 'tap' ? 'B' : 'A+2'; save(); update(); };
+    el('mode').onclick = () => { mode = mode === 'tap' ? 'drag' : 'tap'; profile.settings.aim = mode === 'tap' ? 'B' : snap ? 'A+2' : 'A'; save(); update(); };
     el('resume').onclick = play;
     if (!trial) el('restart').onclick = () => enter(config);
     el('exit').onclick = () => {
@@ -223,37 +252,38 @@ async function start() {
     if (next !== map) el('exit').onclick = map;
   }
 
+  let rect: DOMRect;
   const pos = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
+    const r = rect;
     return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
   };
   canvas.onpointerdown = e => {
+    rect = canvas.getBoundingClientRect();
     const p = pos(e);
     if (scene !== 'play' || e.button !== 0 || game.busy || gesture || p.y < 65 || p.y > 573) return;
     let id: number | undefined;
     if (mode === 'tap') {
-      let best = 12;
+      const q = unproject(p.x, p.y + 7);
+      let best = 13;
       for (const m of game.state.mons) {
         if (m.under) continue;
-        const q = project(m.x, m.y);
-        const d = Math.hypot(q.x - p.x, q.y - 7 - p.y) - m.r;
+        const d = Math.hypot(q.x - m.x, q.y - m.y) * depth(m.y) - 0.4 * game.state.grid.cw * depth(m.y);
         if (d < best) { id = m.id; best = d; }
       }
       if (id == null && game.state.mons.some(m => !m.under)) return;
     }
     gesture = new Gesture(e.pointerId, p, id);
-    gesture.move(game.state, p, armed, e.timeStamp);
     canvas.setPointerCapture(e.pointerId);
     sync();
   };
   canvas.onpointermove = e => {
     if (gesture?.pointer !== e.pointerId) return;
-    gesture.move(game.state, pos(e), armed, e.timeStamp);
-    hint();
+    gesture.move(pos(e));
   };
   canvas.onpointerup = e => {
     if (gesture?.pointer !== e.pointerId) return;
-    const angle = gesture.release();
+    gesture.move(pos(e));
+    const angle = gesture.release(game.state);
     gesture = undefined;
     if (angle != null) { game.fire(angle, armed); armed = false; }
     sync();
@@ -264,6 +294,14 @@ async function start() {
   document.onvisibilitychange = () => { if (document.hidden && scene === 'play') pause(); };
   return view.init(canvas, dt => {
     if (scene === 'play') {
+      if (gesture) {
+        const { cancel, cut } = gesture;
+        gesture.frame(game.state, performance.now(), armed, snap, request);
+        // 同一帧展示吸附角并允许按它出手，避免松手瞬间被未显示的预演改向。
+        if (refined && gesture.line === pending) gesture.line = refined;
+        refined = undefined;
+        if (cancel !== gesture.cancel || cut !== gesture.cut) hint();
+      }
       const busy = game.busy, walking = game.walking;
       game.tick(Math.min(0.25, dt));
       if (busy && !game.busy && game.state.result !== 'play') {
@@ -277,7 +315,7 @@ async function start() {
     if (scene === 'result' || scene === 'draft') game.tick(dt);
     if (scene !== 'pause') time += dt;
     view.draw(scene, time, game, gesture);
-    const status = [scene, trial ? trial.stage + 1 : daily ? 0 : stage + 1, game.busy ? 'busy' : 'ready', game.state.throws, game.state.falls, game.state.result, gesture?.line?.fate ?? ''].join('/');
+    const status = [scene, trial ? trial.stage + 1 : daily ? 0 : stage + 1, game.busy ? 'busy' : 'ready', game.state.throws, game.state.falls, game.state.result, gesture?.line?.fate ?? '', gesture?.line?.brokenShields?.length ? 'armor' : ''].join('/');
     if (main.dataset.status !== status) main.dataset.status = status;
   }).then(title);
 }
