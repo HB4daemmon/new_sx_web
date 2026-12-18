@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>一掷下山</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Brush;src:url(./brush.woff2) format('woff2');font-display:swap}
+*{box-sizing:border-box;touch-action:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#122b30;color:#fff2ce;font:15px system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow:hidden}
+#safe{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);display:grid;place-items:center}
+main{width:393px;height:659px;position:absolute;overflow:hidden;isolation:isolate;background:#295158;box-shadow:0 0 60px #0005}
+canvas,#ui,.sheet,.veil{position:absolute;inset:0;width:100%;height:100%}
+#ui{pointer-events:none;text-align:center}
+button,.veil{pointer-events:auto}
+button{cursor:pointer;color:inherit;border:0;font:inherit;position:relative;background:none;padding:0;font-weight:700}
+button:active:enabled{translate:0 2px}
+button:focus-visible{outline:3px solid #fff}
+button:disabled{cursor:default}
+h1,h2,p{margin:0}
+h1,h2,.brush{font:normal 44px/1.1 Brush,serif}
+h1{position:absolute;top:83px;width:100%;font-size:91px;transform:rotate(-6deg);color:#153c3b;text-shadow:1px 3px #ffecb0,2px 5px #ffedbe}
+h1 span{display:inline-block;margin:0 -5px}
+h1 span:nth-child(2){font-size:111px;transform:translateY(9px)}
+h1 span:last-child{transform:translateY(10px) rotate(6deg)}
+.seal{position:absolute;right:26px;top:174px;transform:rotate(7deg);background:#b43721;font:bold 13px/1.1 serif;border:2px solid #fff0c3;outline:2px solid #b43721;border-radius:4px;padding:4px 2px;writing-mode:vertical-rl;letter-spacing:2px}
+.action,.plain{border-radius:32px;min-width:185px;height:54px;box-shadow:inset 0 2px #ffdb90,0 5px #782819,0 7px 9px #29150352;color:#fff6d1;background:linear-gradient(#eb6835,#be341c);border:2px solid #f7c56d;letter-spacing:3px;font-size:20px;text-shadow:0 1px #792b17}
+.action:before{content:'';position:absolute;inset:4px;border:1px solid #ffc87370;border-radius:28px}
+.plain{box-shadow:inset 0 2px #6d9780,0 4px #102e31;background:#28534d;font-size:17px;letter-spacing:1px}
+.begin{position:absolute;bottom:78px;left:86px;width:221px;height:63px;font:34px Brush}
+.begin:after{content:"";width:8px;height:8px;border:solid #ffda91;border-width:2px 2px 0 0;display:inline-block;transform:rotate(45deg);vertical-align:6px;margin-left:6px}
+.sub{position:absolute;bottom:30px;width:100%;font-weight:600;text-shadow:0 2px 4px #132d30;letter-spacing:3px}
+.round{height:43px;width:43px;border-radius:50%;color:#ffe5ad;background:#244d49;border:2px solid #ebbd78;box-shadow:0 3px #15332f;font-size:24px;display:grid;place-content:center}
+.back{position:absolute;left:15px;top:17px;z-index:2}
+.map-title{position:absolute;top:20px;left:85px;width:223px;padding:7px 0;border:2px solid #e3bc77;border-radius:13px;background:linear-gradient(#285a51,#1d3e3e);box-shadow:0 5px 0 #132f32}
+.map-title h2{font-size:38px}
+.map-title p{font-size:12px;letter-spacing:5px;color:#ffdc8b}
+.stop{position:absolute;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:7px}
+.stop b{width:62px;height:62px;border-radius:50%;border:3px solid #ffe5a0;background:linear-gradient(#45786a,#1a4241);box-shadow:0 5px #0e2b32,inset 0 0 0 3px #ffffff25;font:bold 28px/56px Georgia}
+.stop.current b{background:linear-gradient(#f47937,#ae2f19);box-shadow:0 5px #833220,inset 0 0 0 3px #ffffff25}
+.stop span{white-space:nowrap;background:#193b3c;border:1px solid #f4cc87;padding:5px 16px;border-radius:20px;font-size:16px}
+.map-foot{position:absolute;bottom:19px;left:0;width:100%;background:#143737d9;padding:11px;color:#ffe4ab;letter-spacing:2px}
+header{position:absolute;inset:0 0 auto;height:65px;background:linear-gradient(#2e5853,#15373b);border-bottom:3px solid #d8a25a;display:flex;gap:12px;align-items:center;padding:0 12px;box-shadow:0 4px 0 #36312440;text-align:left}
+header .round{font-size:15px;font-weight:900;letter-spacing:2px}
+.stage{width:110px}
+.stage strong{font-size:16px}
+header small{display:block;color:#efcc8c;font-size:12px;padding-top:2px}
+.gate{width:114px;border-left:1px solid #efd69455;padding-left:12px;font-size:14px}
+.gate b{color:#ffda90}
+.bar{display:block;background:#0d2b2d;border-radius:8px;height:10px;margin-top:5px;padding:2px}
+.bar i{display:block;background:linear-gradient(#ff9461,#eb5637);height:100%;border-radius:5px}
+.count{display:flex;align-items:center;gap:6px}
+.count b{font:700 26px Georgia;color:#ffdd8a}
+footer{position:absolute;bottom:0;left:0;width:100%;height:83px;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
+#swap{width:113px;height:64px;padding-left:51px;font-size:13px;border:1px solid #d6bd854f;border-radius:15px}
+#swap span,footer small{display:block;color:#f1c77f;font-size:12px;margin-bottom:2px}
+#swap:disabled span{color:#d2d8ca}
+.relic{min-width:113px}
+.relic strong{font-size:19px;letter-spacing:1px}
+#ult{width:90px;height:56px;min-width:0;font-size:19px;letter-spacing:2px;border-radius:19px}
+#ult small{margin:0;font-size:11px;color:#ffe3a9;letter-spacing:1px}
+#ult:disabled{filter:saturate(.25)}
+#ult[aria-pressed=true]{background:#f39b35;color:#412a19;text-shadow:none}
+#hint,#combo{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;background:#123734e8;border:1px solid #f6ce89;padding:8px 17px;border-radius:20px;font-size:15px;bottom:204px;box-shadow:0 2px 3px #40322646}
+#hint:empty,#combo:empty{display:none}
+#hint.aiming{bottom:19px;left:54%;white-space:pre-line;line-height:23px;color:#ffe2a0;border:0;box-shadow:none;background:none;padding:0}
+#combo{bottom:174px;font:30px Brush;color:#ffda88}
+.veil{background:#0b222a99;display:grid;place-items:center}
+.sheet{position:relative;inset:auto;width:320px;height:auto;padding:29px 14px 31px;border:3px solid #ddb26b;border-radius:24px;background:linear-gradient(#fff1ca,#edcd97);box-shadow:0 6px #765032,inset 0 0 0 4px #fff0bd;color:#203c3c}
+.sheet h2{font-size:45px;color:#9d361f}
+.sheet p{padding:12px 3px 4px}
+.sheet button{display:block;margin:17px auto 0}
+.sheet .link{height:34px;margin:10px auto -8px;color:#385651}
+.stats{margin:20px 5px 10px;display:flex;justify-content:space-around;border-block:1px solid #ae804c80;padding:12px 0}
+.stats b{display:block;font:bold 29px Georgia;color:#9d361f}
+#draft button{width:255px;height:auto;padding:12px 8px;border-radius:16px}
+#draft small{display:block;font-size:13px;font-weight:400;letter-spacing:0;margin-top:4px}
+</style>
+</head>
+<body>
+<div id="safe"><main><canvas aria-label="石桥战场"></canvas><div id="ui"><p class="sub">正在上山…</p></div></main></div>
+<script type="module" src="./game.js"></script>
+</body>
+</html>

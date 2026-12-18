@@ -46,6 +46,8 @@
     "test:v4b:save": "node tests/v4b/e2e-save.mjs",
     "test:v4b:screens": "node tests/v4b/e2e-screens.mjs",
     "build:v5": "node scripts/build-v5.mjs",
+    "dev:v5:game": "node scripts/build-v5.mjs --game --serve",
+    "test:v5:game": "node tests/v5/e2e-game.mjs",
     "dev:v5": "node scripts/build-v5.mjs --serve",
     "test:v5": "npm run build:v5 && node --test tests/v5/*.test.mjs",
     "sim:v5": "npm run build:v5 && node tests/v5/exp.mjs",
