@@ -1,0 +1,37 @@
+{
+  "id": "c1-02",
+  "chapter": 1,
+  "index": 2,
+  "name": "飞剑穿林",
+  "teach": "穿透",
+  "hint": "飞剑一路穿过，排成一线的蝙蝠一剑全落。",
+  "objective": {"type": "protect"},
+  "gate": 6,
+  "turnLimit": 9,
+  "terrain": {"walls": {"L": [[5, 8]], "R": [[5, 8]]}},
+  "initial": [
+    {"kind": "crow", "c": 3.5, "r": 6},
+    {"kind": "crow", "c": 3.5, "r": 4.8},
+    {"kind": "crow", "c": 3.5, "r": 3.6},
+    {"kind": "crow", "c": 2.3, "r": 6.4},
+    {"kind": "crow", "c": 1.9, "r": 5.2},
+    {"kind": "crow", "c": 1.5, "r": 4},
+    {"kind": "crow", "c": 4.7, "r": 6.4},
+    {"kind": "crow", "c": 5.1, "r": 5.2},
+    {"kind": "crow", "c": 5.5, "r": 4}
+  ],
+  "spawn": {
+    "gen": {
+      "rate": 1,
+      "base": 2,
+      "growEvery": 4,
+      "maxRow": 4,
+      "weights": [{"kind": "crow", "w": 4}, {"kind": "bat", "w": 1}, {"kind": "fox", "w": 1, "from": 3}]
+    }
+  },
+  "items": ["sword"],
+  "target": {"nearest": [0.85, 1], "oracle": [0.95, 1]},
+  "prefill": 2,
+  "seed": 1020,
+  "stars": {"by": "gate", "two": 5, "three": 6, "basis": "三星=看线中位，二星=瞄最近中位"}
+}

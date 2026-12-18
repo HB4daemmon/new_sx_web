@@ -1,0 +1,50 @@
+{
+  "id": "c1-05",
+  "chapter": 1,
+  "index": 5,
+  "name": "落星开洞",
+  "teach": "开洞",
+  "hint": "落星锥钻穿桥面，妖走进或被炸进空洞就掉下去。",
+  "objective": {"type": "protect"},
+  "gate": 6,
+  "turnLimit": 9,
+  "terrain": {"walls": {"L": [[9, 11]], "R": [[9, 11]]}},
+  "initial": [
+    {"kind": "crow", "c": 2.5, "r": 4},
+    {"kind": "crow", "c": 3.5, "r": 4.3},
+    {"kind": "crow", "c": 4.5, "r": 4},
+    {"kind": "fox", "c": 3.5, "r": 2.5},
+    {"kind": "crow", "c": 1, "r": 2.5},
+    {"kind": "crow", "c": 6, "r": 2.5},
+    {"kind": "golem", "c": 3.5, "r": 1}
+  ],
+  "spawn": {
+    "table": [
+      {"turn": 1, "mons": [{"kind": "crow", "c": 2}, {"kind": "crow", "c": 5}]},
+      {
+        "turn": 2,
+        "mons": [{"kind": "crow", "c": 3}, {"kind": "crow", "c": 4}, {"kind": "fox", "c": 1}]
+      },
+      {"turn": 3, "mons": [{"kind": "golem", "c": 3}, {"kind": "crow", "c": 6}]},
+      {
+        "turn": 4,
+        "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 4}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 5, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 5}]},
+      {"turn": 6, "mons": [{"kind": "crow", "c": 3}, {"kind": "crow", "c": 4}]}
+    ],
+    "gen": {
+      "rate": 1,
+      "base": 3,
+      "growEvery": 4,
+      "maxRow": 5,
+      "weights": [{"kind": "crow", "w": 3}, {"kind": "fox", "w": 2}, {"kind": "golem", "w": 0.6}]
+    }
+  },
+  "items": ["cone", "gourd"],
+  "firstItem": "cone",
+  "target": {"nearest": [0.7, 1], "oracle": [0.9, 1]},
+  "prefill": 3,
+  "seed": 1050,
+  "stars": {"by": "gate", "two": 5, "three": 6, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+}

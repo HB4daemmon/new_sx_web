@@ -1,0 +1,49 @@
+{
+  "id": "c1-03",
+  "chapter": 1,
+  "index": 3,
+  "name": "借鸦撞傀",
+  "teach": "借妖撞",
+  "hint": "石傀推不动，就把鸦炸过去撞它。",
+  "objective": {"type": "protect"},
+  "gate": 8,
+  "turnLimit": 8,
+  "terrain": {"walls": {"L": [[3, 7]], "R": [[3, 7]]}},
+  "initial": [
+    {"kind": "golem", "c": 2, "r": 3},
+    {"kind": "golem", "c": 5, "r": 3},
+    {"kind": "crow", "c": 1.6, "r": 5.2},
+    {"kind": "crow", "c": 2.4, "r": 5.4},
+    {"kind": "crow", "c": 4.6, "r": 5.4},
+    {"kind": "crow", "c": 5.4, "r": 5.2},
+    {"kind": "crow", "c": 3.5, "r": 6.2}
+  ],
+  "spawn": {
+    "table": [
+      {"turn": 1, "mons": [{"kind": "crow", "c": 2}, {"kind": "crow", "c": 5}]},
+      {
+        "turn": 2,
+        "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 3}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 3, "mons": [{"kind": "golem", "c": 4}, {"kind": "crow", "c": 2}]},
+      {
+        "turn": 4,
+        "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 5}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 5, "mons": [{"kind": "crow", "c": 3}, {"kind": "fox", "c": 4}]}
+    ],
+    "gen": {
+      "rate": 1,
+      "base": 3,
+      "growEvery": 4,
+      "maxRow": 5,
+      "weights": [{"kind": "crow", "w": 3}, {"kind": "fox", "w": 2}, {"kind": "golem", "w": 0.5}]
+    }
+  },
+  "items": ["gourd", "sword"],
+  "firstItem": "gourd",
+  "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
+  "prefill": 4,
+  "seed": 1030,
+  "stars": {"by": "gate", "two": 2, "three": 4, "basis": "三星=看线中位，二星=瞄最近中位"}
+}

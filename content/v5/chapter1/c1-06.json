@@ -1,0 +1,49 @@
+{
+  "id": "c1-06",
+  "chapter": 1,
+  "index": 6,
+  "name": "火海荆棘",
+  "teach": "持续伤害",
+  "hint": "火海与荆棘留在桥上，快腿的狐狸跑过也要掉血。",
+  "objective": {"type": "protect"},
+  "gate": 6,
+  "turnLimit": 10,
+  "terrain": {"walls": {"L": [[4, 6]], "R": [[7, 9]]}},
+  "initial": [
+    {"kind": "fox", "c": 1.5, "r": 3},
+    {"kind": "fox", "c": 5.5, "r": 3},
+    {"kind": "fox", "c": 3.5, "r": 1.5},
+    {"kind": "crow", "c": 2.5, "r": 4.5},
+    {"kind": "crow", "c": 4.5, "r": 4.5}
+  ],
+  "spawn": {
+    "table": [
+      {"turn": 1, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 5}]},
+      {"turn": 2, "mons": [{"kind": "fox", "c": 4}, {"kind": "fox", "c": 6}]},
+      {
+        "turn": 3,
+        "mons": [{"kind": "crow", "c": 1}, {"kind": "fox", "c": 3}, {"kind": "crow", "c": 6}]
+      },
+      {"turn": 4, "mons": [{"kind": "fox", "c": 2}, {"kind": "fox", "c": 5}]},
+      {
+        "turn": 5,
+        "mons": [{"kind": "fox", "c": 1}, {"kind": "crow", "c": 4}, {"kind": "fox", "c": 6}]
+      },
+      {"turn": 6, "mons": [{"kind": "fox", "c": 3}, {"kind": "fox", "c": 5}]},
+      {"turn": 7, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 4}]}
+    ],
+    "gen": {
+      "rate": 1,
+      "base": 3,
+      "growEvery": 4,
+      "maxRow": 5,
+      "weights": [{"kind": "fox", "w": 3}, {"kind": "crow", "w": 2}]
+    }
+  },
+  "items": ["thorn", "gourd"],
+  "firstItem": "thorn",
+  "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
+  "prefill": 3,
+  "seed": 1060,
+  "stars": {"by": "gate", "two": 3, "three": 4, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+}

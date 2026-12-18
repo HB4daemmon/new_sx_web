@@ -1,0 +1,48 @@
+{
+  "id": "c1-04",
+  "chapter": 1,
+  "index": 4,
+  "name": "开山破壁",
+  "teach": "破壁",
+  "hint": "岩壁完好就没有崖口——开山斧砸塌一段，再把妖推下去。",
+  "objective": {"type": "fall", "n": 3},
+  "gate": 10,
+  "turnLimit": 10,
+  "terrain": {
+    "walls": {
+      "L": [],
+      "R": [],
+      "weak": [{"side": "L", "r0": 5, "r1": 6, "hp": 1}, {"side": "R", "r0": 5, "r1": 6, "hp": 1}]
+    }
+  },
+  "initial": [
+    {"kind": "crow", "c": 0.6, "r": 5.5},
+    {"kind": "crow", "c": 1.4, "r": 4.8},
+    {"kind": "crow", "c": 6.4, "r": 5.5},
+    {"kind": "crow", "c": 5.6, "r": 4.8},
+    {"kind": "fox", "c": 3.5, "r": 3},
+    {"kind": "crow", "c": 2.5, "r": 3.5},
+    {"kind": "crow", "c": 4.5, "r": 3.5}
+  ],
+  "spawn": {
+    "table": [
+      {"turn": 1, "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 6}]},
+      {
+        "turn": 2,
+        "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}, {"kind": "fox", "c": 3}]
+      },
+      {"turn": 3, "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 6}]},
+      {
+        "turn": 4,
+        "mons": [{"kind": "crow", "c": 2}, {"kind": "crow", "c": 5}, {"kind": "fox", "c": 4}]
+      },
+      {"turn": 5, "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}]}
+    ]
+  },
+  "items": ["axe", "gourd"],
+  "firstItem": "axe",
+  "fallback": {"note": "旧内核岩壁不可破：在裂壁处直接给缺口", "rails": {"L": [[237, 300]], "R": [[237, 300]]}},
+  "target": {"nearest": [0.4, 1], "oracle": [0.9, 1]},
+  "seed": 1040,
+  "stars": {"by": "throwsLeft", "two": 1, "three": 7, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+}
