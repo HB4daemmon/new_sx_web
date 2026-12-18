@@ -1,6 +1,6 @@
 import {
   assist, clampAngle, currentItem, DT, finishThrow, preview, startThrow, stepShot, tapAngles,
-  type Fx, type GameState, type Preview, type Shot,
+  type Ball, type Fx, type GameState, type Preview, type Shot,
 } from '../core/index.js';
 
 export interface Point { x: number; y: number }
@@ -47,6 +47,19 @@ export class Gesture {
   }
 }
 
+// 内核坐标向下为正。先用桥面投影求屏幕朝向，法器原图的朝向交给图集修正。
+export function flight(o: Ball) {
+  const d = depth(o.y);
+  const dx = o.shape === 'capsule' ? o.ux : o.vx, dy = o.shape === 'capsule' ? o.uy : o.vy;
+  const heading = Math.atan2(dx * d + (o.x - 196.5) * dy * 0.00052, -dy * 0.96);
+  const spin = Number.isFinite(o.spin) ? o.spin : 0;
+  if (o.shape === 'capsule') return { angle: heading, size: (o.hl + o.r) * 2.25 * d };
+  if (o.shape === 'box') return { angle: 0, size: o.r * 2.8 * d };
+  const angle = o.item === 'axe' ? spin : o.item === 'thorn' ? spin * 0.6
+    : o.item === 'flag' || o.item === 'cone' ? heading : Math.sin(spin) * (o.item === 'bell' ? 0.17 : 0.45);
+  return { angle, size: Math.max(39, o.r * 2.6) * d };
+}
+
 interface Stamp { event: Fx; age: number }
 const advanceTime = 0.32;
 
@@ -56,11 +69,12 @@ export class Battle {
   private budget = 0;
   private freeze = 0;
   private seen = 0;
-  private before = new Map<number, Point>();
+  private before = new Map<number, Point & { health: number }>();
   private previousBalls = new Map<number, Point>();
   private walk = 0;
   private hits = new Map<number, number>();
   effects: Stamp[] = [];
+  fading: { index: number; tile: number; age: number }[] = [];
   shake = 0;
   combo = 0;
   damage = 0;
@@ -69,6 +83,7 @@ export class Battle {
 
   get busy() { return !!this.shot || this.walk > 0; }
   get walking() { return this.walk > 0; }
+  get fadeTime() { return advanceTime; }
   squash(id: number) { return this.hits.get(id) ?? 0; }
 
   position(o: Point & { id: number }, ball = false) {
@@ -85,6 +100,17 @@ export class Battle {
     this.combo = this.damage = this.messageTime = 0;
   }
 
+  private snapshot() {
+    this.before.clear();
+    for (const m of this.state.mons) this.before.set(m.id, { x: m.x, y: m.y, health: m.hp + m.armor });
+  }
+
+  private impacts() {
+    for (const m of this.state.mons) {
+      if ((this.before.get(m.id)?.health ?? 0) > m.hp + m.armor) this.hits.set(m.id, 0.23);
+    }
+  }
+
   private collect(events: Fx[]) {
     for (const event of events) {
       this.effects.push({ event, age: 0 });
@@ -95,6 +121,8 @@ export class Battle {
   tick(dt: number) {
     this.shake = Math.max(0, this.shake - dt);
     this.messageTime = Math.max(0, this.messageTime - dt);
+    for (const f of this.fading) f.age += dt;
+    this.fading = this.fading.filter(f => f.age < advanceTime);
     for (const f of this.effects) f.age += dt;
     this.effects = this.effects.filter(f => f.age < 0.58);
     for (const [id, time] of this.hits) {
@@ -117,22 +145,26 @@ export class Battle {
     this.budget += (dt - hold) * rate;
     // 长尾在 1.6s 后跑完剩余固定步，不丢弃碰撞或回合结束事件。
     while (this.budget >= DT || this.elapsed >= 1.6) {
-      this.before.clear();
-      for (const m of s.mons) this.before.set(m.id, { x: m.x, y: m.y });
+      this.snapshot();
       for (const b of sh.balls) this.previousBalls.set(b.id, { x: b.x, y: b.y });
       const first = sh.ev.firstHitId;
       const alive = stepShot(sh);
       this.budget -= DT;
+      this.impacts();
       if (first < 0 && sh.ev.firstHitId >= 0) {
         this.hits.set(sh.ev.firstHitId, 0.23);
         this.freeze = 0.047;
         this.shake = 0.12;
       }
       if (!alive) {
-        this.before.clear();
-        for (const m of s.mons) this.before.set(m.id, { x: m.x, y: m.y });
+        this.snapshot();
         const gate = s.gate, kills = s.kills - sh.ev.kills;
+        const tiles = s.grid.t.slice();
         finishThrow(s, sh);
+        tiles.forEach((tile, index) => {
+          if (tile && !s.grid.t[index]) this.fading.push({ index, tile, age: 0 });
+        });
+        this.impacts();
         this.collect(sh.fx.slice(this.seen));
         if ('turnFx' in s && Array.isArray(s.turnFx)) this.collect(s.turnFx);
         this.combo = s.kills - kills;

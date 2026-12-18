@@ -1,42 +1,37 @@
+import { createGame, currentItem, GONGFA, H, ITEMS, nextItem, swap, ultReady, W } from '../core/index.js';
 import {
-  createGame, currentItem, GONGFA, H, ITEMS, LEVELS, nextItem, swap, ultReady, W,
-  type GameConfig, type GameState,
-} from '../core/index.js';
-import { nodes } from '../render/landscape.js';
+  createTrial, dailyChallenge, dailyConfig, dateKey, loadProfile, loadoutRules, outcomeFromState, prepareLevel,
+  recordDaily, recordLevel, saveProfile, settleTrial, stageConfig, trialApply, trialView, type DailyChallenge,
+  type PlayConfig, type TrialRun,
+} from '../meta/index.js';
 import { View } from '../render/view.js';
 import { Battle, Gesture, project, type Mode } from './battle.js';
+import { campaign, goal, startGame, type ChapterSource } from './chapter.js';
+import { el, menus, rewards, stars, type Scene } from './menus.js';
 
-const stages = [
-  { level: LEVELS.first, name: '山门初掷', seed: 1 },
-  { level: LEVELS.mixed, name: '群妖过桥', seed: 3 },
-  { level: LEVELS.cliff, name: '崖风道', seed: 7 },
-];
-
-// 外层可用 stageConfig、trialApply 和 trialView(run).offers 实现此端口，界面不自行抽奖。
-export type TrialStep =
-  | { phase: 'stage'; config: GameConfig; stage: number; gateMax: number }
-  | { phase: 'draft'; offers: { title: string; desc: string }[] }
-  | { phase: 'won' | 'lost' | 'abandoned' };
-export interface TrialPort {
-  start(): TrialStep;
-  finish(state: GameState): TrialStep;
-  pick(i: number): TrialStep;
-  abandon(): void;
-}
-
-type Scene = 'title' | 'map' | 'play' | 'pause' | 'result' | 'draft';
-const ui = document.querySelector<HTMLElement>('#ui')!;
+const ui = el('ui'), safe = el('safe');
 const canvas = document.querySelector('canvas')!;
-const safe = document.querySelector<HTMLElement>('#safe')!;
 const main = document.querySelector('main')!;
-const el = (id: string) => document.getElementById(id)!;
 const view = new View();
 
-function start(trial?: TrialPort) {
-  let scene: Scene = 'title', stage = 0, time = 0, mode: Mode = 'drag';
-  let game = new Battle(createGame(stages[0]));
-  let armed = false, gesture: Gesture | undefined, trialStage = 0;
-  const cleared = new Set<number>();
+async function start() {
+  const src: ChapterSource = await (await fetch('./chapter.json')).json();
+  const data = campaign(src), { chapter, chapters, book, notes } = data;
+  const storage = {
+    get: (k: string) => localStorage.getItem(k),
+    set: (k: string, v: string) => localStorage.setItem(k, v),
+    remove: (k: string) => localStorage.removeItem(k),
+  };
+  const loaded = loadProfile(storage), profile = loaded.profile;
+  let unsaved = loaded.issue === 'storage' || loaded.readOnly;
+  function save() { unsaved = loaded.readOnly || !saveProfile(storage, profile); }
+
+  let scene: Scene = 'title', stage = 0, time = 0, mode: Mode = profile.settings.aim === 'B' ? 'tap' : 'drag';
+  let game = new Battle(createGame({ level: book[chapter.levels[0]], seed: 1 }));
+  let armed = false, gesture: Gesture | undefined;
+  let trial: TrialRun | undefined, daily: DailyChallenge | undefined;
+  let config: PlayConfig;
+  const menu = menus(profile, data, view.atlas, show, save, map);
   const fit = () => { main.style.transform = 'scale(' + Math.min(safe.clientWidth / W, safe.clientHeight / H) + ')'; };
   new ResizeObserver(fit).observe(safe);
   fit();
@@ -45,7 +40,7 @@ function start(trial?: TrialPort) {
     gesture = undefined;
     scene = next;
     ui.dataset.scene = scene;
-    ui.innerHTML = html;
+    ui.innerHTML = html + (unsaved && next !== 'play' ? '<div class="warning">本次进度仅在当前页面有效</div>' : '');
   }
 
   function title() {
@@ -57,29 +52,54 @@ function start(trial?: TrialPort) {
   }
 
   function map() {
-    trialStage = 0;
-    const current = stages.findIndex((_, n) => !cleared.has(n));
-    show('map', `<button class="round back" id="back" aria-label="返回标题">‹</button>
-      <div class="map-title"><p>第一章</p><h2>青云岭</h2></div>
-      ${stages.map((v, i) => `<button id="level-${i + 1}" class="stop ${i === current ? 'current' : ''}" style="left:${nodes[i][0]}px;top:${nodes[i][1]}px"><b>${i + 1}</b><span>${v.name}${cleared.has(i) ? ' ✓' : ''}</span></button>`).join('')}
-      <div class="map-foot">${trial && cleared.size === stages.length ? '<button id="trial">进入章末试炼 ›</button>' : '已通关　' + cleared.size + ' / ' + stages.length}</div>`);
-    el('back').onclick = title;
-    stages.forEach((_, i) => el('level-' + (i + 1)).onclick = () => enter(i));
-    if (trial && document.getElementById('trial')) el('trial').onclick = () => trialStep(trial.start());
+    trial = daily = undefined;
+    menu.map(title, select, trialStart, dailyStart);
   }
 
-  function enter(i: number) {
-    stage = i; armed = false;
-    game = new Battle(createGame(stages[i]));
+  function select(i: number) {
+    stage = i;
+    const lv = book[chapter.levels[i]], note = notes.get(lv.id);
+    menu.prepare(lv.name, note?.hint ?? '', lv, loadoutRules(profile, lv), ids => {
+      const result = prepareLevel(profile, lv, ids, note?.seed ?? (i + 1));
+      if (result.ok) { save(); enter(result.config); }
+    });
+  }
+
+  function dailyStart() {
+    const d = dailyChallenge(dateKey(new Date()), book);
+    const best = profile.daily.records[d.key]?.score ?? 0;
+    const lv = book[d.level];
+    menu.prepare('每日一关', d.key + ' · 最佳 ' + best + ' 分 · 法宝均为 ' + d.tier + ' 阶', lv,
+      { fixed: d.artifacts, owned: [], slots: d.artifacts.length, min: 0, suggested: [] },
+      () => { daily = d; enter(dailyConfig(d, book)); });
+  }
+
+  function trialStart() {
+    const def = chapter.trial!;
+    menu.prepare('章末试炼', '连闯 ' + (def.stages ?? 5) + ' 关，山门耐久跨关保留。每关获胜后选一种增益，直到最后一关。', null,
+      menu.trialRules(), loadout => {
+        trial = createTrial(profile, chapter, book, { seed: Date.now(), loadout });
+        enter(stageConfig(trial)!);
+      });
+  }
+
+  function enter(cfg: PlayConfig) {
+    config = cfg;
+    armed = false;
+    game = new Battle(startGame(cfg));
     play();
   }
 
+  function label() {
+    if (trial) return '试炼 ' + (trial.stage + 1) + ' / ' + trial.stages.length;
+    return daily ? '每日一关' : String(stage + 1).padStart(2, '0') + ' ' + game.state.level.name;
+  }
   function play() {
-    const s = game.state, obj = s.level.objective;
+    const s = game.state;
     show('play', `<header>
       <button class="round" id="pause" aria-label="暂停">Ⅱ</button>
-      <div class="stage"><strong>${trialStage ? '试炼 ' + trialStage : '0' + (stage + 1) + ' ' + stages[stage].name}</strong>
-        <small id="objective">${obj.type === 'boss' ? '击败石傀王' : '守住山门'}</small></div>
+      <div class="stage"><strong>${label()}</strong>
+        <small id="objective">${goal(s.level)}</small></div>
       <div class="gate">山门　<b id="hp"></b><span class="bar"><i id="meter"></i></span></div>
       <div class="count"><small>余掷</small><b id="left"></b></div></header>
       <div id="hint"></div><div id="combo" role="status"></div>
@@ -93,7 +113,9 @@ function start(trial?: TrialPort) {
   }
 
   function sync() {
-    const s = game.state, next = nextItem(s), item = currentItem(s), obj = s.level.objective;
+    const s = game.state, next = nextItem(s), item = currentItem(s);
+    const obj: { type: string; n?: number } = s.level.objective;
+    if (obj.type === 'kill') el('objective').textContent = '除妖 ' + s.kills + ' / ' + obj.n;
     const locked = game.busy || !!gesture;
     if (obj.type === 'fall') el('objective').textContent = '坠崖 ' + s.falls + ' / ' + obj.n;
     el('hp').textContent = Math.max(s.gate, 0) + '/' + s.gateMax;
@@ -119,61 +141,86 @@ function start(trial?: TrialPort) {
     else if (gesture?.target != null) h.textContent = ['左切', '正撞', '右切'][gesture.cut + 1] + '\n下滑取消';
     else if (gesture) h.textContent = '松手掷出\n下滑取消';
     else if (armed) h.textContent = GONGFA[game.state.gongfa].ultDesc;
-    else if (game.state.throws) h.textContent = '';
-    else h.textContent = mode === 'tap' ? '按住妖怪，左右滑动选碰点' : '向上拖动瞄准，松手掷出';
+    else if (game.state.throws || trial || daily || stage > 0) h.textContent = '';
+    else h.textContent = mode === 'tap' && game.state.mons.some(m => !m.under) ? '按住妖怪，左右滑动选碰点' : '向上拖动瞄准，松手掷出';
   }
 
   function pause() {
     const item = ITEMS[currentItem(game.state)];
     show('pause', `<div class="veil"><div class="sheet"><h2>稍歇片刻</h2>
       <p>${item.name} · ${item.desc}</p>
+      ${trial?.xinfa.length ? '<p>心法 · ' + trialView(trial).xinfa.map(x => x.name).join('、') + '</p>' : ''}
       <button class="action" id="resume">继续</button>
       <button class="plain" id="mode"></button>
-      ${trialStage ? '' : '<button class="plain" id="restart">重新挑战</button>'}
-      <button class="link" id="exit">${trialStage ? '放弃试炼' : '回到地图'}</button></div></div>`);
+      ${trial ? '' : '<button class="plain" id="restart">重新挑战</button>'}
+      <button class="link" id="exit">${trial ? '放弃试炼' : '回到地图'}</button></div></div>`);
     const update = () => { el('mode').textContent = mode === 'tap' ? '切换为拖动瞄准' : '切换为点妖选位'; };
     update();
-    el('mode').onclick = () => { mode = mode === 'tap' ? 'drag' : 'tap'; update(); };
+    el('mode').onclick = () => { mode = mode === 'tap' ? 'drag' : 'tap'; profile.settings.aim = mode === 'tap' ? 'B' : 'A+2'; save(); update(); };
     el('resume').onclick = play;
-    if (!trialStage) el('restart').onclick = () => enter(stage);
-    el('exit').onclick = () => { if (trialStage) trial?.abandon(); map(); };
+    if (!trial) el('restart').onclick = () => enter(config);
+    el('exit').onclick = () => {
+      if (!trial) return map();
+      trialApply(trial, { t: 'abandon' });
+      trialResult(trial);
+    };
   }
 
-  function trialStep(step: TrialStep) {
-    if (step.phase === 'stage') {
-      game = new Battle(createGame(step.config));
-      game.state.gateMax = step.gateMax;
-      trialStage = step.stage + 1;
-      armed = false;
-      play();
-    } else if (step.phase === 'draft') {
-      show('draft', '<div class="veil"><div class="sheet" id="draft"><h2>三选一</h2></div></div>');
-      step.offers.forEach(({ title, desc }, i) => {
-        const button = document.createElement('button');
-        button.textContent = title; button.className = 'plain';
-        const detail = document.createElement('small');
-        detail.textContent = desc;
-        button.append(detail);
-        button.onclick = () => trialStep(trial!.pick(i));
-        el('draft').append(button);
-      });
-    } else if (step.phase === 'abandoned') map();
-    else result(step.phase === 'won');
+  function draft(run: TrialRun) {
+    const v = trialView(run);
+    show('draft', `<div class="veil"><div class="sheet" id="draft">
+      <h2>三选一</h2><p>已过 ${v.depth} / ${v.stages} 关 · 山门 ${v.gate} / ${v.gateMax}</p>
+      ${v.offers.map((o, i) => `<button class="plain" id="offer-${i}">${o.title}<small>${o.desc}</small></button>`).join('')}
+      <button id="skip" class="link">跳过，进入下一关</button></div></div>`);
+    function choose(i?: number) {
+      const r = trialApply(run, i === undefined ? { t: 'skip' } : { t: 'pick', i });
+      if (r.ok) enter(stageConfig(run)!);
+    }
+    v.offers.forEach((_, i) => el('offer-' + i).onclick = () => choose(i));
+    el('skip').onclick = () => choose();
   }
 
-  function result(win: boolean) {
-    const s = game.state;
-    if (win && !trialStage) cleared.add(stage);
-    const advance = win && stage + 1 < stages.length && !trialStage;
-    const leave = !!trialStage || (win && !advance);
+  function trialResult(run: TrialRun) {
+    const result = settleTrial(profile, run);
+    save();
+    const sum = (key: 'kills' | 'throws' | 'falls') => run.results.reduce((n, r) => n + r[key], 0);
+    summary(result.won ? '试炼圆满' : '试炼结束', '通过 ' + result.depth + ' / ' + run.stages.length + ' 关',
+      rewards(result.reward), null, '回到地图', map, { throws: sum('throws'), kills: sum('kills'), falls: sum('falls') });
+  }
+
+  function finish() {
+    const s = game.state, outcome = outcomeFromState(s)!;
+    if (trial) {
+      trialApply(trial, { t: 'stage', outcome });
+      return trial.phase === 'draft' ? draft(trial) : trialResult(trial);
+    }
+    const win = s.result === 'win', title = win ? '大获全胜' : s.gate <= 0 ? '山门失守' : '掷数用尽';
+    if (daily) {
+      const r = recordDaily(profile, daily.key, s.level, outcome);
+      save();
+      return summary(title, '每日一关 · 连续 ' + r.streak + ' 天', '本次 ' + r.score + ' 分 · 最佳 ' + r.best + ' 分',
+        r.stars, '再次挑战', dailyStart);
+    }
+    const r = recordLevel(profile, chapters, chapter.id, s.level, outcome);
+    save();
+    const advance = win && stage + 1 < chapter.levels.length;
+    summary(title, s.level.name + ' · 山门 ' + Math.max(0, s.gate) + ' / ' + s.gateMax,
+      [rewards(r.reward), r.unlocked.trials.length ? '章末试炼已解锁' : ''].filter(Boolean).join(' · '),
+      r.stars, advance ? '下一关' : win ? '章末试炼' : '重新选带',
+      advance ? () => select(stage + 1) : win ? trialStart : () => select(stage));
+  }
+
+  function summary(title: string, subtitle: string, detail: string, score: number | null, action: string, next: () => void,
+    s: { throws: number; kills: number; falls: number } = game.state) {
     show('result', `<div class="veil"><div class="sheet">
-      <h2>${win ? '大获全胜' : s.gate <= 0 ? '山门失守' : '掷数用尽'}</h2>
-      <p>${trialStage ? '试炼第 ' + trialStage + ' 关' : stages[stage].name} · 山门 ${Math.max(0, s.gate)} / ${s.gateMax}</p>
+      <h2>${title}</h2>${score === null ? '' : '<div id="stars">' + stars(score) + '</div>'}
+      <p>${subtitle}</p>
       <div class="stats"><span><b>${s.throws}</b>出手</span><span><b>${s.kills}</b>除妖</span><span><b>${s.falls}</b>坠崖</span></div>
-      <button class="action" id="continue">${advance ? '下一关' : leave ? '回到地图' : '再试一次'}</button>
-      ${leave ? '' : '<button class="link" id="exit">回到地图</button>'}</div></div>`);
-    el('continue').onclick = () => leave ? map() : enter(stage + Number(advance));
-    if (!leave) el('exit').onclick = map;
+      <strong id="reward">${detail}</strong>
+      <button class="action" id="continue">${action}</button>
+      ${next === map ? '' : '<button class="link" id="exit">回到地图</button>'}</div></div>`);
+    el('continue').onclick = next;
+    if (next !== map) el('exit').onclick = map;
   }
 
   const pos = (e: PointerEvent) => {
@@ -187,11 +234,12 @@ function start(trial?: TrialPort) {
     if (mode === 'tap') {
       let best = 12;
       for (const m of game.state.mons) {
+        if (m.under) continue;
         const q = project(m.x, m.y);
         const d = Math.hypot(q.x - p.x, q.y - 7 - p.y) - m.r;
         if (d < best) { id = m.id; best = d; }
       }
-      if (id == null) return;
+      if (id == null && game.state.mons.some(m => !m.under)) return;
     }
     gesture = new Gesture(e.pointerId, p, id);
     gesture.move(game.state, p, armed, e.timeStamp);
@@ -219,8 +267,7 @@ function start(trial?: TrialPort) {
       const busy = game.busy, walking = game.walking;
       game.tick(Math.min(0.25, dt));
       if (busy && !game.busy && game.state.result !== 'play') {
-        if (trialStage) trialStep(trial!.finish(game.state));
-        else result(game.state.result === 'win');
+        finish();
       } else {
         if (walking !== game.walking) sync();
         const message = gesture || !game.messageTime ? '' : game.damage ? '山门 −' + game.damage : game.combo >= 2 ? '一掷 ' + game.combo + ' 妖' : '';
@@ -230,13 +277,12 @@ function start(trial?: TrialPort) {
     if (scene === 'result' || scene === 'draft') game.tick(dt);
     if (scene !== 'pause') time += dt;
     view.draw(scene, time, game, gesture);
-    const status = [scene, stage + 1, game.busy ? 'busy' : 'ready', game.state.throws, game.state.falls, game.state.result, gesture?.line?.fate ?? ''].join('/');
+    const status = [scene, trial ? trial.stage + 1 : daily ? 0 : stage + 1, game.busy ? 'busy' : 'ready', game.state.throws, game.state.falls, game.state.result, gesture?.line?.fate ?? ''].join('/');
     if (main.dataset.status !== status) main.dataset.status = status;
   }).then(title);
 }
 
-declare global { interface Window { v5Trial?: TrialPort } }
-start(window.v5Trial).catch(error => {
-  ui.textContent = '画面初始化失败，请启用 WebGL 并刷新页面';
+start().catch(error => {
+  ui.textContent = '初始化失败，请检查游戏资源和 WebGL 后刷新';
   console.error(error);
 });

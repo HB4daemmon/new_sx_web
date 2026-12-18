@@ -1,4 +1,4 @@
-import { Texture } from 'pixi.js';
+import { Rectangle, Texture } from 'pixi.js';
 
 export type Pen = CanvasRenderingContext2D;
 type Paint = string | CanvasGradient;
@@ -49,12 +49,12 @@ function pawn(g: Pen, id: string) {
   // 底座中心是碰撞中心，棋身向上延伸。
   g.translate(48, 64);
   const c = palette[id] ?? palette.golem;
-  oval(g, 0, 4, 28, 17, '#352930');
-  oval(g, 0, 2, 28, 17, wash(g, 0, 19, c[0], c[2]));
+  oval(g, 0, 4, 28, 17, '#86541c');
+  oval(g, 0, 2, 28, 17, wash(g, 0, 19, '#fff6d0', '#daa039', '#a55a17'));
   oval(g, 0, -1, 28, 17, '#e4b263');
-  oval(g, 0, -3, 28, 17, wash(g, -19, 12, c[0], c[1]));
-  oval(g, 0, -4, 24, 14, c[2]);
-  oval(g, 0, -3, 23, 13, c[1]);
+  oval(g, 0, -3, 28, 17, wash(g, -19, 12, '#fffaff', '#d4e0c9', '#fff7e6'));
+  oval(g, 0, -4, 24, 14, '#cc9837');
+  oval(g, 0, -3, 23, 13, '#fffbe0');
   oval(g, 1, 1, 19, 7, '#1e1b286b');
   if (id === 'banner') {
     box(g, 16, -58, 3, 59, 1, '#8a492b');
@@ -84,10 +84,11 @@ function pawn(g: Pen, id: string) {
   }
   mirror(g, () => {
     oval(g, 9, -28, 7, 7, stone ? '#ffd269' : '#fff5d3');
-    oval(g, 7.4, -27.5, 3.6, 5, '#221e2d');
+    oval(g, 7.4, -27.5, 3.6, 5, '#a32314');
     oval(g, 6.2, -29.4, 1.4, 1.6, '#fff');
     path(g, 'M2 -32L16 -38L16 -35L3 -29Z', c[2]);
   });
+  path(g, 'M0 -44L3 -40L0 -36L-3 -40Z', '#be2819');
   if (id === 'crow') {
     path(g, 'M-9 -21Q0 -30 9 -21L0 -13Z', '#ffbf44', '#803d25', 1.4);
     path(g, 'M-8 -20L7 -21L0 -14Z', '#e58433');
@@ -142,40 +143,102 @@ function relic(g: Pen, id: string) {
       path(g, 'M-33 22C-20 0 -33 -26 0 -26C33 -26 20 0 33 22Z', gold, edge, 3);
       for (const y of [-9, 9]) box(g, -26, y, 52, 4, 2, '#ffdb72');
       oval(g, 0, 23, 34, 10, '#efb04a'); oval(g, 0, 24, 31, 7, edge); oval(g, 0, 28, 7, 7, gold); break;
-    case 'flag': case 'lei':
+    case 'flag':
       box(g, -22, -37, 6, 78, 2, '#833f26');
       path(g, 'M-16 -33Q8 -18 35 -28L26 -7L35 14Q5 23 -16 9Z', '#643e80', '#efbd50', 3);
       path(g, 'M10 -20L-4 -3H6L1 11L20 -8H9Z', '#ffe970'); break;
-    case 'thorn': case 'rope':
-      path(g, 'M4 36C-34 22 -37 -3 -14 -15S31 6 11 17S-17 1 -2 -3M19 9Q31 -16 1 -36', null, id === 'rope' ? '#bc8132' : '#286543', 9);
+    case 'thorn':
+      path(g, 'M4 36C-34 22 -37 -3 -14 -15S31 6 11 17S-17 1 -2 -3M19 9Q31 -16 1 -36', null, '#286543', 9);
       for (const [x, y] of [[-27, 3], [20, -9], [5, -26], [-10, 28]]) {
         g.save(); g.translate(x, y); g.scale(Math.sign(x), 1);
         path(g, 'M0 0Q12 -23 16 -17Q18 -3 0 0', '#90b344', '#286543', 2); g.restore();
       }
       break;
-    default: // 第一阶段仍会从弹囊发出铜丸。
-      clay(g, 0, 0, 32, 32, ['#fee497', '#cb7535', '#632a1a']);
-      path(g, 'M-15 0L0 -15L15 0L0 15Z', '#643722', '#f8c26d', 4);
   }
 }
 
-// 接入正式 spritesheet 时只需传入同名帧。帧边长 96，棋子锚点 (48,64)，法器居中。
+function hero(g: Pen) {
+  g.translate(48, 51);
+  path(g, 'M-4 -8Q-18 -8 -43 25L-30 21L-37 31Q-16 20 3 5Z', '#be3d23');
+  clay(g, 0, 15, 21, 20, ['#fff7dc', '#99c8af', '#386c61']);
+  clay(g, 0, -10, 24, 22, ['#866148', '#4b3532', '#241c25']);
+  clay(g, 0, -31, 11, 10, ['#795340', '#563533', '#241c25']);
+  path(g, 'M-20 -21Q0 -29 20 -21M-17 6Q0 14 17 6', null, '#ca3520', 6);
+  path(g, 'M-19 17Q0 28 19 17', null, '#d38d32', 4);
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+type Frame = {
+  image: string; rect?: Rect; anchor?: { x: number; y: number }; base?: number; facing?: string;
+};
+
+// Pixi 精灵、桥面与菜单共用帧名和图片。整张图集只需解码、上传一次。
 export class Atlas {
-  private cache = new Map<string, Texture>();
-  constructor(private frames: Readonly<Record<string, Texture>> = {}) { }
+  private frames = new Map<string, Frame>();
+  private textures = new Map<string, Texture>();
+  private icons = new Map<string, string>();
+
+  async load() {
+    const manifest: Record<string, Frame> = await (await fetch('./art.json')).json();
+    const files = new Set(Object.values(manifest).map(f => f.image));
+    await Promise.all(Array.from(files, async file => {
+      const img = new Image();
+      img.src = './art/' + file;
+      try { await img.decode(); } catch { return; }
+      const source = Texture.from(img).source;
+      source.autoGenerateMipmaps = true;
+      for (const [name, entry] of Object.entries(manifest)) {
+        if (entry.image !== file) continue;
+        const { x, y, w, h } = entry.rect ?? { x: 0, y: 0, w: img.width, h: img.height };
+        if (!(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= img.width && y + h <= img.height)) continue;
+        this.frames.set(name, entry);
+        this.textures.set(name, new Texture({ source, frame: new Rectangle(x, y, w, h) }));
+      }
+    }));
+  }
+
+  info(name: string) { return this.frames.get(name); }
+  has(name: string) { return this.frames.has(name); }
+
+  draw(g: Pen, name: string, x: number, y: number, width: number, height: number) {
+    const tex = this.textures.get(name);
+    if (!tex) return false;
+    const r = tex.frame;
+    g.drawImage(tex.source.resource as CanvasImageSource, r.x, r.y, r.width, r.height, x, y, width, height);
+    return true;
+  }
+
+  icon(name: string) {
+    let url = this.icons.get(name);
+    if (!url) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 128;
+      const img = this.get(name);
+      const scale = 128 / Math.max(img.width, img.height);
+      const w = img.width * scale, h = img.height * scale;
+      this.draw(canvas.getContext('2d')!, name, (128 - w) / 2, (128 - h) / 2, w, h);
+      this.icons.set(name, url = canvas.toDataURL());
+    }
+    return url;
+  }
 
   get(name: string) {
-    const found = this.frames[name] ?? this.cache.get(name);
+    const found = this.textures.get(name);
     if (found) return found;
     const [type, id] = name.split('/');
     const frame = paper(96, 96, g => {
-      if (type === 'pawn') pawn(g, id);
-      else if (type === 'item') relic(g, id);
+      if (type === 'mon') pawn(g, id);
+      else if (type === 'item' || type === 'prop') relic(g, id);
+      else if (type === 'hero') hero(g);
       else if (type === 'shadow') oval(g, 48, 48, 36, 22, '#31201455');
-      else if (type === 'leaf') path(g, 'M5 50Q36 4 90 33Q67 77 5 50', '#c95124');
-      else if (type === 'chip') path(g, 'M14 50L40 6L77 20L88 65L48 78Z', palette[id]?.[1] ?? (id === 'fire' ? '#e9691c' : '#947758'));
-    }, type === 'pawn' || type === 'item' ? 4 : 1);
-    this.cache.set(name, frame);
+      else if (type === 'earth') {
+        for (const [x, y, r] of [[47,47,32], [19,56,12], [74,58,14], [33,63,12]]) {
+          clay(g, x, y, r, r * 0.65, ['#edc580', '#b4733d', '#67352c']);
+        }
+      } else if (type === 'leaf') path(g, 'M5 50Q36 4 90 33Q67 77 5 50', '#c95124');
+      else if (type === 'chip') path(g, 'M14 50L40 6L77 20L88 65L48 78Z', palette[id]?.[1] ?? (id === 'fire' ? '#e9691c' : id === 'thorn' ? '#5d8835' : '#947758'));
+    }, type === 'mon' || type === 'item' ? 3 : 2);
+    this.textures.set(name, frame);
     return frame;
   }
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as C from '../../build/v5/core/index.js';
-import { Battle, Gesture, project } from '../../build/v5/game/battle.js';
+import { Battle, flight, Gesture, project } from '../../build/v5/game/battle.js';
 
 const config = { level: C.LEVELS.first, seed: 1 };
 
@@ -61,4 +61,74 @@ test('首掷落崖事件可播放，出手不会重复结算', () => {
   }
   assert.ok(fell && b.state.falls > 0);
   assert.equal(b.state.throws, 1);
+});
+
+test('八件法宝的飞行朝向、胶囊长度、方印与旋转斧', () => {
+  const s = C.createGame(config);
+  for (const item of C.ITEM_IDS) {
+    const ball = C.beginShot(s, item, 30).balls[0];
+    const { angle, size } = flight(ball);
+    assert.ok(Number.isFinite(angle) && size > 0, item);
+    if (item === 'sword') {
+      assert.ok(size > ball.hl * 2);
+      assert.equal(flight({ ...ball, ux: 1, uy: 0 }).angle, Math.PI / 2);
+      assert.equal(flight({ ...ball, ux: -1, uy: 0 }).angle, -Math.PI / 2);
+    }
+    if (item === 'seal') assert.equal(flight({ ...ball, spin: 7 }).angle, 0);
+    if (item === 'axe') assert.equal(flight({ ...ball, spin: 7 }).angle, 7);
+  }
+});
+
+function board(items, initial = []) {
+  return C.createGame({ seed: 5, items, level: {
+    id: 'fx', name: '演出', rails: { L: [], R: [] }, initial, spawn: {},
+    objective: { type: 'protect' }, gate: 10, turnLimit: 8,
+  } });
+}
+
+test('回合末只收一次落雷、灼烧、荆棘、地下填洞、障碍撞碎，消退不修改内核', () => {
+  const s = board(['sword'], [
+    { kind: 'mole', c: 0, r: 2 }, { kind: 'golem', c: 2, r: 5 },
+    { kind: 'crow', c: 5, r: 4 }, { kind: 'crow', c: 7, r: 3 },
+  ]);
+  assert.deepEqual([s.grid.cols, s.grid.rows], [8, 14]);
+  assert.equal(s.mons[0].under, true);
+  C.setCell(s, 0, 3, C.T_HOLE, 0);
+  C.setCell(s, 5, 4, C.T_FIRE, 1);
+  C.setCell(s, 7, 3, C.T_THORN, 2);
+  C.setCell(s, 1, 9, C.T_ICE, 0);
+  C.addProp(s, 'rock', C.cx(s, 2), C.cy(s, 6), 12, 5);
+  C.addProp(s, 'flag', C.cx(s, 6), C.cy(s, 5), 10, 3);
+  C.addProp(s, 'bell', C.cx(s, 7), C.cy(s, 10), 15, 3);
+  const expected = C.cloneState(s), b = new Battle(s);
+  C.throwNow(expected, 0);
+  b.fire(0, false);
+  for (let i = 0; i < 120 && !b.walking; i++) b.tick(1 / 60);
+  assert.ok(b.walking);
+  assert.deepEqual(b.effects.slice(-s.turnFx.length).map(f => f.event), s.turnFx);
+  const kinds = s.turnFx.map(e => e.k);
+  for (const k of ['zap', 'burn', 'thorn', 'fill', 'smash']) assert.ok(kinds.includes(k), k + ': ' + kinds);
+  assert.deepEqual(b.fading.map(f => f.tile), [C.T_HOLE, C.T_FIRE]);
+  assert.equal(s.grid.ttl[3 * 8 + 7], 1);
+  assert.equal(s.grid.t[9 * 8 + 1], C.T_ICE);
+  assert.equal(s.props.find(p => p.kind === 'bell').ttl, 2);
+  assert.equal(s.props.find(p => p.kind === 'flag').ttl, 2);
+  for (let i = 0; i < 50; i++) b.tick(1 / 60);
+  assert.equal(b.fading.length + b.effects.length, 0);
+  assert.equal(C.hashState(s), C.hashState(expected));
+});
+
+test('飞剑钉壁开裂、开山斧崩塌都保留对应事件和左右段耐久', () => {
+  for (const [id, fx, side, angle] of [['sword', 'crack', 'L', -42], ['axe', 'collapse', 'R', 42]]) {
+    const s = board([id]), b = new Battle(s);
+    b.fire(angle, false);
+    let hit;
+    for (let i = 0; i < 120 && !hit; i++) {
+      b.tick(1 / 60);
+      hit = b.effects.find(f => f.event.k === fx);
+    }
+    assert.ok(hit, fx);
+    const hp = s.walls[side][C.rowOf(s, hit.event.y)];
+    assert.ok(fx === 'crack' ? hp > 0 && hp < s.tune.wallHp : hp === 0);
+  }
 });

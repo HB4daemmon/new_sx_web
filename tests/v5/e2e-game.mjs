@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createProfile, encodeProfile, PROFILE_KEY, decodeProfile } from '../../build/v5/meta/profile.js';
+import { ARTIFACT_IDS } from '../../build/v5/meta/catalog.js';
 const local = '/tmp/v4check/node_modules/playwright';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || (existsSync(local) ? local : 'playwright'));
 const browser = await chromium.launch();
@@ -23,49 +25,123 @@ try {
   const drag = async dx => {
     await page.mouse.move(196, 507); await page.mouse.down();
     await page.mouse.move(196 + dx, 375, { steps: 4 });
-    await page.waitForTimeout(100);
+    await page.waitForTimeout(70);
   };
-  const play = async (n, angle) => {
-    await drag(angle);
-    if (n === 0) await shot('04-aim');
+  const play = async (n, dx, capture = false) => {
+    await drag(dx);
+    if (capture) await shot('05-aim');
     await page.mouse.up();
-    if (n === 0 && directory) { await page.waitForTimeout(125); await shot('04-flight'); }
+    if (capture && directory) { await page.waitForTimeout(130); await shot('06-flight'); }
     await wait('/ready/' + (n + 1) + '/');
   };
-
+  const profile = async () => {
+    const r = decodeProfile(await page.evaluate(k => localStorage.getItem(k), PROFILE_KEY));
+    assert.ok(r.ok);
+    return r.profile;
+  };
+  const click = id => page.click('#' + id);
+  const launch = async n => { await click('launch'); await wait('play/' + n + '/ready/0'); };
+  const leave = async () => { await click('pause'); await click('exit'); await wait('map/'); };
   await page.goto(url);
   await wait('title/'); await page.evaluate(() => document.fonts.ready); await shot('01-title');
-  await page.click('#begin'); await wait('map/'); await shot('02-map');
-  await page.click('#level-1'); await wait('play/1/ready'); await shot('03-bridge');
+  await click('begin'); await wait('map/'); await shot('02-map');
+  assert.equal(await page.locator('.stop[id^=level-]').count(), 11);
+  assert.ok(await page.isDisabled('#level-2') && await page.isDisabled('#trial'));
+  await click('level-1'); await wait('prepare/'); await shot('03-prepare');
+  await launch(1); await shot('04-bridge');
   await drag(-10); await page.mouse.move(196, 557); await page.mouse.up();
   assert.equal((await status())[3], '0', '取消拖动不消耗掷数');
-  const first = await page.textContent('#item');
-  await page.click('#swap');
-  assert.notEqual(await page.textContent('#item'), first);
-  await drag(-86);
-  await shot('03-cut');
-  await page.mouse.move(196, 557); await page.mouse.up();
-  await page.click('#swap');
-  assert.equal(await page.textContent('#item'), first);
-  await play(0, -12);
+  assert.equal(await page.textContent('#item'), '风火葫芦');
+  await play(0, -12, true);
   assert.ok(Number((await status())[4]) > 0, '首掷有妖坠崖');
-  await shot('05-after');
-  console.log('首掷', await status());
-  await page.click('#ult'); assert.equal(await page.getAttribute('#ult', 'aria-pressed'), 'true');
-  for (let n = 1; n <= 18 && (await status())[0] === 'play'; n++) await play(n, [26, -22, 9, -8, 0][n % 5]);
+  for (let n = 1; n <= 10 && (await status())[0] === 'play'; n++) await play(n, [0, 20, -20][n % 3]);
   assert.equal((await status())[5], 'win');
-  await shot('06-win');
-  console.log('首关', await status());
-  await page.click('#continue'); await wait('play/2/ready'); await shot('07-mixed');
-  await page.click('#pause'); await page.click('#mode'); await page.click('#resume');
-  await page.click('#pause'); await page.click('#exit'); await page.click('#level-1');
-  await page.mouse.move(157, 306); await page.mouse.down(); await page.mouse.move(183, 306);
+  await shot('07-win');
+  const p1 = await profile();
+  assert.ok(p1.levels['c1-01'].stars && p1.jade);
+  assert.equal(await page.textContent('#stars'), '★'.repeat(p1.levels['c1-01'].stars) + '☆'.repeat(3 - p1.levels['c1-01'].stars));
+  await click('continue'); await launch(2); await shot('08-sword');
+  assert.equal(await page.textContent('#item'), '飞剑');
+  await click('ult'); assert.equal(await page.getAttribute('#ult', 'aria-pressed'), 'true');
+  for (let n = 0; n < 16 && (await status())[0] === 'play'; n++) {
+    if (n && await page.isEnabled('#ult')) await click('ult');
+    await play(n, [44,38,-4,-13,-25,-19,-22,-31,56][n % 9]);
+  }
+  assert.equal((await status())[5], 'win');
+  await click('continue'); await wait('prepare/3'); await shot('09-loadout');
+  await launch(3); await shot('10-third');
+  if (await page.isEnabled('#swap')) {
+    const item = await page.textContent('#item');
+    await click('swap'); assert.notEqual(await page.textContent('#item'), item);
+  }
+  await click('pause'); await click('mode'); await click('resume');
+  await leave();
+  await click('level-1'); await launch(1);
+  await page.mouse.move(163, 296); await page.mouse.down(); await page.mouse.move(190, 296);
   assert.match(await page.textContent('#hint'), /右切/);
-  await page.mouse.up(); await wait('play/1/ready/1');
-  await page.click('#pause'); await page.click('#exit'); await wait('map/');
-  await page.click('#level-3'); await wait('play/3/ready'); await shot('08-cliff');
+  await page.mouse.move(190, 410); await page.mouse.up();
+  await click('pause'); await click('mode'); await click('exit');
+  await page.reload(); await click('begin'); await wait('map/'); await shot('11-progress');
+  assert.ok(await page.isEnabled('#level-3'));
+  await click('collection'); await wait('collection/'); await shot('12-collection');
+  const before = await profile();
+  await click('artifact-gourd'); await click('upgrade');
+  const after = await profile();
+  assert.equal(after.artifacts.gourd, before.artifacts.gourd + 1);
+  assert.ok(after.jade < before.jade);
+  await click('back'); await click('daily'); await wait('prepare/'); await shot('13-daily');
+  await launch(0); await shot('14-daily-play');
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.click('#pause'); await page.click('#restart'); await wait('play/3/ready');
+  await click('pause'); await click('restart'); await wait('play/0/ready/0');
+  await leave(); await page.setViewportSize({ width: 393, height: 659 });
+
+  // 独立的通章存档夹具，仅解锁入口。试炼实际出手、三选一、跨关和结算都走正式界面。
+  const p = createProfile();
+  for (let i = 1; i <= 11; i++) p.levels['c1-' + String(i).padStart(2, '0')] = { stars: 3, clears: 1, tries: 1, bestSpare: 1, bestGate: 5 };
+  p.artifacts = Object.fromEntries(ARTIFACT_IDS.map(id => [id, 1]));
+  p.loadout = ['gourd', 'sword', 'axe'];
+  await page.evaluate(([k, v]) => localStorage.setItem(k, v), [PROFILE_KEY, encodeProfile(p)]);
+  await page.reload(); await click('begin'); await wait('map/'); await shot('15-unlocked');
+  await click('level-10'); await wait('prepare/10');
+  await shot('15b-select');
+  const active = page.locator('#ui .rack [aria-pressed=true]');
+  const initialPicks = await active.count();
+  assert.ok(initialPicks >= 2);
+  for (let i = 0; i < initialPicks - 1; i++) await active.first().click();
+  assert.ok(await page.isDisabled('#launch'));
+  await page.locator('#ui .rack [aria-pressed=false]').first().click();
+  await launch(10); await shot('15c-holes');
+  await leave();
+  await click('level-4'); await launch(4); await shot('15d-cracked');
+  await play(0, 69); await shot('15e-broken');
+  await leave();
+  await click('level-7'); await launch(7); await shot('15f-rocks');
+  await leave();
+  await click('trial'); await wait('prepare/'); await shot('16-trial');
+  await page.evaluate(() => {
+    const real = Date.now;
+    try {
+      Date.now = () => 1010;
+      document.querySelector('#launch').click();
+    } finally { Date.now = real; }
+  });
+  await wait('play/1/ready/0'); await shot('17-trial-play');
+  for (let i = 0; i < 30 && (await status())[0] === 'play'; i++) {
+    if (await page.isEnabled('#ult')) await click('ult');
+    await play(i, [0, 22, -24, 7, -8, 32, -32][i % 7]);
+    if (i === 1) await shot('18-terrain');
+  }
+  console.log('试炼首关', await status());
+  assert.equal((await status())[0], 'draft');
+  await shot('19-draft');
+  assert.equal(await page.locator('#draft .plain').count(), 3);
+  const gate = (await page.textContent('#draft p')).split('山门 ')[1].replaceAll(' ', '');
+  await click('offer-0'); await wait('play/2/ready/0');
+  assert.equal(await page.textContent('#hp'), gate);
+  await click('pause'); await click('exit'); await wait('result/'); await shot('20-settlement');
+  await click('continue'); await wait('map/');
+  const record = Object.values((await profile()).trials)[0];
+  assert.equal(record.runs, 1); assert.equal(record.bestDepth, 1);
   assert.deepEqual(errors, []);
-  console.log('通过：标题、地图、取消、交换、点妖右切、软吸首掷坠崖、绝技、首关胜利、第二关、第三关、窄屏重开。');
+  console.log('通过：首掷坠崖、前两关过关、第三关、星级与奖励、存档、升阶、每日、窄屏、试炼选带/实战/三选一/继承/放弃结算。');
 } finally { await browser.close(); }
