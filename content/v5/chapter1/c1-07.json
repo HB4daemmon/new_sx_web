@@ -37,17 +37,18 @@
       {"turn": 7, "mons": [{"kind": "fox", "c": 2}, {"kind": "crow", "c": 5}]}
     ],
     "gen": {
-      "rate": 1,
-      "base": 3,
-      "growEvery": 4,
-      "maxRow": 5,
-      "weights": [{"kind": "fox", "w": 3}, {"kind": "crow", "w": 2}, {"kind": "golem", "w": 0.6}]
+      "rate": 0.8,
+      "base": 2,
+      "growEvery": 5,
+      "maxRow": 4,
+      "weights": [{"kind": "fox", "w": 3}, {"kind": "crow", "w": 2}, {"kind": "golem", "w": 0.4}]
     }
   },
   "items": ["bell", "sword"],
   "firstItem": "bell",
+  "loadout": {"fixed": ["bell", "sword"]},
   "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
-  "prefill": 3,
+  "prefill": 2,
   "seed": 1070,
-  "stars": {"by": "gate", "two": 4, "three": 5, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "gate", "two": 4, "three": 5, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

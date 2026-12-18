@@ -43,8 +43,9 @@
   },
   "items": ["cone", "gourd"],
   "firstItem": "cone",
-  "target": {"nearest": [0.7, 1], "oracle": [0.9, 1]},
+  "loadout": {"fixed": ["cone", "gourd"]},
+  "target": {"nearest": [0.75, 1], "oracle": [0.9, 1]},
   "prefill": 3,
   "seed": 1050,
-  "stars": {"by": "gate", "two": 5, "three": 6, "basis": "三星=看线中位，二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "gate", "two": 3, "three": 4, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

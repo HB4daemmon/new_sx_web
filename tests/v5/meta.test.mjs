@@ -37,9 +37,10 @@ test('三星：缺省规则、关卡两种写法、outcomeFromState 容错', () 
   assert.equal(M.starsFor(protect, out({ result: 'lose' })), 0);
   const fall = { ...book.cliff }; // turnLimit 14 → 二星剩 2 掷、三星剩 4 掷
   assert.deepEqual(M.starRule(fall), { by: 'spare', two: 2, three: 4 });
-  assert.equal(M.starsFor(fall, out({ turn: 10, turnLimit: 14 })), 3);
-  assert.equal(M.starsFor(fall, out({ turn: 12, turnLimit: 14 })), 2);
-  assert.equal(M.starsFor(fall, out({ turn: 13, turnLimit: 14 })), 1);
+  assert.equal(M.starsFor(fall, out({ turn: 10, throws: 10, turnLimit: 14 })), 3);
+  assert.equal(M.starsFor(fall, out({ turn: 11, throws: 12, turnLimit: 14 })), 2, '剩余掷数按 throws 算（当场达成目标时 turn 少 1）');
+  assert.equal(M.starsFor(fall, out({ turn: 13, throws: 13, turnLimit: 14 })), 1);
+  assert.deepEqual(M.starRule({ ...fall, stars: { by: 'throwsLeft', two: 1, three: 6 } }), { by: 'spare', two: 1, three: 6 }, 'content/v5 写法');
   assert.deepEqual(M.starRule({ ...fall, stars: { by: 'kills', two: 5, three: 9 } }), { by: 'kills', two: 5, three: 9 });
   assert.deepEqual(M.starRule({ ...fall, stars: { throws: [8, 6] } }), { by: 'throws', two: 8, three: 6 });
   assert.equal(M.starsFor({ ...fall, stars: { throws: [8, 6] } }, out({ throws: 6 })), 3);
@@ -70,27 +71,35 @@ test('存档：校验和往返；篡改退备份；未来版本只读且拒写�
   assert.equal(clean.levels.a.stars, 3); assert.deepEqual(clean.loadout, ['sword']); assert.deepEqual(Object.keys(clean.daily.records), ['2026-12-01']);
 });
 
-test('主线：顺序解锁、首通奖励与法宝、星级灵玉只给新增、试炼在全通后解锁', () => {
-  const p = M.createProfile();
-  assert.ok(M.levelUnlocked(p, chapters, 'ch1', 'first'));
-  assert.ok(!M.levelUnlocked(p, chapters, 'ch1', 'preset'));
-  let r = M.recordLevel(p, chapters, 'ch1', book.first, out({ gate: 6, turnLimit: 6, turn: 6 }));
+test('主线（content/v5 第一章）：顺序解锁、首通奖励与法宝、星级灵玉只给新增、试炼在全通后解锁', () => {
+  const p = M.createProfile(), [l1, l2, l3, l4] = ch1.levels;
+  assert.equal(ch1.levels.length, 11); assert.ok(ch1.levels.every(id => book[id] && book[id].stars), '关卡来自 content/v5 且带星级');
+  assert.ok(M.levelUnlocked(p, chapters, 'ch1', l1));
+  assert.ok(!M.levelUnlocked(p, chapters, 'ch1', l2));
+  const lv1 = book[l1], T = lv1.turnLimit, rule = M.starRule(lv1);
+  assert.equal(rule.by, 'spare');
+  const win = spare => out({ turnLimit: T, throws: T - spare, turn: T - spare });
+  let r = M.recordLevel(p, chapters, 'ch1', lv1, win(rule.two));
   assert.equal(r.stars, 2); assert.ok(r.firstClear); assert.equal(r.reward.jade, 20 + 2 * M.STAR_JADE);
-  assert.deepEqual(r.unlocked.levels, ['preset']);
-  r = M.recordLevel(p, chapters, 'ch1', book.first, out({ gate: 10, turnLimit: 6, turn: 6 }));
+  assert.deepEqual(r.unlocked.levels, [l2]);
+  r = M.recordLevel(p, chapters, 'ch1', lv1, win(rule.three));
   assert.equal(r.stars, 3); assert.ok(!r.firstClear); assert.equal(r.reward.jade, M.STAR_JADE); assert.ok(r.newBest);
-  r = M.recordLevel(p, chapters, 'ch1', book.first, out({ gate: 1, turnLimit: 6, turn: 6 }));
-  assert.equal(r.reward.jade, 0); assert.equal(p.levels.first.stars, 3);
-  r = M.recordLevel(p, chapters, 'ch1', book.preset, out({ result: 'lose', gate: 0 }));
-  assert.equal(r.stars, 0); assert.equal(p.levels.preset.tries, 1); assert.ok(!('seal' in p.artifacts));
-  r = M.recordLevel(p, chapters, 'ch1', book.preset, out());
-  assert.deepEqual(r.reward.artifacts, ['seal']); assert.equal(p.artifacts.seal, 0);
+  r = M.recordLevel(p, chapters, 'ch1', lv1, win(0));
+  assert.equal(r.reward.jade, 0); assert.equal(p.levels[l1].stars, 3);
+  for (const id of [l2, l3]) M.recordLevel(p, chapters, 'ch1', book[id], out({ turnLimit: book[id].turnLimit }));
+  r = M.recordLevel(p, chapters, 'ch1', book[l4], out({ result: 'lose', gate: 0 }));
+  assert.equal(r.stars, 0); assert.equal(p.levels[l4].tries, 1); assert.ok(!('axe' in p.artifacts));
+  r = M.recordLevel(p, chapters, 'ch1', book[l4], out({ turnLimit: book[l4].turnLimit }));
+  assert.deepEqual(r.reward.artifacts, ['axe'], '破壁关教开山斧，过关收下'); assert.equal(p.artifacts.axe, 0);
   assert.ok(!M.trialUnlocked(p, chapters, 'ch1'));
-  for (const id of ch1.levels.slice(2)) M.recordLevel(p, chapters, 'ch1', book[id], out({ turnLimit: book[id].turnLimit }));
+  for (const id of ch1.levels.slice(4)) M.recordLevel(p, chapters, 'ch1', book[id], out({ turnLimit: book[id].turnLimit }));
   assert.ok(M.trialUnlocked(p, chapters, 'ch1'));
   const v = M.progressView(p, chapters, book)[0];
-  assert.equal(v.cleared, true); assert.equal(v.next, null); assert.equal(v.trial.unlocked, true); assert.equal(v.levels[0].name, book.first.name);
+  assert.equal(v.cleared, true); assert.equal(v.next, null); assert.equal(v.trial.unlocked, true); assert.equal(v.levels[0].name, book[l1].name);
   assert.equal(Object.keys(p.artifacts).length, 8, '第一章收齐 8 件');
+  // 教学关强制带本关法宝；后段关自由选带
+  assert.deepEqual(M.loadoutRules(p, book[l4]).fixed, book[l4].items);
+  assert.equal(M.loadoutRules(p, book[ch1.levels.at(-1)]).fixed, null);
 });
 
 test('关前选带：2 件起，总星达标后 3 件；关卡 fixed 强制；配置能被内核开局', () => {
@@ -119,17 +128,19 @@ test('法宝升阶：花费、上限，规则修改编译进内核配置', () =>
   assert.equal(M.upgradeArtifact(p, 'gourd').reason, 'maxTier');
   assert.equal(M.upgradeArtifact(p, 'axe').reason, 'notOwned');
   const cfg = M.buildPlayConfig(book.std, { seed: 1, artifacts: ['gourd', 'axe', 'flag'], tiers: { gourd: 2, axe: 0, flag: 2 } });
-  assert.equal(cfg.tune.blastR, C.BASE_TUNE.blastR * 1.2);
   assert.ok(Math.abs(cfg.tune.arcR - C.BASE_TUNE.arcR * 1.2) < 1e-9);
   assert.deepEqual(cfg.flags, ['gourd.chain']);
-  assert.deepEqual(cfg.itemMods.gourd.fireTurns, { add: 1 });
-  assert.deepEqual(cfg.itemMods.flag.strikes, { add: 1 });
-  // 内核还没有开山斧/引雷旗时退用：axe→stone，flag→lei
-  assert.deepEqual(cfg.items, ['gourd', 'stone', 'lei']);
-  assert.equal(M.coreItemOf('axe', ['axe', 'stone']), 'axe');
-  assert.equal(M.coreItemOf('bell', ['x']), null);
+  assert.deepEqual(cfg.itemMods.gourd, { blastR: { mul: 1.2 }, fireTurns: { add: 1 } });
+  assert.deepEqual(cfg.itemMods.flag, { strikes: { add: 1 }, arcs: { add: 1 } });
+  assert.deepEqual(cfg.items, ['gourd', 'axe', 'flag'], '外层 id 即内核 id');
+  assert.equal(M.coreItemOf('thorn'), 'thorn'); assert.equal(M.coreItemOf('vine'), null); assert.equal(M.coreItemOf('bell', ['x']), null);
+  assert.deepEqual(Object.keys(M.ARTIFACTS).sort(), C.ITEM_IDS.slice().sort());
   const view = M.collectionView(p); assert.equal(view.length, 8); assert.equal(view.find(v => v.id === 'gourd').tier, 2);
-  assert.ok(C.createGame(cfg).tune.blastR > C.BASE_TUNE.blastR, '内核吃到升阶后的调参');
+  const s = C.createGame(cfg);
+  assert.ok(s.ip.gourd.blastR > C.BASE_TUNE.blastR && s.ip.gourd.fireTurns === C.BASE_TUNE.fireTtl + 1, '内核吃到升阶后的法宝参数');
+  assert.equal(s.ip.flag.strikes, 2); assert.equal(s.ip.flag.arcs, C.BASE_TUNE.flagChain + 1); assert.deepEqual(s.flags, ['gourd.chain']);
+  // 每件每阶的修改都被内核认得（没有被忽略的键）
+  for (const id of M.ARTIFACT_IDS) { const c = M.compileMods({ [id]: 2 }, [id]); assert.deepEqual(c.ignored, [], id); for (const f of c.flags) assert.ok(f in C.RULE_FLAGS, f); }
 });
 
 test('试炼：关序确定且不重复，最后一关为首领；三选一、山门血继承；命令回放一致', () => {
@@ -137,23 +148,26 @@ test('试炼：关序确定且不重复，最后一关为首领；三选一、�
   const init = M.trialInit(p, ch1, book, { seed: 12345, loadout: ['gourd', 'sword'] });
   const a = M.startTrial(init), b = M.startTrial(init);
   assert.deepEqual(a.stages, b.stages);
-  assert.equal(a.stages.length, 5); assert.equal(a.stages[4].level, 'boss');
+  assert.equal(a.stages.length, 5); assert.equal(a.stages[4].level, 'c1-11', '末关首领·石傀王');
+  assert.deepEqual(a.stages.slice(0, 4).map(s => s.level), ['trial-1', 'trial-2', 'trial-3', 'trial-4'], '生成器一关一档');
+  assert.notDeepEqual(init.levels['trial-1'].initial, M.trialInit(p, ch1, book, { seed: 999, loadout: ['gourd'] }).levels['trial-1'].initial, '换种子换关');
   assert.equal(new Set(a.stages.slice(0, 4).map(s => s.level)).size, 4);
   assert.notDeepEqual(M.startTrial(M.trialInit(p, ch1, book, { seed: 999, loadout: ['gourd'] })).stages.map(s => s.seed), a.stages.map(s => s.seed));
-  assert.ok(a.stages[3].rate > a.stages[0].rate * 0.99 || a.stages[3].rate === undefined);
   assert.equal(M.trialApply(a, { t: 'pick', i: 0 }).ok, false);
-  const cfg0 = M.stageConfig(a); assert.equal(cfg0.level.gate, 10); assert.equal(cfg0.meta.gateMax, 10);
+  const cfg0 = M.stageConfig(a); assert.equal(cfg0.gate, 10); assert.equal(cfg0.gateMax, 10); assert.equal(cfg0.meta.gateMax, 10);
   let e = M.trialApply(a, { t: 'stage', outcome: out({ gate: 7, gateMax: 10 }) });
   assert.ok(e.ok); assert.equal(a.phase, 'draft'); assert.equal(a.gate, 7); assert.equal(a.offers.length, 3);
   assert.deepEqual(a.offers.map(o => o.kind), ['artifact', 'xinfa', 'upgrade']);
   const pickArt = a.offers[0];
   assert.ok(M.trialApply(a, { t: 'pick', i: 0 }).ok); assert.ok(a.items.includes(pickArt.id));
-  assert.equal(M.stageConfig(a).level.gate, 7, '山门血跨关继承');
+  assert.equal(M.stageConfig(a).gate, 7, '山门血跨关继承'); assert.equal(M.stageConfig(a).gateMax, 10);
+  { const s = C.createGame(M.stageConfig(a)); assert.equal(s.gate, 7); assert.equal(s.gateMax, 10); }
   e = M.trialApply(a, { t: 'stage', outcome: out({ gate: 50 }) }); assert.equal(a.gate, 7, '上报的山门血不能超过起始值');
   M.trialApply(a, { t: 'skip' });
   M.trialApply(a, { t: 'stage', outcome: out({ gate: 5 }) });
   const xi = a.offers.findIndex(o => o.kind === 'xinfa'); M.trialApply(a, { t: 'pick', i: xi });
   assert.equal(a.xinfa.length, 1); assert.deepEqual(M.stageConfig(a).xinfa, a.xinfa);
+  assert.ok(a.xinfa[0] in C.XINFA); assert.deepEqual(C.createGame(M.stageConfig(a)).xinfa, a.xinfa, '心法进内核');
   M.trialApply(a, { t: 'stage', outcome: out({ gate: 4 }) }); M.trialApply(a, { t: 'pick', i: 2 });
   M.trialApply(a, { t: 'stage', outcome: out({ gate: 3 }) });
   assert.equal(a.phase, 'won'); assert.equal(M.trialDepth(a), 5);
@@ -186,7 +200,7 @@ test('试炼：输一关即结束；中途放弃按已过关数结算；山门�
 
 test('试炼 × 真实内核：上报命令序列，外层用内核回放得成绩，整段试炼可回放', () => {
   const p = M.createProfile();
-  const init = M.trialInit(p, { ...ch1, trial: { ...ch1.trial, stages: 3, pool: [{ level: 'std' }, { level: 'mixed' }] , final: 'first' } }, book, { seed: 77, loadout: ['gourd', 'sword'] });
+  const init = M.trialInit(p, { ...ch1, trial: { ...ch1.trial, stages: 3, final: 'c1-01' } }, book, { seed: 77, loadout: ['gourd', 'sword'] });
   const run = M.startTrial(init); let stages = 0;
   while (run.phase === 'stage' || run.phase === 'draft') {
     if (run.phase === 'draft') { M.trialApply(run, { t: 'pick', i: 0 }); continue; }
@@ -225,8 +239,9 @@ test('每日一关：同日同题、换日换题；连续天数；配置可开�
 
 test('章节格式校验', () => {
   assert.doesNotThrow(() => M.parseChapter(JSON.parse(JSON.stringify(ch1)), book));
-  assert.throws(() => M.parseChapter({ ...ch1, levels: ['first', 'nope'] }, book), /未知关卡 nope/);
-  assert.throws(() => M.parseChapter({ ...ch1, levels: ['first', 'first'] }), /重复/);
-  assert.throws(() => M.parseChapter({ ...ch1, firstClear: { first: { artifacts: ['ball'] } } }), /未知法宝/);
-  assert.throws(() => M.parseChapter({ ...ch1, trial: { ...ch1.trial, pool: [] } }), /pool/);
+  const l1 = ch1.levels[0];
+  assert.throws(() => M.parseChapter({ ...ch1, levels: [l1, 'nope'] }, book), /未知关卡 nope/);
+  assert.throws(() => M.parseChapter({ ...ch1, levels: [l1, l1] }), /重复/);
+  assert.throws(() => M.parseChapter({ ...ch1, firstClear: { [l1]: { artifacts: ['vine'] } } }), /未知法宝/);
+  assert.throws(() => M.parseChapter({ ...ch1, trial: { ...ch1.trial, pool: [], gen: undefined } }), /pool/);
 });

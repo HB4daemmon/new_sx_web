@@ -1,4 +1,4 @@
-import type { GongfaId, ItemId, MonKind, Shape, Tune } from './defs.js';
+import type { GongfaId, ItemId, ItemMods, ItemParams, MonKind, RuleFlag, Shape, Tune, XinfaId } from './defs.js';
 import type { LevelDef } from './level.js';
 import type { RngStreams } from './rng.js';
 
@@ -37,6 +37,16 @@ export interface GameConfig {
   tune?: Partial<Tune>;
   /** 覆盖关卡补怪速率（难度档）。 */
   rate?: number;
+  /** 外层升阶：按法宝改参数（键见 ITEM_PARAM_DOC；未知键忽略）。 */
+  itemMods?: ItemMods;
+  /** 外层升阶打开的命名规则（见 RULE_FLAGS；未知规则忽略）。 */
+  flags?: string[];
+  /** 心法（章末试炼三选一，见 XINFA；未知 id 忽略）。 */
+  xinfa?: string[];
+  /** 起始山门血（试炼跨关继承）；缺省 level.gate。 */
+  gate?: number;
+  /** 山门血上限；缺省 max(level.gate, gate)。 */
+  gateMax?: number;
 }
 
 export interface GameState {
@@ -53,7 +63,12 @@ export interface GameState {
   gate: number; gateMax: number;
   mons: Mon[]; props: Prop[];
   nextId: number;
-  kills: number; falls: number; breaches: number; throws: number;
+  /** kills = 全部击杀；falls = 坠落（坠崖 + 坠洞），其中 holeFalls 为坠洞。 */
+  kills: number; falls: number; holeFalls: number; breaches: number; throws: number;
+  /** 各法宝解析后的参数（Tune 缺省 + itemMods + 心法）。 */
+  ip: ItemParams;
+  /** 生效的命名规则与心法（已去重、过滤未知）。 */
+  flags: RuleFlag[]; xinfa: XinfaId[];
   pouch: Pouch;
   gongfa: GongfaId; ultCd: number;
   result: 'play' | 'win' | 'lose';
@@ -67,6 +82,8 @@ export interface Ball {
   /** 胶囊朝向（单位向量）。 */ ux: number; uy: number;
   m: number; e: number; k: number; dmg: number;
   alive: boolean; heavy: boolean; hits: number; id: number; spin: number;
+  /** 已飞行距离（落星锥按射程落下）。 */ dist: number;
+  /** 已反弹过（心法·回响）、已回旋过（axe.return）。 */ bounced: boolean; returned: boolean;
 }
 
 export interface ShotEvents {

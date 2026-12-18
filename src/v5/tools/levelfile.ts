@@ -1,11 +1,10 @@
 // 关卡文件（content/v5/**）：闯关与试炼共用的作者格式，以及把它适配成内核 LevelDef 的转换。
-// 作者格式比内核格式多几样：格子坐标（c,r）、地形（格子/障碍/岩壁行段）、星级规则、难度目标、旧内核代用。
-// 内核正在加入地形与新法宝：这里的物品、妖怪 id 都按字符串处理，缺什么由 kernelCaps() 探测、按代用链替换，
-// 并把关卡标成「临时」（provisional），星级阈值也随之标临时。
+// 作者格式比内核格式多几样：格子坐标（c,r，可带小数）、地形写成格子/器物列表、星级规则、难度目标。
+// toCoreLevel 一一映射到内核真实字段：grid（列行）、terrain（holes/ice/fire/thorn/rocks/bells/flags）、walls（按行的缺口/耐久/裂壁）。
 import * as C from '../core/index.js';
 
-export type ObjectiveType = 'fall' | 'protect' | 'boss';
-export type Objective = { type: 'fall'; n: number } | { type: 'protect' } | { type: 'boss' };
+export type ObjectiveType = 'fall' | 'kill' | 'clear' | 'protect' | 'boss';
+export type Objective = { type: 'fall'; n: number } | { type: 'kill'; n: number } | { type: 'clear' } | { type: 'protect' } | { type: 'boss' };
 export type CellType = 'flat' | 'ice' | 'hole' | 'fire' | 'thorn';
 export type PropKind = 'rock' | 'bell' | 'flag';
 export type Gap = [number, number];
@@ -24,7 +23,7 @@ export interface Terrain {
 }
 export type StarBy = 'throwsLeft' | 'gate';
 /** 星级：一星 = 过关；二/三星 = 分数 ≥ two/three。throwsLeft = 回合上限 − 已掷数；gate = 剩余山门血。 */
-export interface StarRule { by: StarBy; two: number; three: number; provisional?: boolean; basis?: string }
+export interface StarRule { by: StarBy; two: number; three: number; basis?: string }
 export interface Target { random?: [number, number]; nearest?: [number, number]; line?: [number, number]; oracle?: [number, number] }
 export interface SpawnGen { rate: number; base: number; growEvery: number; maxRow: number; weights: { kind: string; w: number; from?: number; grow?: number; max?: number }[]; until?: number }
 
@@ -50,71 +49,49 @@ export interface LevelFile {
   spawn: { table?: { turn: number; mons: FileSpawn[] }[]; gen?: SpawnGen };
   items: string[];
   firstItem?: string;
+  /** 关前选带：fixed = 教学关强制带这些（缺省自由选，推荐 items）。外层读，内核不读。 */
+  loadout?: { fixed?: string[]; slots?: number };
   summon?: { every: number; kind: string; n: number };
   terrain?: Terrain;
-  /** 内核缺能力时（无地形/缺法宝）改用的字段，例如给出代用缺口。note 写明代用含义。 */
-  fallback?: Partial<Pick<LevelFile, 'rails' | 'initial' | 'items' | 'firstItem' | 'spawn' | 'gate' | 'turnLimit' | 'objective'>> & { note?: string };
   /** 设计目标：各 bot 过关率区间，v5:levels 超出即报警。 */
   target?: Target;
   stars?: StarRule;
 }
 
-/** 所有已知（新旧内核并集）的法宝与妖怪 id。 */
-export const KNOWN_ITEMS = ['stone', 'sword', 'gourd', 'split', 'lei', 'ice', 'seal', 'rope', 'axe', 'cone', 'thorn', 'bell', 'flag'];
-export const KNOWN_MONS = ['crow', 'fox', 'bat', 'golem', 'mole', 'banner', 'boss'];
+/** 内核的法宝与妖怪 id。 */
+export const KNOWN_ITEMS: readonly string[] = C.ITEM_IDS;
+export const KNOWN_MONS: readonly string[] = Object.keys(C.MON);
 const CELL_TYPES: CellType[] = ['flat', 'ice', 'hole', 'fire', 'thorn'];
 const PROP_KINDS: PropKind[] = ['rock', 'bell', 'flag'];
 
-/** 内核缺某件法宝时的代用链（按序取第一个内核有的）。 */
-export const ITEM_FALLBACK: Record<string, string[]> = {
-  axe: ['seal', 'stone'], cone: ['gourd'], thorn: ['ice', 'stone'], bell: ['seal', 'stone'], flag: ['lei', 'gourd'],
-  stone: ['axe', 'seal'], split: ['gourd'], lei: ['flag', 'gourd'], ice: ['thorn', 'gourd'], rope: ['gourd'],
-  sword: ['stone'], gourd: ['stone'], seal: ['axe', 'stone'],
-};
-export const MON_FALLBACK: Record<string, string[]> = { mole: ['crow'], banner: ['fox'], bat: ['crow'], fox: ['crow'] };
-
-export interface Caps { items: Set<string>; mons: Set<string>; terrain: boolean }
-
-/** 探测当前内核：有哪些法宝、妖怪，是否有格子地形（GameState 上有 grid 与 walls）。 */
-export function kernelCaps(): Caps {
-  const items = new Set<string>(C.ITEM_IDS as readonly string[]);
-  const mons = new Set<string>(Object.keys(C.MON));
-  let terrain = false;
-  try {
-    const probe = { id: 'probe', name: 'probe', rails: { L: [], R: [] }, gate: 1, turnLimit: 1, objective: { type: 'protect' }, spawn: {}, items: [[...items][0]] };
-    const s = C.createGame({ level: probe as unknown as C.LevelDef, seed: 1 }) as unknown as Record<string, unknown>;
-    terrain = 'grid' in s && 'walls' in s;
-  } catch { terrain = false; }
-  return { items, mons, terrain };
-}
-
 export interface GridGeom { x0: number; x1: number; y0: number; y1: number; cols: number; rows: number; cw: number; ch: number }
 export function geometry(f: Pick<LevelFile, 'bridge' | 'terrain'>): GridGeom {
-  const B = f.bridge || C.DEFAULT_BRIDGE, cols = f.terrain?.cols ?? 8, rows = f.terrain?.rows ?? 14;
+  const B = f.bridge || C.DEFAULT_BRIDGE, cols = f.terrain?.cols ?? C.DEFAULT_GRID.cols, rows = f.terrain?.rows ?? C.DEFAULT_GRID.rows;
   return { ...B, cols, rows, cw: (B.x1 - B.x0) / cols, ch: (B.y1 - B.y0) / rows };
 }
 /** 格子坐标 → 像素（格心）。 */
 export const cellX = (g: GridGeom, c: number) => g.x0 + (c + 0.5) * g.cw;
 export const cellY = (g: GridGeom, r: number) => g.y0 + (r + 0.5) * g.ch;
-/** 岩壁缺口行段 → 像素缺口。 */
+/** 岩壁缺口行段 → 像素缺口（只给旧格式/报告用）。 */
 export const rowsToGap = (g: GridGeom, [r0, r1]: Gap): Gap => [Math.round(g.y0 + r0 * g.ch), Math.round(g.y0 + (r1 + 1) * g.ch)];
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isGap = (v: unknown): v is Gap => Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]) && v[0] <= v[1];
 
-/** 作者层校验：返回错误列表（空 = 通过）。不依赖当前内核，只用新旧并集。 */
+/** 作者层校验：返回错误列表（空 = 通过）。 */
 export function validateLevelFile(raw: unknown): string[] {
   const errs: string[] = [], f = raw as LevelFile, e = (m: string) => errs.push(m);
   if (!f || typeof f !== 'object') return ['不是对象'];
   if (typeof f.id !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(f.id)) e('id 须为小写字母数字与连字符');
   if (!isNum(f.chapter) || !isNum(f.index)) e('chapter/index 须为数字');
   if (typeof f.name !== 'string' || !f.name) e('缺 name');
-  if (!f.objective || !['fall', 'protect', 'boss'].includes(f.objective.type)) e('objective.type 未知');
-  else if (f.objective.type === 'fall' && !(isNum(f.objective.n) && f.objective.n > 0)) e('objective.n 须为正数');
+  if (!f.objective || !(C.OBJECTIVE_TYPES as readonly string[]).includes(f.objective.type)) e('objective.type 未知');
+  else if ((f.objective.type === 'fall' || f.objective.type === 'kill') && !(isNum(f.objective.n) && f.objective.n > 0)) e('objective.n 须为正数');
+  if (f.objective?.type === 'clear' && f.spawn?.gen && f.spawn.gen.until == null) e('清场关的随机补怪须给 until');
   if (!isNum(f.gate) || f.gate <= 0) e('gate 须为正数');
   if (!isNum(f.turnLimit) || f.turnLimit <= 0) e('turnLimit 须为正数');
   if (!Array.isArray(f.items) || !f.items.length) e('items 须为非空列表');
-  for (const it of [...(f.items || []), ...(f.firstItem ? [f.firstItem] : []), ...(f.fallback?.items || [])]) if (!KNOWN_ITEMS.includes(it)) e('未知法宝 ' + it);
+  for (const it of [...(f.items || []), ...(f.firstItem ? [f.firstItem] : []), ...(f.loadout?.fixed || [])]) if (!KNOWN_ITEMS.includes(it)) e('未知法宝 ' + it);
   if (f.firstItem && f.items && !f.items.includes(f.firstItem)) e('firstItem 不在 items 中');
   const g = geometry(f);
   const posOk = (p: Pos, needY: boolean) => {
@@ -125,7 +102,7 @@ export function validateLevelFile(raw: unknown): string[] {
     if (y != null && (y < g.y0 - 1 || y > g.y1)) return false;
     return true;
   };
-  for (const m of [...(f.initial || []), ...(f.fallback?.initial || [])]) {
+  for (const m of f.initial || []) {
     if (!KNOWN_MONS.includes(m.kind)) e('initial 含未知妖 ' + m.kind);
     if (!posOk(m, true)) e(`initial ${m.kind} 位置缺失或出桥 ${JSON.stringify(m)}`);
   }
@@ -141,14 +118,15 @@ export function validateLevelFile(raw: unknown): string[] {
   if (t) {
     for (const c of t.cells || []) {
       if (!CELL_TYPES.includes(c.t)) e('未知格子类型 ' + c.t);
-      if (!(c.c >= 0 && c.c < g.cols && c.r >= 0 && c.r < g.rows)) e(`格子出界 ${c.c},${c.r}`);
+      if (!(Number.isInteger(c.c) && Number.isInteger(c.r) && c.c >= 0 && c.c < g.cols && c.r >= 0 && c.r < g.rows)) e(`格子出界 ${c.c},${c.r}`);
       if (c.t === 'hole' && c.r === 0) e('桥头第 0 行不能放空洞（补怪行）');
     }
     for (const p of t.props || []) {
       if (!PROP_KINDS.includes(p.kind)) e('未知障碍 ' + p.kind);
-      if (!(p.c >= 0 && p.c < g.cols && p.r >= 0 && p.r < g.rows)) e(`障碍出界 ${p.c},${p.r}`);
+      if (!(Number.isInteger(p.c) && Number.isInteger(p.r) && p.c >= 0 && p.c < g.cols && p.r >= 0 && p.r < g.rows)) e(`障碍出界 ${p.c},${p.r}`);
     }
     for (const side of ['L', 'R'] as const) for (const gp of t.walls?.[side] || []) if (!isGap(gp) || gp[0] < 0 || gp[1] >= g.rows) e(`岩壁缺口 ${side} 行段非法 ${JSON.stringify(gp)}`);
+    for (const k of t.walls?.weak || []) if (!(k && (k.side === 'L' || k.side === 'R') && isGap([k.r0, k.r1]) && k.r0 >= 0 && k.r1 < g.rows && isNum(k.hp) && k.hp > 0)) e('裂壁 weak 格式错 ' + JSON.stringify(k));
     if (!walkable(f)) e('地形把桥面完全堵死（空洞/障碍连成一排）');
   }
   if (!f.rails && !t?.walls) e('须给 rails 或 terrain.walls');
@@ -184,84 +162,57 @@ export function walkable(f: Pick<LevelFile, 'bridge' | 'terrain'>): boolean {
   return false;
 }
 
-/** 本关需要、但内核还没有的能力（法宝、妖怪、地形）。 */
-export function missingCaps(f: LevelFile, caps: Caps): string[] {
-  const out = new Set<string>();
-  for (const it of f.items) if (!caps.items.has(it)) out.add('item:' + it);
-  const kinds = [...(f.initial || []), ...(f.spawn.table || []).flatMap(r => r.mons)].map(m => m.kind)
-    .concat((f.spawn.gen?.weights || []).map(w => w.kind), f.summon ? [f.summon.kind] : []);
-  for (const k of kinds) if (!caps.mons.has(k)) out.add('mon:' + k);
-  const t = f.terrain;
-  if (!caps.terrain && t && ((t.cells || []).length || (t.props || []).length || (t.walls?.weak || []).length)) out.add('terrain');
-  return [...out];
-}
+const CELL_KEY: Record<Exclude<CellType, 'flat'>, 'holes' | 'ice' | 'fire' | 'thorn'> = { hole: 'holes', ice: 'ice', fire: 'fire', thorn: 'thorn' };
+const PROP_KEY: Record<PropKind, 'rocks' | 'bells' | 'flags'> = { rock: 'rocks', bell: 'bells', flag: 'flags' };
 
-const pick = (id: string, have: Set<string>, chain: Record<string, string[]>) => have.has(id) ? id : (chain[id] || []).find(x => have.has(x));
-
-export interface Adapted {
-  /** 可直接交给 C.createGame / C.parseLevel 的关卡。 */
-  level: C.LevelDef;
-  /** 内核缺能力、用了代用：星级与难度都只作临时参考。 */
-  provisional: boolean;
-  missing: string[];
-  /** 人读的代用说明。 */
-  notes: string[];
-}
-
-/** 把作者格式转成内核 LevelDef。terrain 原样透传（字段名待内核合并后对齐），岩壁缺口行段同时折算成像素 rails。 */
-export function toCoreLevel(src: LevelFile, caps: Caps = kernelCaps()): Adapted {
-  const missing = missingCaps(src, caps), notes: string[] = [];
-  let f: LevelFile = src;
-  if (missing.length && src.fallback) {
-    const { note, ...over } = src.fallback;
-    f = { ...src, ...over };
-    notes.push('用旧内核代用字段' + (note ? '：' + note : ''));
-  }
+/**
+ * 把作者格式转成内核 LevelDef（可直接交给 C.parseLevel / C.createGame）：
+ *  妖的格子坐标折成像素；terrain.cols/rows → grid；cells/props → terrain 各列表（带回合的写成 [c,r,ttl]）；
+ *  terrain.walls → walls（按行）；作者层的 teach/hint/seed/stars/loadout 等透传给外层。
+ */
+export function toCoreLevel(f: LevelFile): C.LevelDef {
   const g = geometry(f);
   const px = (p: FileSpawn, needY: boolean) => {
-    const o: { kind: string; x?: number; y?: number } = { kind: p.kind };
+    const o: { kind: C.MonKind; x?: number; y?: number } = { kind: p.kind as C.MonKind };
     const x = isNum(p.x) ? p.x : isNum(p.c) ? cellX(g, p.c) : undefined;
     const y = isNum(p.y) ? p.y : isNum(p.r) ? cellY(g, p.r) : undefined;
     if (x != null) o.x = Math.round(x * 10) / 10;
     if (y != null) o.y = Math.round(y * 10) / 10; else if (needY) o.y = g.y0 + g.ch / 2;
     return o;
   };
-  const mon = (k: string) => {
-    const r = pick(k, caps.mons, MON_FALLBACK);
-    if (!r) throw new Error(`关卡 ${src.id}: 妖 ${k} 内核没有且无代用`);
-    if (r !== k) notes.push(`妖 ${k}→${r}`);
-    return r;
-  };
-  const items: string[] = [];
-  for (const it of f.items) {
-    const r = pick(it, caps.items, ITEM_FALLBACK);
-    if (!r) throw new Error(`关卡 ${src.id}: 法宝 ${it} 内核没有且无代用`);
-    if (r !== it) notes.push(`法宝 ${it}→${r}`);
-    if (!items.includes(r)) items.push(r);
-  }
-  const first = f.firstItem ? pick(f.firstItem, caps.items, ITEM_FALLBACK) : undefined;
-  let rails = f.rails;
-  if (!rails) {
-    const w = f.terrain?.walls || {};
-    rails = { L: (w.L || []).map(r => rowsToGap(g, r)), R: (w.R || []).map(r => rowsToGap(g, r)) };
-  }
-  if (!caps.terrain && f.terrain && ((f.terrain.cells || []).length || (f.terrain.props || []).length)) notes.push('内核无格子地形：空洞/危险区/障碍未生效');
-  const level: Record<string, unknown> = {
-    id: src.id, name: src.name, gate: f.gate, turnLimit: f.turnLimit, objective: f.objective, rails,
+  const L: C.LevelDef = {
+    id: f.id, name: f.name, gate: f.gate, turnLimit: f.turnLimit, objective: f.objective as C.Objective,
     spawn: {
-      ...(f.spawn.table ? { table: f.spawn.table.map(row => ({ turn: row.turn, mons: row.mons.map(m => ({ ...px(m, false), kind: mon(m.kind) })) })) } : {}),
-      ...(f.spawn.gen ? { gen: { ...f.spawn.gen, weights: f.spawn.gen.weights.map(w => ({ ...w, kind: mon(w.kind) })) } } : {}),
+      ...(f.spawn.table ? { table: f.spawn.table.map(row => ({ turn: row.turn, mons: row.mons.map(m => px(m, false)) })) } : {}),
+      ...(f.spawn.gen ? { gen: { ...f.spawn.gen, weights: f.spawn.gen.weights.map(w => ({ ...w, kind: w.kind as C.MonKind })) } } : {}),
     },
-    items,
+    items: f.items as C.ItemId[],
   };
-  if (f.initial) level.initial = f.initial.map(m => ({ ...px(m, true), kind: mon(m.kind) }));
-  if (f.bridge) level.bridge = f.bridge;
-  if (f.slip != null) level.slip = f.slip;
-  if (f.prefill) level.prefill = f.prefill;
-  if (first && items.includes(first)) level.firstItem = first;
-  if (f.summon) level.summon = { ...f.summon, kind: mon(f.summon.kind) };
-  if (f.terrain) level.terrain = f.terrain;
-  return { level: level as unknown as C.LevelDef, provisional: missing.length > 0, missing, notes: [...new Set(notes)] };
+  if (f.rails) L.rails = f.rails;
+  const t = f.terrain;
+  if (t) {
+    if (t.cols != null || t.rows != null) L.grid = { cols: g.cols, rows: g.rows };
+    if (t.walls) {
+      const w = t.walls; L.walls = { L: (w.L || []).map(x => [x[0], x[1]]), R: (w.R || []).map(x => [x[0], x[1]]) };
+      if (w.hp != null) L.walls.hp = w.hp;
+      if (w.weak?.length) L.walls.weak = w.weak.map(k => ({ ...k }));
+    }
+    const terr: NonNullable<C.LevelDef['terrain']> = {};
+    const cellOf = (c: number, r: number, ttl?: number): C.Cell => ttl ? [c, r, ttl] : [c, r];
+    for (const c of t.cells || []) if (c.t !== 'flat') (terr[CELL_KEY[c.t]] ||= []).push(cellOf(c.c, c.r, c.ttl));
+    for (const p of t.props || []) (terr[PROP_KEY[p.kind]] ||= []).push(cellOf(p.c, p.r, p.ttl));
+    if (Object.keys(terr).length) L.terrain = terr;
+  }
+  if (f.initial) L.initial = f.initial.map(m => px(m, true));
+  if (f.bridge) L.bridge = f.bridge;
+  if (f.slip != null) L.slip = f.slip;
+  if (f.prefill) L.prefill = f.prefill;
+  if (f.firstItem && f.items.includes(f.firstItem)) L.firstItem = f.firstItem as C.ItemId;
+  if (f.summon) L.summon = { ...f.summon, kind: f.summon.kind as C.MonKind };
+  if (f.stars) L.stars = { by: f.stars.by, two: f.stars.two, three: f.stars.three };
+  if (f.loadout) L.loadout = { ...f.loadout, ...(f.loadout.fixed ? { fixed: f.loadout.fixed.slice() } : {}) };
+  for (const k of ['teach', 'hint', 'seed', 'chapter', 'index'] as const) if (f[k] != null) (L as unknown as Record<string, unknown>)[k] = f[k];
+  return L;
 }
 
 // —— 星级 ——

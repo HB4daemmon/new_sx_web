@@ -7,7 +7,7 @@
   "hint": "葫芦炸开鸦群，把它们送出崖口。",
   "objective": {"type": "fall", "n": 3},
   "gate": 10,
-  "turnLimit": 10,
+  "turnLimit": 12,
   "slip": 16,
   "terrain": {"walls": {"L": [[4, 8]], "R": [[4, 8]]}},
   "initial": [
@@ -21,18 +21,21 @@
   ],
   "spawn": {
     "table": [
-      {"turn": 1, "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 6}]},
-      {"turn": 2, "mons": [{"kind": "crow", "c": 2}, {"kind": "fox", "c": 5}]},
+      {"turn": 1, "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}]},
+      {"turn": 2, "mons": [{"kind": "crow", "c": 1}, {"kind": "fox", "c": 5}]},
       {
         "turn": 3,
-        "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 6}, {"kind": "crow", "c": 3}]
+        "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}, {"kind": "crow", "c": 3}]
       },
-      {"turn": 4, "mons": [{"kind": "crow", "c": 2}, {"kind": "fox", "c": 5}]}
+      {"turn": 4, "mons": [{"kind": "crow", "c": 1}, {"kind": "fox", "c": 6}]},
+      {"turn": 5, "mons": [{"kind": "crow", "c": 0}, {"kind": "crow", "c": 7}]},
+      {"turn": 6, "mons": [{"kind": "crow", "c": 1}, {"kind": "crow", "c": 6}]}
     ]
   },
   "items": ["gourd"],
   "firstItem": "gourd",
-  "target": {"nearest": [0.8, 1], "oracle": [0.95, 1]},
+  "loadout": {"fixed": ["gourd"]},
+  "target": {"nearest": [0.9, 1], "oracle": [0.9, 1]},
   "seed": 1010,
-  "stars": {"by": "throwsLeft", "two": 8, "three": 9, "basis": "三星=看线中位，二星=瞄最近中位"}
+  "stars": {"by": "throwsLeft", "two": 10, "three": 11, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

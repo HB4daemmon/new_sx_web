@@ -6,7 +6,7 @@ import * as C from '../../build/v5/core/index.js';
 /** 试验台：左侧第 4–6 行岩壁为缺口，其余完好；妖按 [kind, c, r] 或 [kind, x, y, 'px'] 摆。 */
 const lab = (mons, extra = {}) => {
   const level = { id: 'lab', name: '试验台', rails: { L: [[205, 300]], R: [] }, gate: 10, turnLimit: 20, objective: { type: 'protect' }, spawn: {}, ...extra.level };
-  const s = C.createGame({ level, seed: 1, items: extra.items || ['axe'], tune: extra.tune });
+  const s = C.createGame({ level, seed: 1, items: extra.items || ['axe'], tune: extra.tune, ...extra.cfg });
   s.mons = mons.map(([k, a, b, px]) => C.makeMon(s, k, px ? a : C.cx(s, a), px ? b : C.cy(s, b)));
   return s;
 };
@@ -51,10 +51,16 @@ test('空洞坠落：被推入空洞即坠；蝠无视空洞；穿山妖地下�
   const m = s.mons[0];
   const ev = C.runShot(s, 'axe', at(m.x, m.y)).ev; // 正撞把鸦往上推进 (3,4) 的洞
   assert.equal(ev.holeFalls, 1, JSON.stringify(ev));
-  // 落星锥：落点十字开洞，被锥落中的妖坠
-  const k = lab([['golem', 4, 5]]); const g = k.mons[0];
-  const e2 = C.runShot(k, 'cone', at(g.x, g.y)).ev;
-  assert.equal(e2.holeFalls, 1); assert.equal(C.cellType(k, 4, 5), C.T_HOLE); assert.equal(C.cellType(k, 3, 5), C.T_HOLE); assert.equal(C.cellType(k, 5, 5), C.T_HOLE);
+  // 落星锥：飞越妖群落到固定射程（正上方 300px ≈ 第 5 行），只在空地开横 3 格空洞；落点上的妖不坠，洞边的妖受震滑入
+  const k = lab([['crow', 4, 5], ['crow', 2, 5]]); const [onSpot, edge] = k.mons;
+  const e2 = C.runShot(k, 'cone', 0).ev;
+  assert.equal(e2.firstHitId, -1, '飞越妖群，不撞妖');
+  assert.equal(C.cellType(k, 4, 5), C.T_FLOOR, '有妖站着的格不开洞'); assert.equal(C.cellType(k, 3, 5), C.T_HOLE); assert.equal(C.cellType(k, 5, 5), C.T_HOLE);
+  assert.ok(k.mons.includes(onSpot), '落点上的妖不必死'); assert.ok(!k.mons.includes(edge), '洞边妖受震滑入');
+  assert.equal(e2.holeFalls, 1); assert.equal(k.holeFalls, 1); assert.equal(k.falls, 1, '坠洞计入 falls');
+  // 射程可由法宝参数改：射程 150 → 落在第 9 行附近
+  const k2 = lab([], { cfg: { itemMods: { cone: { range: { set: 150 } } } } }); C.runShot(k2, 'cone', 0);
+  assert.equal(C.cellType(k2, 4, 10), C.T_HOLE);
   // 蝠飞过空洞
   const b = lab([['bat', 3, 3]], { level: { terrain: { holes: [[3, 4], [3, 5]] } } });
   C.advance(b); C.advance(b); assert.equal(b.mons.length, 1); assert.equal(C.rowOf(b, b.mons[0].y), 5);
@@ -154,16 +160,16 @@ test('地形配合规则：洞边失足、荆棘导雷', () => {
   assert.ok(run(true) >= 5 && run(false) <= 2, `${run(true)} vs ${run(false)}`);
 });
 
-test('石傀：轻器推不动、带甲减伤；重器（开山斧）能推；飞剑穿透至多 3 妖', () => {
+test('石傀：轻器推不动、带甲减伤；重器（开山斧）能推；飞剑穿透至多 3 妖，轻妖伤 2、其余伤 1', () => {
   const s = lab([['golem', 4, 6]]); const y0 = s.mons[0].y;
   C.runShot(s, 'flag', 0); C.runShot(s, 'thorn', 0);
   const t = lab([['golem', 4, 6]]); C.runShot(t, 'sword', at(t.mons[0].x, t.mons[0].y));
-  assert.equal(t.mons[0].hp, 4, '带甲：飞剑伤 1 被抵掉');
+  assert.equal(t.mons[0].hp, 4, '飞剑对非轻妖伤 1，再被石皮抵掉');
   const u = lab([['golem', 4, 6]]); C.runShot(u, 'axe', at(u.mons[0].x, u.mons[0].y));
   assert.ok(Math.abs(u.mons[0].y - y0) > 20, '开山斧推得动石傀');
   const w = lab([['crow', 4, 9], ['crow', 4, 7], ['crow', 4, 5], ['crow', 4, 3]]);
   const x = C.cx(w, 4); const ev = C.runShot(w, 'sword', at(x, 100)).ev;
-  assert.equal(ev.dmg, 3, '穿透 3 只后停');
+  assert.equal(ev.dmg, 6, '穿透 3 只（各伤 2）后停'); assert.equal(ev.hpKills, 3, '轻妖一剑一只');
 });
 
 test('蝠：只吃直接命中；幡主护阵：阵内妖不受推', () => {
@@ -223,4 +229,94 @@ test('bot 冒烟：首关瞄最近（A+2）能过，乱掷/看线/全知能跑�
     const x = playRun({ level: 'std', seed: 3, mode: bot === 'line' ? 'B' : 'A', bot, step: 6 });
     assert.ok(x.turns > 0 && ['win', 'lose'].includes(x.result), bot);
   }
+});
+
+test('目标：击杀 N、清场（补怪出完且场上无妖）；起始山门血与上限分开', () => {
+  const kill = lab([['crow', 0, 5], ['crow', 1, 5]], { level: { objective: { type: 'kill', n: 1 } } });
+  C.throwNow(kill, at(kill.mons[0].x + 12, kill.mons[0].y + 2));
+  assert.equal(kill.result, 'win');
+  const clear = lab([['crow', 0, 5]], { level: { objective: { type: 'clear' }, spawn: { table: [{ turn: 1, mons: [{ kind: 'crow', c: 3 }] }] } } });
+  assert.equal(C.spawnsLeft(clear), true);
+  C.throwNow(clear, at(clear.mons[0].x + 12, clear.mons[0].y + 2));
+  assert.equal(clear.result, 'play', '还有补怪：不算清场'); assert.equal(clear.mons.length, 1);
+  assert.equal(C.spawnsLeft(clear), false);
+  clear.mons = []; C.checkResult(clear); assert.equal(clear.result, 'win');
+  assert.throws(() => C.parseLevel({ ...C.LEVELS.std, objective: { type: 'clear' } }), /until/);
+  assert.throws(() => C.parseLevel({ ...C.LEVELS.std, objective: { type: 'kill' } }), /objective.n/);
+  const g = C.createGame({ level: C.LEVELS.std, seed: 1, gate: 4, gateMax: 10 });
+  assert.equal(g.gate, 4); assert.equal(g.gateMax, 10);
+  const g2 = C.createGame({ level: C.LEVELS.std, seed: 1, gate: 15 });
+  assert.equal(g2.gate, 15); assert.equal(g2.gateMax, 15, '上限不低于起始');
+});
+
+test('关卡地形字段：按行岩壁（缺口/耐久/裂壁）、带回合的火海荆棘空洞、预置铜钟与引雷旗', () => {
+  const level = { id: 'w', name: 'w', gate: 5, turnLimit: 5, objective: { type: 'protect' }, spawn: {},
+    walls: { L: [[2, 3]], R: [], hp: 3, weak: [{ side: 'R', r0: 6, r1: 7, hp: 1 }] },
+    terrain: { holes: [[1, 4, 2]], fire: [[2, 5]], thorn: [[3, 6, 1]], bells: [[5, 9]], flags: [[6, 11, 2]] } };
+  const s = C.createGame({ level: C.parseLevel(JSON.parse(JSON.stringify(level))), seed: 1 });
+  assert.deepEqual(s.walls.L.slice(0, 5), [3, 3, 0, 0, 3]); assert.deepEqual(s.walls.R.slice(5, 9), [3, 1, 1, 3]);
+  assert.equal(C.cellType(s, 1, 4), C.T_HOLE); assert.equal(C.cellType(s, 2, 5), C.T_FIRE); assert.equal(C.cellType(s, 3, 6), C.T_THORN);
+  assert.deepEqual(s.props.map(p => p.kind).sort(), ['bell', 'flag']);
+  C.advance(s);
+  assert.equal(C.cellType(s, 3, 6), C.T_FLOOR, '荆棘 1 回合后消退'); assert.equal(C.cellType(s, 2, 5), C.T_FIRE, '火海永久');
+  C.advance(s); assert.equal(C.cellType(s, 1, 4), C.T_FLOOR, '空洞 2 回合后合上'); assert.equal(s.props.filter(p => p.kind === 'flag').length, 0);
+});
+
+test('升阶接口：itemMods 改法宝参数、flags 打开命名规则（规则都真生效）', () => {
+  // 飞剑：pierce+1 → 穿 4；sword.wallBreak → 一剑崩壁
+  const w = lab([['crow', 4, 11], ['crow', 4, 9], ['crow', 4, 7], ['crow', 4, 5], ['crow', 4, 3]], { cfg: { itemMods: { sword: { pierce: { add: 1 } } } } });
+  assert.equal(C.runShot(w, 'sword', at(C.cx(w, 4), 100)).ev.hpKills, 4);
+  const wb = lab([], { cfg: { flags: ['sword.wallBreak', 'nope'] } }); assert.deepEqual(wb.flags, ['sword.wallBreak'], '未知规则忽略');
+  C.runShot(wb, 'sword', at(52, C.cy(wb, 10))); assert.ok(wb.walls.L.some((h, r) => r >= 9 && r <= 11 && h === 0), '一剑崩塌');
+  // 开山斧回旋：劈塌左壁后折返，留在桥上再撞右侧的妖
+  const ax = lab([['crow', 6, 10]], { cfg: { flags: ['axe.return'] } });
+  const ev = C.runShot(ax, 'axe', at(52, C.cy(ax, 10))).ev;
+  assert.equal(ev.collapses >= 1, true); assert.equal(ev.lostBalls, 0, '回旋不从缺口飞出');
+  // 镇岳印：默认只砸洞；holeCells+1 → 3 格；seal.both → 再留一块石
+  const s1 = lab([], { cfg: { itemMods: { seal: { holeCells: { add: 1 } } } } }); C.runShot(s1, 'seal', 0);
+  assert.equal(s1.grid.t.filter(t => t === C.T_HOLE).length, 3); assert.equal(s1.props.length, 0);
+  const s2 = lab([], { cfg: { flags: ['seal.both'] } }); C.runShot(s2, 'seal', 0);
+  assert.equal(s2.grid.t.filter(t => t === C.T_HOLE).length, 2); assert.equal(s2.props[0]?.kind, 'rock');
+  // 葫芦：fireTurns+1 → 火海 3 回合；gourd.chain → 站在火海上的妖被撞再爆
+  const g = lab([['crow', 4, 6]], { cfg: { itemMods: { gourd: { fireTurns: { add: 1 } } } } }); C.runShot(g, 'gourd', at(g.mons[0].x, g.mons[0].y));
+  const fi = g.grid.t.findIndex(t => t === C.T_FIRE); assert.equal(g.grid.ttl[fi], 3);
+  const chain = on => {
+    const c = lab([['fox', 4, 6], ['fox', 1, 3], ['fox', 2, 3]], { cfg: { flags: on ? ['gourd.chain'] : [] } });
+    C.setCell(c, 4, 6, C.T_FIRE, 2); const f = c.mons[0];
+    const x0 = c.mons[1].x; const r = C.runShot(c, 'axe', at(f.x, f.y)).ev;
+    return { fx: r, fire: C.cellType(c, 4, 6) };
+  };
+  assert.equal(chain(true).fire, C.T_FLOOR, '连爆烧尽该格火海'); assert.equal(chain(false).fire, C.T_FIRE);
+  // 荆棘 cells+2 → 7 格；thorn.root → 蝠飞经荆棘被缠
+  const t = lab([['fox', 4, 4]], { cfg: { itemMods: { thorn: { cells: { add: 2 } } } } }); C.runShot(t, 'thorn', at(t.mons[0].x, t.mons[0].y));
+  assert.equal(t.grid.t.filter(x => x === C.T_THORN).length, 7);
+  const bat = on => { const b = lab([['bat', 3, 3]], { cfg: { flags: on ? ['thorn.root'] : [] } }); b.mons[0].hp = 3; C.setCell(b, 3, 5, C.T_THORN, 3); C.advance(b); C.advance(b); return [C.rowOf(b, b.mons[0].y), b.mons[0].hp]; };
+  assert.deepEqual(bat(false), [5, 3], '缺省：蝠无视荆棘'); assert.deepEqual(bat(true), [5, 2], '缠空：飞到荆棘行即被缠住受伤');
+  const stay = lab([['bat', 3, 5]], { cfg: { flags: ['thorn.root'] } }); stay.mons[0].hp = 3; C.setCell(stay, 3, 5, C.T_THORN, 3); C.advance(stay);
+  assert.equal(C.rowOf(stay, stay.mons[0].y), 5, '被缠住不走'); assert.equal(stay.mons[0].hp, 2);
+  // 铜钟 bell.dmg：鸣响伤周围
+  const bd = on => { const b = lab([], { cfg: { flags: on ? ['bell.dmg'] : [] } }); C.addProp(b, 'bell', C.cx(b, 4), C.cy(b, 6), 23, 4);
+    b.mons = [C.makeMon(b, 'fox', C.cx(b, 5) + 10, C.cy(b, 6)), C.makeMon(b, 'crow', C.cx(b, 4), C.cy(b, 9))];
+    return C.runShot(b, 'axe', at(C.cx(b, 4), C.cy(b, 6))).ev.dmg; };
+  assert.ok(bd(true) > bd(false), `${bd(true)} vs ${bd(false)}`);
+  // 引雷旗 strikes+1 → 每回合劈两只不同的妖
+  const fl = lab([['crow', 3, 7], ['crow', 6, 6]], { cfg: { itemMods: { flag: { strikes: { add: 1 }, arcs: { set: 0 } } } } });
+  C.addProp(fl, 'flag', C.cx(fl, 3), C.cy(fl, 9), 10, 3); const zaps = C.advance(fl).ev.zaps;
+  assert.equal(zaps, 2);
+  // 开山斧 rockR×3：落石砸到更远的妖
+  const rock = mul => { const r = lab([['crow', 2, 10]], { cfg: { itemMods: { axe: { rockR: { mul } } } } }); C.runShot(r, 'axe', at(52, C.cy(r, 10))); return r.mons.length === 0 || r.mons[0].hp < 2; };
+  assert.equal(rock(1), false); assert.equal(rock(3), true);
+});
+
+test('心法：崖风加大失足、余烬多留 1 回合、雷引多传一跳、回响反弹后伤害 +1', () => {
+  const c0 = lab([], { cfg: { xinfa: ['cliff', 'bogus'] } }), c1 = lab([]);
+  assert.deepEqual(c0.xinfa, ['cliff']); assert.ok(c0.slip > c1.slip && c0.tune.holeSlip > c1.tune.holeSlip);
+  const e = lab([['crow', 4, 6]], { cfg: { xinfa: ['ember'] } }); C.runShot(e, 'gourd', at(e.mons[0].x, e.mons[0].y));
+  assert.equal(e.grid.ttl[e.grid.t.findIndex(t => t === C.T_FIRE)], C.BASE_TUNE.fireTtl + 1);
+  assert.equal(e.ip.thorn.turns, C.BASE_TUNE.thornTtl + 1);
+  assert.equal(lab([], { cfg: { xinfa: ['thunder'] } }).ip.flag.arcs, C.BASE_TUNE.flagChain + 1);
+  // 回响：铜钟（无伤）先撞右壁反弹再撞左侧的狐 → 伤到；无回响则不伤
+  const echo = (on, a) => { const s = lab([['fox', 2, 7]], { cfg: { xinfa: on ? ['echo'] : [] } }); return C.runShot(s, 'bell', a).ev.dmg; };
+  const angles = []; for (let a = 30; a <= 70; a += 1) if (echo(true, a) >= 1) angles.push(a);
+  assert.ok(angles.length > 0, '有角度能借反弹伤到妖'); for (const a of angles) assert.equal(echo(false, a), 0, '无回响时铜钟撞妖不伤');
 });

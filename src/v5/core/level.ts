@@ -7,11 +7,17 @@ export type Gap = [number, number];
 export interface SpawnEntry { kind: MonKind; x?: number; y?: number; c?: number; r?: number }
 export interface SpawnWeight { kind: MonKind; w: number; from?: number; grow?: number; max?: number }
 export type Objective =
-  | { type: 'fall'; n: number }      // 坠落 N 只（坠崖或坠洞）
+  | { type: 'fall'; n: number }      // 坠落 N 只（坠崖或坠洞都算，GameState.falls）
+  | { type: 'kill'; n: number }      // 击杀 N 只（任何死法，GameState.kills）
+  | { type: 'clear' }                // 清场：场上无妖且补怪表已出完（须无无限补怪）
   | { type: 'protect' }              // 撑过 turnLimit 回合且山门未破
   | { type: 'boss' };                // 击杀首领（石傀王须送下崖或推入空洞）
+export const OBJECTIVE_TYPES = ['fall', 'kill', 'clear', 'protect', 'boss'] as const;
 
-export type Cell = [number, number];
+/** 格子 [列, 行]，地形格可带第三项持续回合（缺省/0 = 永久）。 */
+export type Cell = [number, number] | [number, number, number];
+/** 岩壁（按行）：L/R 为缺口行段 [r0, r1]（含两端）；hp 为完好段耐久（缺省 tune.wallHp）；weak 为指定行段的耐久（裂壁）。 */
+export interface WallsDef { L?: [number, number][]; R?: [number, number][]; hp?: number; weak?: { side: 'L' | 'R'; r0: number; r1: number; hp: number }[] }
 export interface LevelDef {
   id: string;
   name: string;
@@ -19,10 +25,12 @@ export interface LevelDef {
   bridge?: { x0: number; x1: number; y0: number; y1: number };
   /** 格子：缺省 8 列 × 14 行；岩壁每行一段。 */
   grid?: { cols: number; rows: number };
-  /** 初始缺口：显式列出 [y0,y1]（覆盖到的岩壁段为缺口），或给生成参数（肉鸽用，按种子生成）。 */
-  rails: { L: Gap[]; R: Gap[] } | { gen: { openness: number; perSide: number } };
-  /** 预设地形：永久空洞、石块障碍、冰面（[列, 行]）。 */
-  terrain?: { holes?: Cell[]; rocks?: Cell[]; ice?: Cell[] };
+  /** 初始缺口（像素）：显式列出 [y0,y1]（覆盖到的岩壁段为缺口），或给生成参数（肉鸽用，按种子生成）。给了 walls 时可省。 */
+  rails?: { L: Gap[]; R: Gap[] } | { gen: { openness: number; perSide: number } };
+  /** 岩壁（按行，优先于 rails）。 */
+  walls?: WallsDef;
+  /** 预设地形（[列, 行] 或 [列, 行, 回合]）：空洞、冰面、火海、荆棘；器物：石块、铜钟、引雷旗（第三项为留场回合，缺省永久）。 */
+  terrain?: { holes?: Cell[]; ice?: Cell[]; fire?: Cell[]; thorn?: Cell[]; rocks?: Cell[]; bells?: Cell[]; flags?: Cell[] };
   /** 崖边失足距离（px），缺省用 tune.slip。 */
   slip?: number;
   gate: number;
@@ -42,14 +50,21 @@ export interface LevelDef {
   firstItem?: ItemId;
   /** 首领召唤：每 every 回合在首领身旁补 n 只 kind。 */
   summon?: { every: number; kind: MonKind; n: number };
+  /** 以下为外层/界面用的透传字段，内核不读。 */
+  stars?: { by: string; two: number; three: number };
+  teach?: string; hint?: string; seed?: number; chapter?: number; index?: number;
+  /** 关前选带：fixed = 强制带这些（教学关）；slots = 可带件数。 */
+  loadout?: { fixed?: string[]; slots?: number };
 }
+export const TERRAIN_KEYS = ['holes', 'ice', 'fire', 'thorn', 'rocks', 'bells', 'flags'] as const;
 
 export const DEFAULT_BRIDGE = { x0: 52, x1: 341, y0: 80, y1: 520 };
 export const DEFAULT_GRID = { cols: 8, rows: 14 };
 
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const isGap = (g: unknown) => Array.isArray(g) && g.length === 2 && isNum(g[0]) && isNum(g[1]) && g[0] < g[1];
-const isCell = (g: unknown) => Array.isArray(g) && g.length === 2 && Number.isInteger(g[0]) && Number.isInteger(g[1]);
+const isCell = (g: unknown) => Array.isArray(g) && (g.length === 2 || (g.length === 3 && isNum(g[2]) && g[2] >= 0)) && Number.isInteger(g[0]) && Number.isInteger(g[1]);
+const isRows = (g: unknown) => Array.isArray(g) && g.length === 2 && Number.isInteger(g[0]) && Number.isInteger(g[1]) && g[0] <= g[1];
 
 /** 校验并返回关卡（JSON.parse 后的对象）；不合法时抛出说明哪一项错的 Error。 */
 export function parseLevel(raw: unknown): LevelDef {
@@ -59,14 +74,21 @@ export function parseLevel(raw: unknown): LevelDef {
   if (typeof L.name !== 'string') bad('缺 name');
   if (!isNum(L.gate) || L.gate <= 0) bad('gate 须为正数');
   if (!isNum(L.turnLimit) || L.turnLimit <= 0) bad('turnLimit 须为正数');
-  if (!L.objective || !['fall', 'protect', 'boss'].includes(L.objective.type)) bad('objective.type 未知');
-  if (L.objective.type === 'fall' && !(isNum(L.objective.n) && L.objective.n > 0)) bad('objective.n 须为正数');
+  if (!L.objective || !(OBJECTIVE_TYPES as readonly string[]).includes(L.objective.type)) bad('objective.type 未知');
+  if ((L.objective.type === 'fall' || L.objective.type === 'kill') && !(isNum(L.objective.n) && L.objective.n > 0)) bad('objective.n 须为正数');
+  if (L.objective.type === 'clear' && L.spawn?.gen && L.spawn.gen.until == null) bad('清场关的随机补怪须给 until');
   if (L.bridge && !(['x0', 'x1', 'y0', 'y1'] as const).every(k => isNum(L.bridge![k]))) bad('bridge 字段不全');
   if (L.grid && !(Number.isInteger(L.grid.cols) && Number.isInteger(L.grid.rows) && L.grid.cols >= 3 && L.grid.rows >= 4)) bad('grid 须为 cols≥3、rows≥4 的整数');
-  if (!L.rails) bad('缺 rails');
-  if ('gen' in L.rails) { if (!isNum(L.rails.gen.openness) || !isNum(L.rails.gen.perSide)) bad('rails.gen 不全'); }
-  else if (!Array.isArray(L.rails.L) || !Array.isArray(L.rails.R) || ![...L.rails.L, ...L.rails.R].every(isGap)) bad('rails.L/R 须为 [y0,y1] 列表');
-  if (L.terrain) for (const k of ['holes', 'rocks', 'ice'] as const) { const v = L.terrain[k]; if (v && !(Array.isArray(v) && v.every(isCell))) bad('terrain.' + k + ' 须为 [列,行] 列表'); }
+  if (!L.rails && !L.walls) bad('缺 rails 或 walls');
+  if (L.rails && 'gen' in L.rails) { if (!isNum(L.rails.gen.openness) || !isNum(L.rails.gen.perSide)) bad('rails.gen 不全'); }
+  else if (L.rails && (!Array.isArray(L.rails.L) || !Array.isArray(L.rails.R) || ![...L.rails.L, ...L.rails.R].every(isGap))) bad('rails.L/R 须为 [y0,y1] 列表');
+  if (L.walls) {
+    const w = L.walls;
+    if (![...(w.L || []), ...(w.R || [])].every(isRows)) bad('walls.L/R 须为 [行0,行1] 列表');
+    if (w.hp != null && !(isNum(w.hp) && w.hp > 0)) bad('walls.hp 须为正数');
+    for (const k of w.weak || []) if (!(k && (k.side === 'L' || k.side === 'R') && isRows([k.r0, k.r1]) && isNum(k.hp) && k.hp > 0)) bad('walls.weak 格式错');
+  }
+  if (L.terrain) for (const k of TERRAIN_KEYS) { const v = L.terrain[k]; if (v && !(Array.isArray(v) && v.every(isCell))) bad('terrain.' + k + ' 须为 [列,行(,回合)] 列表'); }
   const kindOk = (e: SpawnEntry) => typeof e.kind === 'string' && e.kind in MON;
   for (const e of L.initial || []) { if (!kindOk(e)) bad('initial 含未知妖 ' + e.kind); if (!((isNum(e.x) && isNum(e.y)) || (isNum(e.c) && isNum(e.r)))) bad('initial 须给 c,r 或 x,y'); }
   if (!L.spawn || typeof L.spawn !== 'object') bad('缺 spawn');

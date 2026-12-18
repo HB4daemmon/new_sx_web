@@ -53,7 +53,8 @@
     "sim:v5": "npm run build:v5 && node tests/v5/exp.mjs",
     "test:v5:meta": "npm run build:v5 && node --test tests/v5/meta*.test.mjs",
     "v5:levels": "npm run build:v5 && node scripts/v5-levels.mjs",
-    "test:v5:tools": "npm run build:v5 && node --test tests/v5/tools*.test.mjs"
+    "test:v5:tools": "npm run build:v5 && node --test tests/v5/tools*.test.mjs",
+    "v5:content": "node scripts/v5-content.mjs"
   },
   "devDependencies": {
     "esbuild": "0.25.8",

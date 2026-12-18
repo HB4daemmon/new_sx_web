@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import * as T from '../build/v5/tools/index.js';
 import * as C from '../build/v5/core/index.js';
 import { runAll } from '../tests/v5/pool.mjs';
+import { writeContent } from './v5-content.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONTENT = path.join(root, 'content/v5');
@@ -28,8 +29,6 @@ const pct = (a, p) => { if (!a.length) return 0; const b = [...a].sort((x, y) =>
 const t0 = Date.now();
 
 const manifest = JSON.parse(await readFile(path.join(CONTENT, 'manifest.json'), 'utf8'));
-const caps = T.kernelCaps();
-console.log(`内核能力：法宝 ${[...caps.items].join('/')}；妖 ${[...caps.mons].join('/')}；格子地形 ${caps.terrain ? '有' : '无'}`);
 
 let failed = false;
 const entries = [];
@@ -38,10 +37,10 @@ for (const ch of manifest.chapters) for (const rel of ch.levels) {
   if (ONLY && !ONLY.includes(raw.id)) continue;
   const errs = T.validateLevelFile(raw);
   if (errs.length) { failed = true; console.log(`✗ ${rel}: ${errs.join('；')}`); continue; }
-  let ad;
-  try { ad = T.toCoreLevel(raw, caps); C.parseLevel(JSON.parse(JSON.stringify(ad.level))); }
+  let level;
+  try { level = C.parseLevel(JSON.parse(JSON.stringify(T.toCoreLevel(raw)))); }
   catch (e) { failed = true; console.log(`✗ ${rel}: 适配内核失败 ${e.message}`); continue; }
-  entries.push({ chapter: ch, rel, file, raw, ad });
+  entries.push({ chapter: ch, rel, file, raw, level });
 }
 
 async function evaluate(level, seed0, n, bots = BOTS) {
@@ -62,14 +61,14 @@ const summarize = runs => {
   };
 };
 
-const report = [], json = { kernel: { items: [...caps.items], mons: [...caps.mons], terrain: caps.terrain }, mode: MODE, seeds: SEEDS, levels: [] };
+const report = [], json = { mode: MODE, seeds: SEEDS, levels: [] };
 report.push(`# V5 关卡评测报告`, '', `> 由 \`npm run v5:levels\` 生成，勿手改。出手模式 ${MODE}（手抖 σ=1.5°），每 bot ${SEEDS} 种子，全知 bot 角度步长 2°。`,
-  `> 内核：法宝 ${[...caps.items].join('/')}；格子地形${caps.terrain ? '已有' : '未接入'}。标「临时」的关卡用了代用法宝/缺口，星级只作参考，内核合并后须重跑。`, '');
+  `> 内核法宝 ${C.ITEM_IDS.join('/')}；关卡按内核真实地形字段（grid/terrain/walls）开局，无代用。`, '');
 report.push('| 关卡 | 教学 | 目标 | 乱掷 | 瞄最近 | 看线 | 全知 | 难度 | 可解 | 星级（by：二/三） | 首掷有坠(看线) | 演出 P90 | 备注 |', '|---|---|---|---|---|---|---|---|---|---|---|---|---|');
 
 for (const e of entries) {
-  const { raw, ad } = e;
-  const by = await evaluate(ad.level, raw.seed ?? 1000, SEEDS);
+  const { raw, level } = e;
+  const by = await evaluate(level, raw.seed ?? 1000, SEEDS);
   const sum = Object.fromEntries(BOTS.map(b => [b, summarize(by[b])]));
   const starBy = raw.stars?.by ?? T.defaultStarBy(raw.objective);
   const sug = T.suggestStars(starBy, raw.turnLimit, Object.fromEntries(BOTS.map(b => [b, by[b].map(r => ({ win: r.win, throws: r.turns, gate: r.gate }))])));
@@ -84,15 +83,15 @@ for (const e of entries) {
   if (STRICT && flags.length) failed = true;
   const stale = raw.stars && sug && (raw.stars.two !== sug.two || raw.stars.three !== sug.three);
   if (WRITE && sug) {
-    raw.stars = { ...sug, ...(ad.provisional ? { provisional: true } : {}) };
+    raw.stars = sug;
     await writeFile(e.file, T.formatJson(raw) + '\n');
   }
-  const obj = raw.objective.type === 'fall' ? `坠崖 ${raw.objective.n}/${raw.turnLimit} 掷` : raw.objective.type === 'boss' ? `首领/${raw.turnLimit} 掷` : `守 ${raw.turnLimit} 回合`;
+  const o = raw.objective, obj = o.type === 'fall' ? `坠落 ${o.n}/${raw.turnLimit} 掷` : o.type === 'kill' ? `击杀 ${o.n}/${raw.turnLimit} 掷` : o.type === 'clear' ? `清场/${raw.turnLimit} 掷` : o.type === 'boss' ? `首领/${raw.turnLimit} 掷` : `守 ${raw.turnLimit} 回合`;
   const cellW = b => `${P(sum[b].win)}` + (sum[b].win > 0 ? (starBy === 'gate' ? ` 血${sum[b].gate.toFixed(1)}` : ` ${sum[b].throws.toFixed(1)}掷`) : '');
-  const note = [ad.provisional ? '临时：' + ad.missing.join(',') : '', ...ad.notes, ...flags, stale ? `文件星级 ${raw.stars.two}/${raw.stars.three} ≠ 建议 ${sug.two}/${sug.three}` : ''].filter(Boolean).join('；');
+  const note = [...flags, stale ? `文件星级 ${raw.stars.two}/${raw.stars.three} ≠ 建议 ${sug.two}/${sug.three}` : ''].filter(Boolean).join('；');
   report.push(`| ${raw.index}. ${raw.name} | ${raw.teach ?? ''} | ${obj} | ${BOTS.map(cellW).join(' | ')} | ${T.difficultyLabel(sum.nearest.win)} | ${T.solvability(sum.oracle.win)} | ${rule ? `${rule.by === 'gate' ? '剩血' : '余掷'}：${rule.two}/${rule.three}` : '—'} | ${P(sum.line.firstFall)} | ${sum.line.showP90.toFixed(2)}s | ${note} |`);
-  json.levels.push({ id: raw.id, name: raw.name, provisional: ad.provisional, missing: ad.missing, notes: ad.notes, summary: sum, suggested: sug, stars: rule, starDist, flags });
-  console.log(`${flags.length ? '!' : '✓'} ${raw.id} ${raw.name}：` + BOTS.map(b => `${BOT_CN[b]} ${P(sum[b].win)}`).join(' ') + ` | 星 ${rule ? rule.two + '/' + rule.three : '—'}${sug && !raw.stars ? '' : ''}${ad.provisional ? ' [临时]' : ''}${flags.length ? ' | ' + flags.join('；') : ''}`);
+  json.levels.push({ id: raw.id, name: raw.name, label: T.difficultyLabel(sum.nearest.win), summary: sum, suggested: sug, stars: rule, starDist, flags });
+  console.log(`${flags.length ? '!' : '✓'} ${raw.id} ${raw.name}：` + BOTS.map(b => `${BOT_CN[b]} ${P(sum[b].win)}`).join(' ') + ` | 星 ${rule ? rule.two + '/' + rule.three : '—'}${sug && !raw.stars ? '' : ''}${flags.length ? ' | ' + flags.join('；') : ''}`);
 }
 
 report.push('', '## 各 bot 得星率（≥1★ / ≥2★ / ≥3★）', '', '| 关卡 | ' + BOTS.map(b => BOT_CN[b]).join(' | ') + ' |', '|---|---|---|---|---|');
@@ -106,9 +105,9 @@ if (GEN) {
   for (let tier = 1; tier <= T.TRIAL_TIERS.length; tier++) {
     const acc = Object.fromEntries(BOTS.map(b => [b, []])); let mons = 0;
     for (let k = 0; k < GEN; k++) {
-      const lf = T.trialLevel(9000 + tier * 100 + k, tier), ad = T.toCoreLevel(lf, caps);
+      const lf = T.trialLevel(9000 + tier * 100 + k, tier), lv = T.toCoreLevel(lf);
       mons += (lf.initial?.length || 0) + lf.spawn.table.reduce((a, r) => a + r.mons.length, 0);
-      const by = await evaluate(ad.level, 4000 + k * 10, 4);
+      const by = await evaluate(lv, 4000 + k * 10, 4);
       for (const b of BOTS) acc[b].push(...by[b]);
     }
     const w = Object.fromEntries(BOTS.map(b => [b, mean(acc[b].map(r => +r.win))]));
@@ -118,6 +117,12 @@ if (GEN) {
   }
 }
 
+// 难度曲线：按瞄最近过关率，后一关不应明显比前一关容易（容差 10 个百分点）
+const curve = json.levels.map(l => l.summary.nearest.win);
+const dips = curve.flatMap((w, i) => i && w > curve[i - 1] + 0.1 ? [`${json.levels[i].id} 比上一关容易 ${P(w - curve[i - 1])}`] : []);
+report.push('', '## 难度曲线（瞄最近过关率，应大体单调下降）', '', json.levels.map((l, i) => `${i + 1}.${P(curve[i])}(${l.label})`).join(' → '), dips.length ? '\n逆序：' + dips.join('；') : '\n无明显逆序（容差 10 个百分点）。');
+console.log('难度曲线：' + curve.map(P).join(' → ') + (dips.length ? '  逆序：' + dips.join('；') : ''));
+if (WRITE) console.log('写入 ' + path.relative(root, await writeContent()));
 await mkdir(path.join(CONTENT, 'reports'), { recursive: true });
 if (!ONLY) {
   await writeFile(path.join(CONTENT, 'reports/levels.md'), report.join('\n') + '\n');

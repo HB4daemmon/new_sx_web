@@ -51,8 +51,8 @@ export function emptyEvents(): ShotEvents {
     firstHitT: -1, firstHitId: -1, lostBalls: 0, simT: 0, showT: 0 };
 }
 
-/** 岩壁某段受损；耐久归零即崩塌成缺口，落石砸伤附近妖。返回是否崩塌。 */
-export function damageWall(sh: Shot, side: 'L' | 'R', row: number, dmg: number) {
+/** 岩壁某段受损；耐久归零即崩塌成缺口，落石砸伤附近妖（半径/伤害可由法宝参数覆盖）。返回是否崩塌。 */
+export function damageWall(sh: Shot, side: 'L' | 'R', row: number, dmg: number, rock?: { r: number; dmg: number }) {
   const s = sh.s; if (row < 0 || row >= s.grid.rows || dmg <= 0) return false;
   const seg = s.walls[side]; if (seg[row] <= 0) return false;
   seg[row] -= dmg;
@@ -60,13 +60,13 @@ export function damageWall(sh: Shot, side: 'L' | 'R', row: number, dmg: number) 
   if (seg[row] > 0) { sh.fx.push({ k: 'crack', x, y, t: sh.t }); return false; }
   seg[row] = 0; sh.ev.collapses++;
   sh.fx.push({ k: 'collapse', x, y, t: sh.t });
-  const R = s.tune.rockfallR * s.grid.cw;
+  const R = (rock?.r ?? s.tune.rockfallR) * s.grid.cw, rd = rock?.dmg ?? s.tune.rockfallDmg;
   for (const m of s.mons) {
     if (m.dead || m.under) continue;
     if (Math.hypot(m.x - x, m.y - y) > R + m.r) continue;
     if (m.kind === 'boss') { m.cd = 0; breakArmor(sh, m); continue; }
     if (m.last === 0) m.last = 2;
-    hurt(sh, m, s.tune.rockfallDmg, true);
+    hurt(sh, m, rd, true);
   }
   return true;
 }
@@ -75,7 +75,7 @@ export function damageWall(sh: Shot, side: 'L' | 'R', row: number, dmg: number) 
 export function kill(sh: Shot, m: Mon, cause: 'fall' | 'hole' | 'hp', slip = false) {
   if (m.dead) return;
   const s = sh.s; m.dead = true; s.kills++; sh.ev.kills++;
-  if (cause !== 'hp') { s.falls++; sh.ev.falls++; if (cause === 'hole') sh.ev.holeFalls++; if (slip) sh.ev.slips++; } else sh.ev.hpKills++;
+  if (cause !== 'hp') { s.falls++; sh.ev.falls++; if (cause === 'hole') { s.holeFalls++; sh.ev.holeFalls++; } if (slip) sh.ev.slips++; } else sh.ev.hpKills++;
   if (m.last === 1) sh.ev.direct++; else sh.ev.chain++;
   sh.fx.push({ k: slip ? 'slip' : cause, x: m.x, y: m.y, t: sh.t, kind: m.kind });
   if (sh.track && sh.track.hitId === m.id) sh.track.hitFate = cause === 'hp' ? 'die' : 'fall';
@@ -213,7 +213,15 @@ export function endOfTurn(s: GameState, sh: Shot = newCtx(s)) {
     if (m.dead) continue;
     const d = MON[m.kind];
     let c = colOf(s, m.x), r = Math.max(-1, rowOf(s, m.y));
-    if (isAir(m)) { r += d.step; m.y = cy(s, r); if (r >= G.rows) out.add(m.id); continue; }
+    if (isAir(m)) {
+      // 缠空（thorn.root）：飞经荆棘行即被缠住停步并受伤
+      if (s.flags.includes('thorn.root')) {
+        let caught = r >= 0 && cellType(s, c, r) === T_THORN;
+        for (let k = 1; k <= d.step && !caught; k++) if (cellType(s, c, r + k) === T_THORN) { r += k; caught = true; }
+        if (caught) { m.y = cy(s, r); hurt(sh, m, s.ip.thorn.dmg, true); sh.fx.push({ k: 'thorn', x: m.x, y: m.y, t: 0 }); continue; }
+      }
+      r += d.step; m.y = cy(s, r); if (r >= G.rows) out.add(m.id); continue;
+    }
     if (m.under) {
       for (let k = 0; k < d.step; k++) {
         r++; if (r >= G.rows) { out.add(m.id); break; }
@@ -238,40 +246,44 @@ export function endOfTurn(s: GameState, sh: Shot = newCtx(s)) {
       c = nx[0]; r = nx[1]; m.x = cx(s, c); m.y = cy(s, r);
       if (tag(c, r) === T_THORN) break; // 荆棘拦路：踏入即停
     }
-    if (burn) { hurt(sh, m, T.fireDmg); sh.fx.push({ k: 'burn', x: m.x, y: m.y, t: 0 }); }
-    if (thorn && !m.dead) { hurt(sh, m, T.thornDmg); sh.fx.push({ k: 'thorn', x: m.x, y: m.y, t: 0 }); }
+    if (burn) { hurt(sh, m, s.ip.gourd.fireDmg); sh.fx.push({ k: 'burn', x: m.x, y: m.y, t: 0 }); }
+    if (thorn && !m.dead) { hurt(sh, m, s.ip.thorn.dmg); sh.fx.push({ k: 'thorn', x: m.x, y: m.y, t: 0 }); }
   }
   s.props = s.props.filter(p => p.ttl > 0);
   separate(s, 3);
   checkHoles(sh);
-  // 引雷旗落雷：劈最近的妖，再沿最近未劈的妖传导
+  // 引雷旗落雷：劈最近的（本回合未被这面旗劈过的）妖，再沿最近未劈的妖传导；每面旗每回合 ip.flag.strikes 次
+  const F = s.ip.flag;
   for (const f of s.props) {
     if (f.kind !== 'flag') continue;
-    let tgt: Mon | null = null, bd = T.flagR;
-    for (const m of s.mons) { if (m.dead || m.under || out.has(m.id)) continue; const dd = Math.hypot(m.x - f.x, m.y - f.y); if (dd < bd) { bd = dd; tgt = m; } }
-    if (!tgt) continue;
-    const hit = new Set<number>(); let px = f.x, py = f.y, cur: Mon | null = tgt, dmg = T.flagDmg;
-    for (let k = 0; cur && k <= T.flagChain; k++) {
-      hit.add(cur.id); sh.ev.zaps++;
-      sh.fx.push({ k: 'zap', x: px, y: py, x2: cur.x, y2: cur.y, t: 0 });
-      hurt(sh, cur, dmg); px = cur.x; py = cur.y; dmg = Math.max(1, T.flagDmg - 1);
-      let nx: Mon | null = null, nd = T.arcR;
-      for (const m of s.mons) { if (m.dead || m.under || hit.has(m.id) || out.has(m.id)) continue; const dd = Math.hypot(m.x - px, m.y - py); if (dd < nd) { nd = dd; nx = m; } }
-      cur = nx;
-    }
-    // 荆棘导雷：被劈的妖若站在荆棘上，雷沿荆棘上的妖一路传下去
-    if (T.thornConduct) {
-      const onThorn = (m: Mon) => typeAt(s, m.x, m.y) === T_THORN;
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (const m of s.mons) {
-          if (m.dead || m.under || hit.has(m.id) || out.has(m.id) || !onThorn(m)) continue;
-          const src = s.mons.find(o => hit.has(o.id) && onThorn(o) && Math.hypot(o.x - m.x, o.y - m.y) < T.arcR * 1.3);
-          if (!src) continue;
-          hit.add(m.id); grew = true; sh.ev.zaps++;
-          sh.fx.push({ k: 'zap', x: src.x, y: src.y, x2: m.x, y2: m.y, t: 0 });
-          hurt(sh, m, T.flagDmg);
+    const hit = new Set<number>();
+    for (let st = 0; st < F.strikes; st++) {
+      let tgt: Mon | null = null, bd = T.flagR;
+      for (const m of s.mons) { if (m.dead || m.under || hit.has(m.id) || out.has(m.id)) continue; const dd = Math.hypot(m.x - f.x, m.y - f.y); if (dd < bd) { bd = dd; tgt = m; } }
+      if (!tgt) break;
+      let px = f.x, py = f.y, cur: Mon | null = tgt, dmg = F.dmg;
+      for (let k = 0; cur && k <= F.arcs; k++) {
+        hit.add(cur.id); sh.ev.zaps++;
+        sh.fx.push({ k: 'zap', x: px, y: py, x2: cur.x, y2: cur.y, t: 0 });
+        hurt(sh, cur, dmg); px = cur.x; py = cur.y; dmg = Math.max(1, F.dmg - 1);
+        let nx: Mon | null = null, nd = T.arcR;
+        for (const m of s.mons) { if (m.dead || m.under || hit.has(m.id) || out.has(m.id)) continue; const dd = Math.hypot(m.x - px, m.y - py); if (dd < nd) { nd = dd; nx = m; } }
+        cur = nx;
+      }
+      // 荆棘导雷：被劈的妖若站在荆棘上，雷沿荆棘上的妖一路传下去
+      if (T.thornConduct) {
+        const onThorn = (m: Mon) => typeAt(s, m.x, m.y) === T_THORN;
+        let grew = true;
+        while (grew) {
+          grew = false;
+          for (const m of s.mons) {
+            if (m.dead || m.under || hit.has(m.id) || out.has(m.id) || !onThorn(m)) continue;
+            const src = s.mons.find(o => hit.has(o.id) && onThorn(o) && Math.hypot(o.x - m.x, o.y - m.y) < T.arcR * 1.3);
+            if (!src) continue;
+            hit.add(m.id); grew = true; sh.ev.zaps++;
+            sh.fx.push({ k: 'zap', x: src.x, y: src.y, x2: m.x, y2: m.y, t: 0 });
+            hurt(sh, m, F.dmg);
+          }
         }
       }
     }

@@ -30,7 +30,8 @@
     }
   },
   "items": ["sword"],
-  "target": {"nearest": [0.85, 1], "oracle": [0.95, 1]},
+  "loadout": {"fixed": ["sword"]},
+  "target": {"nearest": [0.9, 1], "oracle": [0.9, 1]},
   "prefill": 2,
   "seed": 1020,
   "stars": {"by": "gate", "two": 5, "three": 6, "basis": "三星=看线中位，二星=瞄最近中位"}

@@ -34,16 +34,17 @@
     ],
     "gen": {
       "rate": 1,
-      "base": 3,
+      "base": 2,
       "growEvery": 4,
-      "maxRow": 5,
-      "weights": [{"kind": "crow", "w": 3}, {"kind": "fox", "w": 2}, {"kind": "golem", "w": 0.5}]
+      "maxRow": 4,
+      "weights": [{"kind": "crow", "w": 3}, {"kind": "fox", "w": 2}]
     }
   },
   "items": ["gourd", "sword"],
   "firstItem": "gourd",
-  "target": {"nearest": [0.65, 1], "oracle": [0.9, 1]},
-  "prefill": 4,
+  "loadout": {"fixed": ["gourd", "sword"]},
+  "target": {"nearest": [0.85, 1], "oracle": [0.9, 1]},
+  "prefill": 2,
   "seed": 1030,
-  "stars": {"by": "gate", "two": 2, "three": 4, "basis": "三星=看线中位，二星=瞄最近中位"}
+  "stars": {"by": "gate", "two": 7, "three": 8, "basis": "三星=看线中位，二星=瞄最近中位"}
 }

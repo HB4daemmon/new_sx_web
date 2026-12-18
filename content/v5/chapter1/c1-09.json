@@ -28,5 +28,5 @@
   "items": ["axe", "cone", "gourd"],
   "target": {"nearest": [0.55, 0.95], "oracle": [0.9, 1]},
   "seed": 1090,
-  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=看线中位（抬到下限），二星=瞄最近中位", "provisional": true}
+  "stars": {"by": "gate", "two": 2, "three": 3, "basis": "三星=看线中位（抬到下限），二星=瞄最近中位"}
 }

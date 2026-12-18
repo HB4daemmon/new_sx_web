@@ -1,10 +1,10 @@
 // 回合流程：开局布阵 → [换/掷 → 物理结算 → 回合末（行走、火海/荆棘、落雷、山门、计时）→ 补怪 → 判定] 循环。
 // 状态为纯 JSON，可快照与回放。
-import { BASE_TUNE, GONGFA, MON, type ItemId, type MonKind } from './defs.js';
+import { BASE_TUNE, GONGFA, ITEM_IDS, MON, RULE_FLAGS, XINFA, defaultItemParams, type ItemId, type ItemMods, type ItemParams, type MonKind, type RuleFlag, type Tune, type XinfaId } from './defs.js';
 import { DEFAULT_BRIDGE, DEFAULT_GRID, type Gap, type LevelDef, type SpawnEntry } from './level.js';
 import { createStreams, random, stateHash } from './rng.js';
 import { beginShot, endShot, runShot, stepShot } from './shot.js';
-import { T_HOLE, T_ICE, addProp, endOfTurn as advanceTurn, colOf, cx, cy, makeGrid, newCtx, rowOf, setCell } from './terrain.js';
+import { T_FIRE, T_HOLE, T_ICE, T_THORN, addProp, endOfTurn as advanceTurn, colOf, cx, cy, makeGrid, rowOf, setCell } from './terrain.js';
 import type { Command, GameConfig, GameState, Mon, Shot, ShotEvents } from './types.js';
 
 /** 按种子生成缺口：每侧 perSide 段，总长约 openness×桥长；只在 y 方向。 */
@@ -21,6 +21,16 @@ function genRails(s: GameState, openness: number, perSide: number) {
     return gaps;
   };
   return { L: side(), R: side() };
+}
+/** 按行的岩壁定义 → 分段耐久。 */
+function wallsFromRows(s: GameState, w: NonNullable<LevelDef['walls']>) {
+  const n = s.grid.rows, hp = w.hp ?? s.tune.wallHp;
+  const one = (side: 'L' | 'R') => Array.from({ length: n }, (_, r) => {
+    if ((w[side] || []).some(([a, b]) => r >= a && r <= b)) return 0;
+    const weak = (w.weak || []).find(k => k.side === side && r >= k.r0 && r <= k.r1);
+    return weak ? weak.hp : hp;
+  });
+  return { L: one('L'), R: one('R') };
 }
 /** y 区间缺口 → 分段耐久（段中心落在缺口内即为缺口）。 */
 function wallsFrom(s: GameState, gaps: { L: Gap[]; R: Gap[] }) {
@@ -86,28 +96,67 @@ function refillPouch(s: GameState) {
   }
 }
 
+/** 解析法宝参数：Tune 缺省 → itemMods（set 优先，否则 (基+add)×mul）→ 心法。未知法宝/键忽略。 */
+export function resolveItemParams(T: Tune, mods: ItemMods | undefined, xinfa: readonly XinfaId[]): ItemParams {
+  const ip = defaultItemParams(T);
+  for (const it of ITEM_IDS) {
+    const m = mods?.[it]; if (!m) continue;
+    for (const [k, op] of Object.entries(m)) {
+      if (!(k in ip[it]) || !op) continue;
+      ip[it][k] = op.set != null ? op.set : (ip[it][k] + (op.add || 0)) * (op.mul ?? 1);
+    }
+  }
+  if (xinfa.includes('ember')) { ip.gourd.fireTurns += 1; ip.thorn.turns += 1; }
+  if (xinfa.includes('thunder')) ip.flag.arcs += 1;
+  return ip;
+}
+
+export const hasFlag = (s: GameState, f: RuleFlag) => s.flags.includes(f);
+export const hasXinfa = (s: GameState, x: XinfaId) => s.xinfa.includes(x);
+
 export function createGame(cfg: GameConfig): GameState {
-  const L = cfg.level, tune = { ...BASE_TUNE, ...(cfg.tune || {}) };
+  const L = cfg.level;
+  const xinfa = [...new Set((cfg.xinfa || []).filter((x): x is XinfaId => x in XINFA))].sort();
+  const flags = [...new Set((cfg.flags || []).filter((f): f is RuleFlag => f in RULE_FLAGS))].sort();
+  const tune: Tune = { ...BASE_TUNE, ...(cfg.tune || {}) };
+  if (xinfa.includes('cliff')) tune.holeSlip *= 1.6;
   const bridge = { ...(L.bridge || DEFAULT_BRIDGE) }, gd = L.grid || DEFAULT_GRID;
+  const gate = Math.max(1, Math.round(cfg.gate ?? L.gate));
   const s: GameState = {
-    level: L, tune, bridge, grid: makeGrid(gd.cols, gd.rows, bridge), walls: { L: [], R: [] }, slip: L.slip ?? tune.slip,
+    level: L, tune, bridge, grid: makeGrid(gd.cols, gd.rows, bridge), walls: { L: [], R: [] }, slip: (L.slip ?? tune.slip) + (xinfa.includes('cliff') ? 8 : 0),
     rng: createStreams(cfg.seed), rate: cfg.rate ?? L.spawn.gen?.rate ?? 1,
-    turn: 0, gate: L.gate, gateMax: L.gate, mons: [], props: [], nextId: 1,
-    kills: 0, falls: 0, breaches: 0, throws: 0,
+    turn: 0, gate, gateMax: Math.max(gate, cfg.gateMax ?? L.gate), mons: [], props: [], nextId: 1,
+    kills: 0, falls: 0, holeFalls: 0, breaches: 0, throws: 0,
+    ip: resolveItemParams(tune, cfg.itemMods, xinfa), flags, xinfa,
     pouch: { carried: (cfg.items || L.items || ['gourd']).slice(), queue: [], order: cfg.pouchOrder || 'shuffle', cycleAt: 0 },
     gongfa: cfg.gongfa || 'stone', ultCd: 0, result: 'play', bossId: -1, turnFx: [],
   };
-  s.walls = wallsFrom(s, 'gen' in L.rails ? genRails(s, L.rails.gen.openness, L.rails.gen.perSide) : L.rails);
-  for (const [c, r] of L.terrain?.holes || []) setCell(s, c, r, T_HOLE, 0);
-  for (const [c, r] of L.terrain?.ice || []) setCell(s, c, r, T_ICE, 0);
-  for (const [c, r] of L.terrain?.rocks || []) addProp(s, 'rock', cx(s, c), cy(s, r), Math.min(s.grid.cw, s.grid.ch) * 0.45, 9999);
+  s.walls = L.walls ? wallsFromRows(s, L.walls)
+    : !L.rails ? wallsFrom(s, { L: [], R: [] })
+    : wallsFrom(s, 'gen' in L.rails ? genRails(s, L.rails.gen.openness, L.rails.gen.perSide) : L.rails);
+  const T = L.terrain || {};
+  for (const [c, r, ttl] of T.holes || []) setCell(s, c, r, T_HOLE, ttl || 0);
+  for (const [c, r, ttl] of T.ice || []) setCell(s, c, r, T_ICE, ttl || 0);
+  for (const [c, r, ttl] of T.fire || []) setCell(s, c, r, T_FIRE, ttl || 0);
+  for (const [c, r, ttl] of T.thorn || []) setCell(s, c, r, T_THORN, ttl || 0);
+  const cr = Math.min(s.grid.cw, s.grid.ch);
+  for (const [c, r, ttl] of T.rocks || []) addProp(s, 'rock', cx(s, c), cy(s, r), cr * 0.45, ttl || 9999);
+  for (const [c, r, ttl] of T.bells || []) addProp(s, 'bell', cx(s, c), cy(s, r), cr * 0.6, ttl || 9999);
+  for (const [c, r, ttl] of T.flags || []) addProp(s, 'flag', cx(s, c), cy(s, r), 10, ttl || 9999);
   for (const e of L.initial || []) s.mons.push(makeMon(s, e.kind, e.c != null ? cx(s, e.c) : e.x!, e.r != null ? cy(s, e.r) : e.y!));
   for (let i = 0; i < (L.prefill || 0); i++) { advanceTurn(s); spawnRow(s); }
-  s.gate = L.gate; s.breaches = 0; s.turn = 0; s.turnFx = [];
+  s.gate = gate; s.breaches = 0; s.turn = 0; s.turnFx = [];
   const boss = s.mons.find(m => m.kind === 'boss'); if (boss) s.bossId = boss.id;
   if (L.firstItem && s.pouch.carried.includes(L.firstItem)) s.pouch.queue.push(L.firstItem);
   refillPouch(s);
   return s;
+}
+
+/** 补怪表/随机补怪在本回合之后还会不会出妖（清场目标用）。 */
+export function spawnsLeft(s: GameState) {
+  const L = s.level, g = L.spawn.gen;
+  if ((L.spawn.table || []).some(r => r.turn > s.turn && r.mons.length)) return true;
+  return !!g && (g.until == null || s.turn + 1 < g.until);
 }
 
 export function cloneState(s: GameState): GameState {
@@ -159,7 +208,9 @@ export function checkResult(s: GameState) {
     if (!s.mons.some(m => m.id === s.bossId)) { s.result = s.gate > 0 ? 'win' : 'lose'; return; }
   }
   if (L.objective.type === 'fall' && s.falls >= L.objective.n) { s.result = 'win'; return; }
+  if (L.objective.type === 'kill' && s.kills >= L.objective.n) { s.result = 'win'; return; }
   if (s.gate <= 0) { s.result = 'lose'; return; }
+  if (L.objective.type === 'clear' && !s.mons.length && !spawnsLeft(s)) { s.result = 'win'; return; }
   if (s.turn >= L.turnLimit) s.result = L.objective.type === 'protect' ? 'win' : 'lose';
 }
 
@@ -218,11 +269,26 @@ export function evalShot(s: GameState, item: ItemId, angle: number, ult = false)
   advanceTurn(c);
   let v = t0 - threat(c) - (g0 - c.gate) * 3 + (c.kills - k0) * 0.2;
   if (s.level.objective.type === 'boss' && !bossAlive) v += 100;
-  if (s.level.objective.type === 'fall') v += ev.falls * 0.5;
+  const ot = s.level.objective.type;
+  if (ot === 'fall') v += ev.falls * 0.5;
+  else if (ot === 'kill' || ot === 'clear') v += ev.kills * 0.5;
   v += ev.armor * 3; // 石傀王破甲是推进首领战的关键
+  v += ev.collapses * (ot === 'fall' ? 0.6 : 0.15); // 破壁开出崖口：为之后的坠落铺路
   return { v, ev, c };
 }
 
 export function makeSpawnEntry(kind: MonKind, x?: number, y?: number): SpawnEntry { return { kind, x, y }; }
 export type { LevelDef };
 
+
+/** 目标文字（界面用）：「坠落 3/6」「击杀 2/10」「清场 剩 4」「守住山门」「击败石傀王」。 */
+export function objectiveText(s: GameState) {
+  const o = s.level.objective;
+  switch (o.type) {
+    case 'fall': return `坠落 ${s.falls}/${o.n}`;
+    case 'kill': return `击杀 ${s.kills}/${o.n}`;
+    case 'clear': return `清场 剩 ${s.mons.length}${spawnsLeft(s) ? '+' : ''}`;
+    case 'boss': return '击败石傀王';
+    default: return '守住山门';
+  }
+}
