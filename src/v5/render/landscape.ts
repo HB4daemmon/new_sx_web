@@ -1,6 +1,6 @@
 import { mulberry, type GameState } from '../core/index.js';
 import { depth, project } from '../game/battle.js';
-import { type Atlas, box, canvas2d, trace, ink, oval, paper, path, wash, type Pen } from './art.js';
+import { type Atlas, box, trace, ink, oval, paper, path, wash, type Pen } from './art.js';
 
 function pine(g: Pen, x: number, y: number, scale: number) {
   g.save(); g.translate(x, y); g.scale(scale, Math.abs(scale));
@@ -86,55 +86,59 @@ export function intactHp(s: GameState) {
   return walls && typeof walls === 'object' && 'hp' in walls && typeof walls.hp === 'number' ? walls.hp : s.tune.wallHp;
 }
 
-// 原图是四块粉色砖。只取石纹，以亮度保留凹凸，接缝由投影后的格边统一绘制。
-function stone(atlas: Atlas) {
-  const canvas = canvas2d(128, 128);
-  const g = canvas.getContext('2d')!;
-  if (!atlas.draw(g, 'tile/floor', 0, 0, 128, 128)) return;
-  const image = g.getImageData(0, 0, 128, 128), pixels = image.data;
-  for (let i = 0; i < pixels.length; i += 4) {
-    const grey = pixels[i + 1] * 0.85 + 36;
-    pixels[i] = grey + 16; pixels[i + 1] = grey; pixels[i + 2] = grey - 16;
-  }
-  g.putImageData(image, 0, 0);
-  return canvas;
-}
-
-function rail(g: Pen, atlas: Atlas, x: number, y: number, end: number, dir: number, name: string) {
+// 栏板、柱头分绘，沿桥边连续铺设；断口只保留桥面外缘的碎石。
+function rail(g: Pen, atlas: Atlas, x: number, y: number, end: number, dir: number, name: string, post: boolean) {
   const a = project(x, y), b = project(x, end), h = b.y - a.y;
   const z = depth((y + end) / 2);
   g.save();
-  // 以右栏为局部坐标，内侧立面贴着格边，栏顶沿消失点方向倾斜。
-  g.transform(dir * z, 0, (b.x - a.x) / h, 1, a.x, a.y);
+  g.transform(-dir * z, 0, (b.x - a.x) / h, 1, a.x, a.y);
   if (name === 'broken') {
-    path(g, 'M-2 0L4 3L1 8L6 12L2 ' + h + 'H-2Z', '#685448');
-    atlas.draw(g, 'wall/broken', -5, 0, 12, h);
-    g.translate(20, h / 2);
-    path(g, 'M-6 -4L0 0L-6 4M1 -4L7 0L1 4', null, '#593620a3', 4);
-    path(g, 'M-6 -4L0 0L-6 4M1 -4L7 0L1 4', null, '#fff5cb', 2);
+    path(g, `M1 0L-4 4L-2 9L-5 ${h * .65}L-2 ${h}H1Z`, '#775240');
+    atlas.draw(g, 'wall/broken', -6, 0, 9, h);
+    atlas.draw(g, 'wall/broken', -10, 2, 13, 11 * z, .36, .7);
   } else {
-    // 侧壁、金色压线、投影和柱头分别分层，缺口处不画栏板。
-    box(g, 0, -3, 18, h + 7, 1, wash(g, 0, h, '#897260', '#ba9d80', '#645349'));
-    box(g, -5, -1, 8, h + 3, 2, '#58412749');
-    box(g, 0, -11 * z, 15, h + 9 * z, 2, '#a58769');
-    box(g, 1, -12 * z, 10, h + 4, 2, '#f1dab2');
-    g.save(); g.scale(-1, 1);
-    const painted = atlas.draw(g, 'wall/' + name, -23, -18 * z, 26, h + 21 * z);
-    g.restore();
-    if (!painted) box(g, -1, -15 * z, 19, 13, 3, '#f3dec3');
-    if (name === 'cracked') {
-      const crack = 'M0 -3L10 3L6 9L17 15M10 3L18 0';
-      path(g, crack, null, '#552e20', 3.2);
-      path(g, crack, null, '#ffb33f', 1.25);
+    const cracked = name === 'cracked';
+    box(g, -5, 0, 13, h + 1, 1, '#61352229');
+    box(g, -16, -5, 18, h + 6, 1, '#bf9477');
+    box(g, -9, -6, 10, h + 5, 1, '#88b9ae');
+    atlas.draw(g, 'wall/' + name, -25, -6 * z, 29, h + 7 * z, .67);
+    // 栏面内侧嵌青玉云纹。
+    for (let j = 0; j < 2; j++) {
+      const cy = h * (.23 + .48 * j);
+      oval(g, -2, cy, 2.7, 6 * z, '#986547');
+      oval(g, -2.5, cy - .8, 2.6, 6 * z, '#ffedcd');
+      oval(g, -2.5, cy, 1.6, 4 * z, '#91bba9');
+    }
+    if (post) {
+      box(g, -21, -13 * z, 23, 22 * z, 2, '#b98c6e');
+      box(g, -19, -13 * z, 19, 21 * z, 1, '#efd2b5');
+      atlas.draw(g, 'wall/' + name, -26, -35 * z, 32, 38 * z, 0, cracked ? .39 : .45);
+    }
+    if (cracked) {
+      const crack = `M-21 0L-12 6L-15 10L-6 ${h * .55}L-8 ${h * .77}L1 ${h}M-12 6L-6 2L-4 -5`;
+      path(g, crack, null, '#f5c5a3', 3.4);
+      path(g, crack, null, '#522e23', 2.5);
+      path(g, 'M-16 9L-10 5L-12 12Z', '#542f21');
     }
   }
   g.restore();
 }
 
+function blossom(g: Pen, x: number, y: number, z: number, leaf: boolean) {
+  g.save(); g.translate(x, y); g.scale(z, z * .72);
+  oval(g, 1, 2, 6, 4, '#6e372555');
+  for (let j = 0; j < 5; j++) {
+    g.rotate(Math.PI * .4);
+    if (leaf) path(g, 'M0 0L-2 4L0 9L2 4Z', j % 2 ? '#e65423' : '#ff8135');
+    else oval(g, 0, 3.4, 2.5, 3.5, j % 2 ? '#ff9188' : '#ffd0c9');
+  }
+  oval(g, 0, 0, 1.8, 1.8, '#ffbd44'); g.restore();
+}
+
 export function bridge(s: GameState, atlas: Atlas) {
   const { grid, walls } = s;
   const { x0, x1, y0, y1 } = s.bridge;
-  const w = grid.cw, h = grid.ch;
+  const h = grid.ch;
   const pt = (x: number, y: number) => { const p = project(x, y); return p.x + ' ' + p.y; };
   return paper(393, 659, g => {
     if (atlas.has('bg/sky')) {
@@ -142,7 +146,7 @@ export function bridge(s: GameState, atlas: Atlas) {
       const sw = sky.width * scale, sh = sky.height * scale;
       atlas.draw(g, 'bg/sky', (393 - sw) / 2, (659 - sh) / 2, sw, sh);
     } else hills(g, true);
-    const dice = mulberry(45), floor = stone(atlas);
+    const dice = mulberry(45);
     const far = project(x0, y0).y, line = project(x0, y1).y;
     const surface = `M${pt(x0, y0)}L${pt(x1, y0)}L${pt(x1, y1 + 65)}L${pt(x0, y1 + 65)}Z`;
     // 远端石阶和近端门台延续桥面。
@@ -150,48 +154,54 @@ export function bridge(s: GameState, atlas: Atlas) {
       const dx = 104 - i * 1.4;
       box(g, 196.5 - dx, far - i * 7, dx * 2, 9, 1, wash(g, far - i * 7, far - i * 7 + 7, '#f1ddc6', '#ad9580', '#876f5e'));
     }
-    path(g, surface, '#bda894');
-    for (let r = 0; r < grid.rows + 2; r++) for (let c = 0; c < grid.cols; c++) {
-      const x = x0 + c * w, y = y0 + r * h;
-      const a = project(x, y), b = project(x + w, y + h), bottom = project(x, y + h);
-      const cell = `M${pt(x, y)}L${pt(x + w, y)}L${pt(x + w, y + h)}L${pt(x, y + h)}Z`;
-      g.save();
-      trace(g, cell); g.clip();
-      if (floor) g.drawImage(floor, dice() < 0.5 ? 3 : 67, dice() < 0.5 ? 3 : 67, 58, 58,
-        Math.min(a.x, bottom.x) - 1, a.y - 1, b.x - bottom.x + Math.abs(a.x - bottom.x) + 2, b.y - a.y + 2);
-      path(g, cell, ['#fff1cf12', '#fff3d519', '#71431906', '#68411b09'][Math.floor(dice() * 4)]);
-      path(g, `M${pt(x, y + 1)}L${pt(x + w, y + 1)}`, null, '#fff5de86', 1);
-      g.restore();
-      path(g, cell, null, '#7456392c', 0.55);
+    // 砖缝独立于玩法格子。相邻排错开半砖，保留粉砂岩本身的凹凸和色差。
+    path(g, surface, '#d9b29f');
+    g.save(); trace(g, surface); g.clip();
+    const brick = (x1 - x0) / 9;
+    for (let r = 0; r < grid.rows + 3; r++) {
+      const y = y0 + r * h;
+      for (let c = -1; c < 10; c += 2) {
+        const x = x0 + (c + (r % 2) * .5) * brick;
+        const a = project(x, y), b = project(x, y + h);
+        const width = 2 * brick * depth(y + h / 2);
+        g.save();
+        g.transform(1, 0, (b.x - a.x) / (b.y - a.y), 1, a.x, a.y);
+        const top = dice() < .5 ? 0 : .5;
+        atlas.draw(g, 'tile/floor', -.2, -.2, width + .6, b.y - a.y + .5, top, top + .5);
+        box(g, 0, 0, width, b.y - a.y, 0, ['#fff1df29', '#ffecd51a', '#76443808'][Math.floor(dice() * 3)]);
+        path(g, `M0 ${b.y - a.y}V0H${width}`, null, '#80412d3a', .7);
+        g.restore();
+      }
     }
-    path(g, surface, wash(g, far, line, '#ffedd733', '#ffe3c000', '#643c1e0c'));
+    path(g, surface, wash(g, far, line, '#ffead754', '#ffe7d325', '#99503b0a'));
+    g.restore();
     for (const side of ['L', 'R'] as const) {
       const dir = side === 'L' ? -1 : 1, x = dir === 1 ? x1 : x0;
       for (let i = 0; i < grid.rows; i++) {
         const y = y0 + i * h, value = walls[side][i];
         const name = value <= 0 ? 'broken' : value < intactHp(s) ? 'cracked' : 'intact';
-        rail(g, atlas, x, y, y + h, dir, name);
-        if (value > 0 && dice() < 0.38) {
-          const p = project(x - dir * 9, y + h * 0.55);
-          g.save(); g.translate(p.x, p.y); g.scale(depth(y), depth(y) * 0.72);
-          oval(g, 1, 2, 6, 4, '#6e372555');
-          for (let j = 0; j < 5; j++) {
-            g.rotate(Math.PI * 0.4);
-            oval(g, 0, 3, 2.3, 3.3, j % 2 ? '#ffb5ad' : '#ffe2cd');
-          }
-          oval(g, 0, 0, 1.8, 1.8, '#f1a32d'); g.restore();
+        rail(g, atlas, x, y, y + h, dir, name, i % 3 === 0 || walls[side][i - 1] <= 0);
+        if (dice() < (side === 'L' ? .47 : .39)) {
+          const p = project(x - dir * (9 + dice() * 11), y + h * .55);
+          blossom(g, p.x, p.y, depth(y) * (1 + dice() * .32), dice() < .28);
+          oval(g, p.x - dir * 10, p.y + 4, 2, 1.3, '#ffcec5');
         }
       }
+      rail(g, atlas, x, y1, y1 + 52, dir, 'intact', true);
     }
-    const foot = project(196.5, 548).y;
-    box(g, 39, line, 315, 3, 1, '#916c4b');
-    box(g, 39, line + 3, 315, 2, 1, '#ffe1a7');
-    oval(g, 290, 563, 60, 10, '#50392a5b');
-    if (!atlas.draw(g, 'gate', 232, line + 2, 114, 74)) tower(g, 291, 570, 0.73);
-    oval(g, 196.5, foot + 6, 37, 22, '#65472d');
-    oval(g, 196.5, foot + 2, 37, 22, '#f5c270');
-    oval(g, 196.5, foot, 33, 19, '#a43f23');
-    box(g, 0, 573, 393, 86, 0, wash(g, 573, 659, '#254e4c', '#102d32'));
-    box(g, 0, 573, 393, 3, 0, '#cd9149');
+    oval(g, 197, 558, 107, 15, '#562d243d');
+    atlas.draw(g, 'gate', 97, 450, 199, 124);
+    // 御旗和山门同为静态布景，烘进桥面纹理。
+    oval(g, 67, 536, 30, 11, '#61301d3a');
+    atlas.draw(g, 'hero', 24, 424, 91, 122);
+    g.save(); g.translate(97, 451); g.rotate(-.26);
+    g.fillStyle = '#ffe28c'; g.textAlign = 'center'; g.font = 'bold 16px sans-serif'; g.fillText('御', 0, 6);
+    g.restore();
+    oval(g, 320, 542, 33, 11, '#67351f50');
+    oval(g, 320, 539, 29, 11, '#ae632b');
+    oval(g, 320, 537, 29, 11, '#ffcf72');
+    oval(g, 320, 535, 29, 11, '#477d6d');
+    oval(g, 320, 531, 29, 11, '#b2dfc5');
+    oval(g, 320, 531, 26, 9, '#71b29a');
   });
 }

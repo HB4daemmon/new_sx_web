@@ -17,22 +17,43 @@ export function battleHud(screen: Screen, atlas: Atlas, b: Battle, title: string
   text(root, title, x + 201, y + 15, 16, C.gold, 164);
   const gate = root.addChild(ink());
   const life = label(root, '', x + 10, y + 31, { size: 12, align: 'left', outline: 3 });
-  const objective = label(root, '', x + 5, y + 58, { size: 15, kai: true, color: C.gold, align: 'left', outline: 4 });
+  const objective = label(root, '', x - 5, y + 55, { size: 14, kai: true, color: C.gold, align: 'left', outline: 4 });
   screen.button('pause', ui.pause, { x: x + w - 64, y, w: 64, h: M.btnH }, pause);
   screen.button('speed', speed > 1 ? '1.5×' : '1×', { x: x + w - 64, y: y + 50, w: 64, h: M.btnH }, toggle, speed > 1);
 
-  const swapBox = { x: 10, y: 586, w: 139, h: 59 }, face = new PressFace(root, swapBox);
-  ceramic(face, swapBox, 'jade');
-  const icon = image(face, atlas, 'item/' + currentItem(s), 40, 614, 47, 47);
-  const nextTitle = text(face, '', 96, 602, 13, C.ink);
-  const nextName = text(face, '', 96, 624, 16, C.ink);
+  ceramic(root, { x: 6, y: 563, w: 381, h: 88 }, 'teal');
+  const dial = root.addChild(ink());
+  dial.circle(55, 603, 49).fill('#774222').circle(55, 599, 49).fill('#f3ad42')
+    .circle(55, 598, 46).fill('#fff4bd').circle(55, 600, 43).fill('#ffda91');
+  for (let r = 42; r > 0; r -= 2) {
+    dial.circle(55, 599 - (42 - r) * .25, r).fill({ color: '#fff4ce', alpha: .046 });
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = 27 + i * 7, y = 608 - i * 7 + .56 * i * i;
+    dial.circle(x, y, 3.7 - i * .25).fill(C.ink);
+  }
+  dial.circle(76, 583, 8).stroke({ width: 2, color: C.ink });
+  for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+    dial.moveTo(76 + dx * 5, 583 + dy * 5).lineTo(76 + dx * 11, 583 + dy * 11).stroke({ width: 2, color: C.ink });
+  }
+  ceramic(root, { x: 16, y: 613, w: 80, h: 27 }, 'honey');
+  text(root, mode === 'tap' ? ui.tap : ui.drag, 56, 625, 15, '#603115');
+  const swapBox = { x: 106, y: 570, w: 183, h: 74 }, face = new PressFace(root, swapBox);
+  face.addChild(ink().roundRect(106, 570, 183, 73, 17).fill('#133f40').stroke({ color: C.nightLine, width: 1.5 }));
+  text(face, ui.current, 146, 581, 12, C.gold);
+  text(face, ui.next, 249, 581, 12, C.mist);
+  const head = image(face, atlas, 'item/' + currentItem(s), 146, 605, 56, 32);
+  const icon = image(face, atlas, 'item/' + currentItem(s), 249, 605, 56, 32);
+  for (const x of [146, 249]) ceramic(face, { x: x - 34, y: 622, w: 68, h: 19 }, 'ivory');
+  const item = text(face, '', 146, 631, 13, C.ink);
+  const nextName = text(face, '', 249, 631, 13, C.ink);
   const exchange = screen.add('swap', swapBox, face, swap);
-  const caption = text(root, ui.current, 209, 603, 13, C.mist);
-  const item = text(root, '', 209, 627, 18, C.gold);
-  const ultBox = { x: 270, y: 586, w: 113, h: 59 }, seal = new PressFace(root, ultBox);
+  const arrow = text(face, '⇄', 197, 600, 22, C.gold);
+  const action = text(face, ui.swap, 197, 618, 11, C.gold);
+  const ultBox = { x: 293, y: 568, w: 88, h: 77 }, seal = new PressFace(root, ultBox);
   const hot = ceramic(seal, ultBox, 'honey'), active = ceramic(seal, ultBox, 'red');
-  const tag = text(seal, '', 326, 601, 13, C.ink);
-  const power = text(seal, GONGFA[s.gongfa].ult, 326, 626, 20, C.ink);
+  const tag = text(seal, '', 337, 588, 12, C.ink);
+  const power = text(seal, GONGFA[s.gongfa].ult, 337, 617, 24, C.ink, 76);
   const ultimate = screen.add('ult', ultBox, seal, ult);
   const notice = text(root, '', W / 2, 127, 20, C.gold, 335, true, true);
   const tip = text(root, '', W / 2, 603, 13, C.paperHi, 350, true, true);
@@ -63,18 +84,24 @@ export function battleHud(screen: Screen, atlas: Atlas, b: Battle, title: string
     const next = nextItem(s), id = currentItem(s), obj = s.level.objective;
     objective.text = obj.type === 'kill' ? COPY.metric.kills + ' ' + s.kills + ' / ' + obj.n
       : obj.type === 'fall' ? COPY.metric.falls + ' ' + s.falls + ' / ' + obj.n : goal(s.level);
+    objective.scale.set(1);
+    if (objective.width > 91) objective.scale.set(91 / objective.width);
     left.text = ui.left + '   ' + Math.max(0, s.level.turnLimit - s.throws);
     item.text = ITEMS[id].name;
     const locked = b.busy || !!gesture;
     exchange.disabled = locked || !next || next === id;
-    nextTitle.text = next === id ? ui.next : ui.swap + ' ⇄';
+    action.visible = !!next && next !== id;
+    arrow.text = action.visible ? '⇄' : '→';
+    arrow.y = action.visible ? 600 : 605;
+    head.texture = atlas.get('item/' + id);
+    head.scale.set(Math.min(58 / head.texture.width, 33 / head.texture.height));
     nextName.text = next ? ITEMS[next].name : '—';
     if (next) {
       icon.texture = atlas.get('item/' + next);
-      icon.scale.set(47 / Math.max(icon.texture.width, icon.texture.height));
+      icon.scale.set(Math.min(58 / icon.texture.width, 33 / icon.texture.height));
     }
     icon.visible = !!next;
-    face.alpha = exchange.disabled ? .7 : 1;
+    face.alpha = locked ? .78 : 1;
     ultimate.disabled = locked || !ultReady(s);
     ultimate.pressed = armed;
     seal.alpha = ultimate.disabled ? .63 : 1;
@@ -86,11 +113,11 @@ export function battleHud(screen: Screen, atlas: Atlas, b: Battle, title: string
   }
   function hint(armed: boolean, gesture?: Gesture) {
     const message = b.busy ? '' : battleHelp(s, lesson, mode, armed, gesture);
-    tip.text = gesture ? message.replace(' · ', '\n') : message;
-    tip.position.set(W / 2, gesture ? 615 : 503);
+    tip.text = message;
+    tip.position.set(W / 2, gesture ? 606 : 434);
     tip.scale.set(1);
-    if (tip.width > (gesture ? 106 : 320)) tip.scale.set((gesture ? 106 : 320) / tip.width);
-    item.visible = caption.visible = !gesture;
+    if (tip.width > (gesture ? 170 : 320)) tip.scale.set((gesture ? 170 : 320) / tip.width);
+    face.visible = !gesture;
     demo.visible = !!lesson && !gesture && !s.throws && !b.busy && !armed;
   }
   screen.animate = (clock, dt) => {

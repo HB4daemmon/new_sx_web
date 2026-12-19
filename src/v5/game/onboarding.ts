@@ -39,7 +39,7 @@ export function swipeDemo(g: Graphics, s: GameState, lesson: Lesson, mode: Mode,
   const crow = s.mons.find(m => m.kind === 'crow' && !m.under);
   const tap = mode === 'tap' && crow ? project(crow.x, crow.y) : undefined;
   const at = (t: number) => tap ? { x: tap.x + t * 30, y: tap.y - 6 }
-    : { x: start.x + (end.x - start.x) * t, y: 492 + (end.y - start.y) * t };
+    : { x: start.x + (end.x - start.x) * t, y: 409 + (end.y - start.y) * t * .67 };
   const phase = clock % 1.5 / 1.5;
   // Press, glide, lift: the finger rests at both ends so the direction reads at a glance.
   const glide = Math.min(1, Math.max(0, (phase - .12) / .6));

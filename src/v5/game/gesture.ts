@@ -24,7 +24,7 @@ export class Gesture {
 
   private direction(s: GameState) {
     const p = this.point, dx = p.x - this.start.x, dy = p.y - this.start.y;
-    this.cancel = dy > (this.target == null ? 8 : 50) || p.x < 0 || p.x > 393 || p.y > 580;
+    this.cancel = dy > (this.target == null ? 8 : 50) || p.x < 0 || p.x > 393 || p.y > Math.max(580, this.start.y);
     if (this.cancel || (this.target == null && Math.hypot(dx, dy) < 12)) return;
     if (this.target != null) {
       this.cut = dx < -18 ? -1 : dx > 18 ? 1 : 0;

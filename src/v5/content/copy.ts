@@ -7,7 +7,7 @@ export const COPY = {
     gameTitle: '随时修仙', subtitle: '一掷下山', start: '下山闯关', home: '山门', back: '返回', exit: '回到地图',
     settings: '设置', pause: '暂歇', resume: '续战', restart: '重新挑战', abandon: '放弃试炼',
     muted: '静音', sound: '声音', on: '开', off: '关', vibration: ['震动关', '轻震动', '强震动'],
-    drag: '拖动瞄准', tap: '点妖选位', snap: '软吸附', unsaved: '本次进度可能无法保存',
+    drag: '拖拽瞄准', tap: '点妖选位', snap: '软吸附', unsaved: '本次进度可能无法保存',
     collection: '法宝收藏', daily: '每日一关', trial: '章末试炼', locked: '通章解锁', ready: '待挑战',
     jade: '灵玉', shard: '碎片', tier: '阶', get: '获得', unknown: '未收藏', fullTier: '已满阶', upgrade: '升阶',
     fixed: '本关指定法宝', choose: '选带法宝', full: '已带满，先点选一件卸下', launch: '上桥迎战',

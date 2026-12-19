@@ -233,7 +233,8 @@ export function startGame(platform: PlatformV5): GameHandle {
     if (e.phase === 'down') {
       platform.audio.unlock();
       pointer = e.id;
-      if (screen.press(p) || scene !== 'play' || game.busy || gesture || p.y < 65 || p.y > 573 || p.x < 0 || p.x > 393) return;
+      const dial = mode === 'drag' && Math.hypot(p.x - 55, p.y - 600) <= 50;
+      if (screen.press(p) || scene !== 'play' || game.busy || gesture || p.y < 65 || (p.y > 573 && !dial) || p.x < 0 || p.x > 393) return;
       let id: number | undefined;
       if (mode === 'tap') {
         const q = unproject(p.x, p.y + 7);

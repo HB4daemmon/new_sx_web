@@ -31,13 +31,15 @@ def mon(id, desc, base=BASE):
     add(f'mon/{id}', f'{desc} {base} {FOE}')
 
 
-mon('crow', 'A chubby round black crow demon like the crows in the reference, yellow beak, stubby wings half raised, standing on two little orange feet.')
-mon('fox', 'A fluffy orange fox demon like the foxes in the reference, cream chest, big bushy white-tipped tail curled up behind, sitting upright.')
+add('mon/crow', f'A proud upright chibi crow demon in RIGHT profile like the single crow in the reference, large bright golden yellow beak pointing right, '
+    f'black feathers with sculpted blue-charcoal highlights, folded wings, short swept-back tail, tiny orange feet. {FOE} {BASE} '
+    'The jade base is thin and SMALL: make the crow 1.6 times as tall as the diameter of its base. No accessories on the head.', '1024x1536')
+add('mon/fox', f'A vivid orange chibi fox demon standing up, tall pointy ears, cream chest, white-tipped fluffy tail standing high on the left. '
+    f'Face turned slightly to the right, looking forward. {FOE} {BASE} The ivory jade base is thin and SMALL, fox height including ears 1.6x the base diameter.', '1024x1536')
 mon('bat', 'A round violet bat demon with wide spread purple wings and little fangs, HOVERING in the air above its base, held up by a short thin '
     'white jade post rising from the center of the base, exactly like the bats in the reference.')
-mon('golem', 'A chunky grey stone golem demon with moss patches and swirl carvings like the golem at the top of the reference, '
-    'heavy block fists, squat and wide.',
-    BASE.replace('a round white jade display base', 'a LARGER round white jade display base, wider than the golem'))
+add('mon/golem', f'Tall and imposing pale warm grey granite stone golem with a blocky head and clenched heavy fists like the golem in the upper left, '
+    f'contrasting green moss and swirl carvings. {FOE} {BASE} The jade base is thin and SMALL, golem is 1.6 times as tall as the diameter of its base.', '1024x1536')
 mon('mole', 'A chubby brown pangolin-mole burrowing demon (穿山妖) with tan scaly back plates, big pink nose and large digging claws, standing upright.')
 mon('banner', 'A goofy little goblin banner-bearer demon in dark red robes and a black cap, both hands raising a tall pole with a crimson war banner '
     'with gold trim streaming to one side (blank banner, no writing).')
@@ -76,13 +78,13 @@ TILE = ('A single square game board tile seen STRAIGHT from directly above (orth
 add('tile/floor', f'{TILE} Muted dusty rose-beige bridge paving (low saturation, sandstone color like the reference floor, not pink), exactly 2x2 square clay '
     'stone slabs with softly rounded bevelled edges and thin mortar gaps; the outer edges of the image are slab edges so identical tiles '
     'line up in a grid. Even flat lighting, no vignette, no petals, no objects.', alpha=False)
-add('tile/ice', f'{TILE} The same bridge stone bricks covered by a slab of smooth translucent pale cyan ice with frosty white edges and a few '
-    'tiny cracks, slippery glossy surface.', alpha=False)
+add('tile/ice', 'A single low flat pool of frozen water, naturally irregular oval outline, ice-blue translucent glossy surface with small white cracks, '
+    'few tiny angular crystal ice shards sticking up at the back, frosty pale rim. No square tiles, no plinth.', '1024x1536')
 add('tile/hole', 'A round broken pit punched through the stone bridge floor, seen from directly above: jagged cracked brick rim with a few loose '
     'pebbles around it and a deep dark hole in the middle, like the pit under the jade seal in the reference. The area outside the cracked rim is transparent.')
-add('tile/fire', 'A patch of burning fire on the bridge floor seen STRAIGHT from directly above (orthographic top-down, not isometric): '
-    'a SQUARE patch of scorched black cracked bricks aligned with the image edges, glowing orange embers and cheerful clay-style '
-    'orange-yellow flame tongues, like the fire from the gourd in the reference. Outside the square patch is transparent.')
+add('tile/fire', 'A single campfire-like burning impact crater like the one under the red gourd in the reference, no gourd. '
+    'Tall luminous dancing yellow and orange flames rising from a low irregular OVAL patch of blackened earth with a few glowing lava fissures '
+    'radiating outwards and scattered charred rocks. Flames face the viewer and rise high above the ground. No square, no tile, no wood, no plinth.', '1024x1536')
 add('tile/thorn', 'A compact square patch of tangled green thorny bramble vines with sharp red-tipped thorns and small leaves lying on the ground, '
     'seen from above, like the bramble barrier in the reference. Outside the patch is transparent.')
 

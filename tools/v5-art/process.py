@@ -23,7 +23,7 @@ SRC = OUT / 'src'
 # Source size (long edge of the trimmed sprite, px). Atlases are scaled down from these.
 SIZE = {'mon/golem': 448, 'mon/boss': 512, 'mon/mole-under': 320, 'hero': 448, 'gate': 768,
         'prop/flag': 448, 'prop/bell': 384, 'prop/rock': 320}
-TILE = 256          # square tiles (floor/ice opaque, hole/fire/thorn transparent overlays)
+TILE = 256          # square tiles (floor opaque, others transparent overlays)
 WALL_H = 320        # wall segments, one board row tall; mirrored by the renderer for the right side
 WALL_ASPECT = 2.4   # height / width of one segment
 SKY_W = 720
@@ -80,7 +80,7 @@ def process(job):
     if k == 'bg':
         im = im.convert('RGB')
         im = im.resize((SKY_W, round(im.height * SKY_W / im.width)), Image.LANCZOS)
-    elif id in ('tile/floor', 'tile/ice'):
+    elif id == 'tile/floor':
         im = im.convert('RGB')
         side = min(im.size)  # centre square, the model sometimes adds a thin border; shave 3%
         m = round(side * 0.03)
@@ -133,6 +133,6 @@ if __name__ == '__main__':
                        'prompts': 'tools/v5-art/prompts.py', 'processing': 'tools/v5-art/process.py'},
         'conventions': {'pawnAnchor': 'centre of the base ellipse; base = base width / frame width',
                         'items': 'fly toward +x (right); rotate by heading', 'walls': 'left side segment, one row tall; mirror for right',
-                        'tiles': 'square; floor/ice edges are slab edges so cells line up'},
+                        'tiles': 'square; floor opaque, others transparent overlays'},
         'frames': rows}, ensure_ascii=False, indent=1) + '\n')
     print(len(rows), 'frames', sum(r['bytes'] for r in rows) // 1024, 'KB of sources')

@@ -77,11 +77,11 @@ export class Atlas {
   has(name: string) { return this.textures.has(name); }
   optional = { get: (id: string) => this.textures.get(id) };
 
-  draw(g: Pen, name: string, x: number, y: number, width: number, height: number) {
+  draw(g: Pen, name: string, x: number, y: number, width: number, height: number, top = 0, bottom = 1) {
     const tex = this.textures.get(name);
     if (!tex) return false;
     const r = tex.frame;
-    g.drawImage(tex.source.resource as CanvasImageSource, r.x, r.y, r.width, r.height, x, y, width, height);
+    g.drawImage(tex.source.resource as CanvasImageSource, r.x, r.y + top * r.height, r.width, (bottom - top) * r.height, x, y, width, height);
     return true;
   }
 
@@ -91,11 +91,20 @@ export class Atlas {
     const [type, id] = name.split('/');
     const frame = paper(96, 96, g => {
       if (type === 'shadow') {
-        oval(g, 48, 48, 39, 15, '#3a211421');
-        oval(g, 48, 48, 34, 13, '#3a211438');
-        oval(g, 47, 47, 27, 11, '#32191165');
-      }
-      else if (type === 'earth') {
+        for (let i = 12; i > 0; i--) {
+          oval(g, 48, 48, 27 + i * 1.6, 9 + i * .85, i > 6 ? '#4a231009' : '#3b1c101a');
+        }
+      } else if (type === 'trail') {
+        const tail = g.createLinearGradient(0, 0, 96, 0);
+        tail.addColorStop(0, '#ff9e2700'); tail.addColorStop(.7, '#ffb639c9'); tail.addColorStop(1, '#fff7d8');
+        path(g, 'M0 48L96 28V68Z', tail);
+        for (const y of [36, 48, 60]) path(g, `M3 ${y}L96 ${y - 2}V${y + 2}Z`, tail);
+        path(g, 'M27 48L94 45V51Z', '#fff2bbd9');
+      } else if (type === 'rubble') {
+        const cut = ['M8 44L38 7L89 17L85 66L44 87L14 74Z', 'M12 13L73 6L92 55L46 89L12 75Z', 'M5 27L62 4L90 28L76 84L20 80Z'];
+        trace(g, cut[Number(id)]); g.clip();
+        this.draw(g, 'wall/broken', -12, 0, 117, 96, 0, .35);
+      } else if (type === 'earth') {
         for (const [x, y, r] of [[47,47,32], [19,56,12], [74,58,14], [33,63,12]]) {
           oval(g, x, y, r, r * 0.65, '#b4733d');
         }

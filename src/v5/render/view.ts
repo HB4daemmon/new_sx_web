@@ -8,7 +8,7 @@ import { ImpactField, type ImpactKind } from './effects.js';
 import { CLAY_IMPACTS, clayImpactPose } from './clay-impact.js';
 import { Lights } from './lights.js';
 import { Application, extensions, TickerPlugin, CanvasSource, Container, Graphics, Sprite, Texture } from 'pixi.js';
-import { currentItem, cx, cy, H, LAUNCH, MON, W, type MonKind } from '../core/index.js';
+import { currentItem, cx, cy, H, T_FIRE, T_HOLE, T_THORN, W, type MonKind } from '../core/index.js';
 import { Battle, depth, flight, project, rowHeight, type Contact, type Gesture } from '../game/battle.js';
 import { Atlas, box, canvas2d, cream, ink, paper, path, wash } from './art.js';
 import { shields } from '../game/aim.js';
@@ -90,7 +90,8 @@ export class View {
       stage.position.set(layout.safe.x, layout.safe.y);
       stage.scale.set(layout.scale);
       app.renderer.resize(viewport.width, viewport.height, resolution());
-      if (platform.ink) this.overlay = new Ink(platform.ink, resolution(), layout);
+      // 仅限制每帧重画的透明瞄准层，棋盘和立绘保留完整设备采样。
+      if (platform.ink) this.overlay = new Ink(platform.ink, Math.min(1.5, resolution()), layout);
       this.frozen = false;
     };
     resize(platform.viewport());
@@ -113,9 +114,9 @@ export class View {
   impact(f: Contact, sword: boolean) {
     const kind: ImpactKind | undefined = f.k === 'boom' || f.k === 'burn' ? 'fire'
       : f.k === 'zap' ? 'lightning' : f.k === 'ring' ? 'bell' : f.k === 'hit' && sword ? 'slash'
-      : ['armor', 'hit', 'smash', 'gate', 'collapse', 'blocked'].includes(f.k) ? 'ring' : undefined;
+      : ['armor', 'hit', 'smash', 'gate', 'blocked'].includes(f.k) ? 'ring' : undefined;
     if (!kind) return;
-    const big = f.k === 'boom' || f.k === 'gate' || f.k === 'collapse';
+    const big = f.k === 'boom' || f.k === 'gate';
     const point = kind === 'lightning' ? project(f.x2 ?? f.x, f.y2 ?? f.y) : project(f.x, f.y);
     const size = (big ? 64 : f.k === 'burn' ? 28 : kind === 'ring' ? 32 : 55) * depth(f.y);
     this.impacts.burst(point, size, kind, kind === 'fire' ? '#ff7a3a' : sword ? C.jadeShield : C.gold, big, this.simple);
@@ -169,24 +170,43 @@ export class View {
       });
       this.stamps.set(key, tex);
     }
-    this.put(tex, x, y, 14);
+    this.put(tex, x, y, 11, 0, .85);
   }
 
   private ground(b: Battle, time: number) {
     const s = b.state, grid = s.grid;
     const paint = (type: number, i: number, fade = 1) => {
       const y = cy(s, Math.floor(i / grid.cols)), p = project(cx(s, i % grid.cols), y);
-      const name = 'tile/' + tileNames[type];
+      const w = grid.cw * depth(y), h = rowHeight(y, grid.ch);
+      const name = type === T_THORN ? 'item/thorn' : 'tile/' + tileNames[type];
       let frame = this.stamps.get(name);
       if (!frame) {
         frame = this.atlas.has(name) ? this.atlas.get(name) : paper(36, 36, g => tile(g, type));
         this.stamps.set(name, frame);
       }
-      const w = grid.cw * depth(y), h = rowHeight(y, grid.ch);
+      if (type === T_HOLE) {
+        let cracks = this.stamps.get('cracks');
+        if (!cracks) {
+          cracks = paper(60, 60, g => {
+            const d = 'M22 24L13 15L11 9L6 6M13 15L6 16M40 32L49 32L54 36L60 34M21 37L12 43L13 46L6 51M39 21L46 14L51 14L56 8M34 38L39 50L45 54';
+            path(g, d, null, '#f4ceb3', 2.2);
+            path(g, d, null, '#694232', 1.2);
+          });
+          this.stamps.set('cracks', cracks);
+        }
+        this.put(cracks, p.x, p.y, w * 1.77, i % 2 * Math.PI, fade);
+      }
+      const fire = type === T_FIRE, vine = type === T_THORN;
+      if (vine) this.put('shadow', p.x, p.y + w * .14, w, 0, fade * .6);
       const sprite = this.put(frame, p.x, p.y, w, 0, fade);
-      sprite.width = w;
-      sprite.height = h * (type === 3 ? 1.17 + 0.08 * Math.sin(time * 12 + i) : 1.03);
-      if (fade === 1) this.ttl(grid.ttl[i], p.x + w * 0.32, p.y + h * 0.3);
+      sprite.width = w * (fire ? 1.73 : vine ? 1.16 : 1.43);
+      sprite.height = fire ? w * (1.78 + .08 * Math.sin(time * 12 + i)) : vine ? w * .66 : h * 1.54;
+      if (fire) sprite.anchor.y = .73;
+      // 同排、同类、同剩余回合的连续地形共享末端一枚标记。
+      const continues = (i + 1) % grid.cols !== 0 && grid.t[i + 1] === type && grid.ttl[i + 1] === grid.ttl[i];
+      if (fade === 1 && !continues) {
+        this.ttl(grid.ttl[i], p.x + w * .36, p.y + h * .29);
+      }
     };
     grid.t.forEach((type, i) => { if (type) paint(type, i); });
     for (const f of b.fading) paint(f.tile, f.index, Math.max(0, 1 - f.age / b.fadeTime));
@@ -215,7 +235,11 @@ export class View {
   private pawnSize(b: Battle, kind: MonKind, y: number) {
     const grid = b.state.grid, key = 'mon/' + kind;
     const base = this.atlas.info(key)?.base ?? 0.58, tex = this.atlas.get(key);
-    const scale = Math.min(grid.cw * depth(y) * 0.8 / (base * tex.width), rowHeight(y, grid.ch) * 1.6 / tex.height);
+    const w = grid.cw * depth(y);
+    const large = kind === 'boss' ? 1.95 : kind === 'golem' ? 1.36 : 1;
+    // 限制密集阵列中的遮挡。底座锚点随物理中心移动，立绘独立放大。
+    const scale = large * Math.min(w * .99 / (base * tex.width), w * 1.64 / tex.height,
+      rowHeight(y, grid.ch) * 1.94 / tex.height);
     return scale * Math.max(tex.width, tex.height);
   }
 
@@ -225,12 +249,13 @@ export class View {
     if (b.shake > 0) this.world.position.set(this.shakeStrength * 15 * b.shake * Math.sin(time * 111), this.shakeStrength * 11 * b.shake * Math.cos(time * 83));
     this.ground(b, time);
     const objects: { y: number; draw: () => void }[] = [];
+    const badges: { count: number; x: number; y: number }[] = [];
     for (const prop of s.props) {
       if (prop.ttl <= 0) continue;
       const p = project(prop.x, prop.y), w = s.grid.cw * depth(prop.y);
       this.shadow(p.x, p.y, w * 0.85);
       objects.push({ y: prop.y, draw: () => {
-        const size = Math.min(w * (prop.kind === 'flag' ? 1.3 : 1.05), rowHeight(prop.y, s.grid.ch) * 1.6);
+        const size = w * (prop.kind === 'flag' ? 1.85 : prop.kind === 'bell' ? 1.48 : 1.15);
         const key = 'prop/' + prop.kind;
         this.put(key, p.x, p.y - (this.atlas.has(key) ? 0 : size * 0.23), size);
         this.ttl(prop.ttl, p.x + w * 0.35, p.y + 5);
@@ -239,19 +264,18 @@ export class View {
     for (const m of s.mons) {
       if (m.dead) continue;
       const at = b.position(m), p = project(at.x, at.y), w = depth(at.y) * s.grid.cw;
-      this.shadow(p.x, p.y, w * 0.85);
+      this.shadow(p.x, p.y, w * (m.kind === 'boss' ? 1.5 : m.kind === 'golem' ? 1.12 : .81));
       objects.push({ y: at.y, draw: () => {
         if (m.under && this.atlas.has('mon/mole-under')) {
           this.put('mon/mole-under', p.x, p.y, w * 0.94);
           return;
         }
         const hit = b.squash(m.id), squish = hit * Math.cos((0.23 - hit) * 32);
-        const fly = MON[m.kind].air ? 3 + 1.5 * Math.sin(time * 5 + m.id) : 0;
-        const sprite = this.put('mon/' + m.kind, p.x, p.y - fly, this.pawnSize(b, m.kind, at.y));
+        const sprite = this.put('mon/' + m.kind, p.x, p.y, this.pawnSize(b, m.kind, at.y));
         sprite.scale.y *= m.under ? 0.58 : 1 - squish;
         sprite.scale.x *= 1 + squish * 0.55;
         if (m.under) this.put('earth', p.x, p.y + 4, w);
-        else if (shields(m)) this.shield(shields(m), p.x + w * 0.34, p.y + 2);
+        else if (shields(m)) badges.push({ count: shields(m), x: p.x + w * .68, y: p.y - w * .45 });
         else if (m.hp < m.maxHp) {
           for (let i = 0; i < m.hp; i++) this.lines.circle(p.x + 6 * (i - (m.hp - 1) / 2), p.y + w * 0.21, 2.2).fill(0xd34d2d).stroke({ color: 0x693126, width: 0.8 });
         }
@@ -262,8 +286,20 @@ export class View {
         if (!o.alive) continue;
         const pos = b.position(o, true), q = project(pos.x, pos.y);
         const { size, angle } = flight(o, pos);
-        this.shadow(q.x, q.y + size * 0.15, size * 0.72);
-        objects.push({ y: pos.y, draw: () => this.put('item/' + o.item, q.x, q.y, size, angle) });
+        if (o.item === 'sword') {
+          const shade = this.put('shadow', q.x + 3, q.y + 13, size, angle - Math.PI / 2, .48);
+          shade.height = size * .42;
+        } else this.shadow(q.x, q.y + size * .15, size * .58);
+        objects.push({ y: pos.y, draw: () => {
+          const from = project(pos.x - o.vx * .095, pos.y - o.vy * .095);
+          const len = Math.min(size * 1.35, Math.hypot(q.x - from.x, q.y - from.y));
+          if (len > 4) {
+            const tail = this.put('trail', q.x, q.y, len, Math.atan2(q.y - from.y, q.x - from.x));
+            tail.anchor.x = 1.12;
+            tail.height = size * .75;
+          }
+          this.put('item/' + o.item, q.x, q.y, size, angle);
+        } });
       }
     }
     for (const object of objects.sort((a, b) => a.y - b.y)) object.draw();
@@ -271,11 +307,10 @@ export class View {
       const p = project(ball.x, ball.y), t = age / 0.45, { size, angle } = flight(ball);
       this.put('item/' + ball.item, p.x + Math.sign(ball.vx) * t * 30, p.y + t * t * 72, size * (1 - t), angle + t, 1 - t);
     }
-    this.shadow(87, 550, 32);
-    this.put('hero', 87, this.atlas.has('hero') ? 550 : 538, 56);
+    for (const { count, x, y } of badges) this.shield(count, x, y);
     if (!b.shot && !gesture?.line) {
-      const p = project(LAUNCH.x, LAUNCH.y);
-      this.put('item/' + currentItem(s), p.x, p.y + 1.4 * Math.sin(time * 4), 53, -0.14);
+      this.shadow(320, 531, 25);
+      this.put('item/' + currentItem(s), 320, 501 + 1.4 * Math.sin(time * 4), 61, .32);
     }
     for (const { event: f, age } of b.effects) {
       if (age < 0) continue;
@@ -311,9 +346,10 @@ export class View {
         const radius = rockfall ? s.tune.rockfallR * s.grid.cw : 33;
         for (let i = 0; i < 8; i++) {
           const a = i * 2.4, d = radius * (1 - (1 - t) ** 3) * (0.6 + (i % 5) * 0.1);
-          const x = p.x + (rockfall ? (p.x < W / 2 ? 1 : -1) * Math.abs(Math.sin(a)) : Math.sin(a)) * d;
-          const y = p.y + d * Math.cos(a) + (rockfall ? 96 * t * t - 63 : -12 + t * t * 45);
-          this.put('chip/' + (k === 'thorn' ? 'thorn' : f.kind ?? 'rock'), x, y, (rockfall ? 22 : 13) - 7 * t, a + t * 4, 1 - t * t);
+          const x = p.x + (rockfall ? (p.x < W / 2 ? -1 : 1) * (i % 3 ? 1 : -.65) * Math.abs(Math.sin(a)) : Math.sin(a)) * d;
+          const y = p.y + d * Math.cos(a) + (rockfall ? 122 * t * t - 92 * t - 12 : -12 + t * t * 45);
+          if (rockfall) this.put('rubble/' + (i % 3), x, y, 10 + (i % 3) * 5, a + t * 4, 1 - t * t);
+          else this.put('chip/' + (k === 'thorn' ? 'thorn' : f.kind ?? 'rock'), x, y, 13 - 7 * t, a + t * 4, 1 - t * t);
         }
       }
     }

@@ -27,11 +27,11 @@ export function flight(o: Ball, at: Point = o) {
   const dx = o.shape === 'capsule' ? o.ux : o.vx, dy = o.shape === 'capsule' ? o.uy : o.vy;
   const heading = Math.atan2(dx + (at.x - center) * dy * k * d / 0.72, -dy * vertical * d / 0.72 ** 2);
   const spin = Number.isFinite(o.spin) ? o.spin : 0;
-  if (o.shape === 'capsule') return { angle: heading, size: (o.hl + o.r) * 2.25 * d };
-  if (o.shape === 'box') return { angle: 0, size: o.r * 2.8 * d };
+  if (o.shape === 'capsule') return { angle: heading, size: (o.hl + o.r) * 3.15 * d };
+  if (o.shape === 'box') return { angle: 0, size: o.r * 3.25 * d };
   const angle = o.item === 'axe' ? spin : o.item === 'thorn' ? spin * 0.6
     : o.item === 'flag' || o.item === 'cone' ? heading : Math.sin(spin) * (o.item === 'bell' ? 0.17 : 0.45);
-  return { angle, size: Math.max(39, o.r * 2.6) * d };
+  return { angle, size: Math.max(52, o.r * 2.8) * d };
 }
 
 export type Contact = Point & { k: Fx['k'] | 'blocked' | 'hit' | 'gate'; x2?: number; y2?: number };
@@ -174,7 +174,7 @@ export class Battle {
         if ('turnFx' in s && Array.isArray(s.turnFx)) this.collect(s.turnFx);
         this.combo = s.kills - kills;
         this.damage = gate - s.gate;
-        if (this.damage) this.impact({ k: 'gate', x: 290, y: 530 });
+        if (this.damage) this.impact({ k: 'gate', x: center, y: 530 });
         this.messageTime = 0.95;
         this.walk = advanceTime;
         this.shot = undefined;

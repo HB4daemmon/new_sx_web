@@ -12,36 +12,36 @@
   "pawnAnchor": "centre of the base ellipse; base = base width / frame width",
   "items": "fly toward +x (right); rotate by heading",
   "walls": "left side segment, one row tall; mirror for right",
-  "tiles": "square; floor/ice edges are slab edges so cells line up"
+  "tiles": "square; floor opaque, others transparent overlays"
  },
  "frames": [
   {
    "id": "mon/crow",
    "kind": "pawn",
    "anchor": {
-    "x": 0.4954,
-    "y": 0.8385
+    "x": 0.5078,
+    "y": 0.8711
    },
-   "base": 0.7479,
+   "base": 0.6145,
    "file": "assets/v5/src/mon/crow.webp",
-   "w": 353,
+   "w": 345,
    "h": 384,
-   "bytes": 29758,
-   "sourceSha256": "5ac624453945afa1b30cad349d6ba09e96d34fee9bd79cbb9bd55a8b8fb1f1f9"
+   "bytes": 28448,
+   "sourceSha256": "e30221d597a74951037bbedf34d33af74cb4693875118453abe4b86d328dad98"
   },
   {
    "id": "mon/fox",
    "kind": "pawn",
    "anchor": {
-    "x": 0.5808,
-    "y": 0.8372
+    "x": 0.5601,
+    "y": 0.8568
    },
-   "base": 0.8165,
+   "base": 0.7249,
    "file": "assets/v5/src/mon/fox.webp",
-   "w": 316,
+   "w": 309,
    "h": 384,
-   "bytes": 29934,
-   "sourceSha256": "6aaaf734e643b0fc793c59fa87f7fa4f763d05e28493834f6142a0ff052259c1"
+   "bytes": 30398,
+   "sourceSha256": "2f129ba6b9302daa7219473b0a6c1ffc721d3f8680d2e226a281bc1eaa0897d5"
   },
   {
    "id": "mon/bat",
@@ -61,15 +61,15 @@
    "id": "mon/golem",
    "kind": "pawn",
    "anchor": {
-    "x": 0.4751,
-    "y": 0.8259
+    "x": 0.4988,
+    "y": 0.8471
    },
-   "base": 0.8627,
+   "base": 0.6715,
    "file": "assets/v5/src/mon/golem.webp",
-   "w": 408,
+   "w": 411,
    "h": 448,
-   "bytes": 46362,
-   "sourceSha256": "fe4c20744a67c9578d8727114d3bb40b2e6e7712cef6a9cce05d44870dcf147f"
+   "bytes": 48296,
+   "sourceSha256": "57068efce8233c9508fede82d46c637bdfe9e6f0352b09d4d4a6f3815af34b23"
   },
   {
    "id": "mon/mole",
@@ -303,8 +303,8 @@
    "file": "assets/v5/src/tile/ice.webp",
    "w": 256,
    "h": 256,
-   "bytes": 9626,
-   "sourceSha256": "6f4000f5488b1c27ab110db9b7483a7cbea54e9f6134b222aa93811bc0b52230"
+   "bytes": 14972,
+   "sourceSha256": "74439139b8d1051dfcdcf997ab561dfc0089cc4f66dfcb4b55b4c88d4417ed4c"
   },
   {
    "id": "tile/hole",
@@ -329,8 +329,8 @@
    "file": "assets/v5/src/tile/fire.webp",
    "w": 256,
    "h": 256,
-   "bytes": 27302,
-   "sourceSha256": "3568be55e6b39b3a6a513aae8ece3775d6411abdb7706bec49221383ca8f85a1"
+   "bytes": 19238,
+   "sourceSha256": "a0fe00c55d0bc849f43044c6b5b52c8bd6e10dd27a4542230936a3910e6d05cd"
   },
   {
    "id": "tile/thorn",
